@@ -1,0 +1,929 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+#if UNITY_EDITOR
+using System.Linq;
+#endif
+using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using Object = UnityEngine.Object;
+
+namespace Saven.Tests
+{
+    public sealed class SavenManagerTests
+    {
+        Scene _originalScene;
+        Scene _testScene;
+        string _fileName;
+        SaveStore _store;
+        SaveStore _secondStore;
+
+        static readonly SavenRecoveryDialogMode[] s_recoveryModes =
+            { SavenRecoveryDialogMode.SavenDefault, SavenRecoveryDialogMode.GameManaged };
+
+        [Test]
+        public void SavenInitializerRejectsPlayModeAndPlayerInitialization()
+        {
+            var configuration = new SavenConfiguration();
+            configuration.Register<Model>("editor-only.dat");
+            var syncError = Assert.Throws<InvalidOperationException>(() => SavenInitializer.Initialize(configuration));
+            Assert.That(syncError.Message, Does.Contain(nameof(SavenManager)));
+
+            var asyncError = Assert.ThrowsAsync<InvalidOperationException>(() => SavenInitializer.InitializeAsync(configuration));
+            Assert.That(asyncError.Message, Does.Contain(nameof(SavenManager)));
+
+            var factoryCalls = 0;
+            var initializer = new SavenInitializer(configuration, (_, _) =>
+            {
+                factoryCalls++;
+                throw new InvalidOperationException("The editor store factory was invoked.");
+            });
+            Assert.That(Assert.Throws<InvalidOperationException>(() => initializer.Initialize()).Message,
+                Is.EqualTo(syncError.Message));
+            Assert.That(Assert.ThrowsAsync<InvalidOperationException>(() => initializer.InitializeAsync()).Message,
+                Is.EqualTo(asyncError.Message));
+            Assert.That(factoryCalls, Is.Zero);
+        }
+
+        [TestCase(50, 49_999_999L, true, true, SavenRecoveryDialogMode.SavenDefault)]
+        [TestCase(50, 50_000_000L, true, false, SavenRecoveryDialogMode.SavenDefault)]
+        [TestCase(50, null, true, false, SavenRecoveryDialogMode.SavenDefault)]
+        [TestCase(0, 0L, true, false, SavenRecoveryDialogMode.SavenDefault)]
+        [TestCase(50, 0L, false, false, SavenRecoveryDialogMode.SavenDefault)]
+        [TestCase(50, 49_999_999L, true, true, SavenRecoveryDialogMode.GameManaged)]
+        public void StartupStorageNoticeChecksOnceWithoutBlockingSaves(int threshold, long? available,
+            bool showWarning, bool shouldWarn, SavenRecoveryDialogMode mode)
+        {
+            const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+            var presenter = new StartupNoticePresenter();
+            var settings = ScriptableObject.CreateInstance<SavenSettings>();
+            try
+            {
+                typeof(SavenSettings).GetField("_startupStorageWarningMegabytes", fields).SetValue(settings, threshold);
+                Assert.That(settings.ShowStartupStorageWarning, Is.True);
+                Assert.That(settings.RecoveryDialogMode, Is.EqualTo(SavenRecoveryDialogMode.SavenDefault));
+                typeof(SavenSettings).GetField("_recoveryDialogMode", fields).SetValue(settings, mode);
+                if (!showWarning)
+                    typeof(SavenSettings).GetField("_showStartupStorageWarning", fields).SetValue(settings, false);
+                typeof(SavenSettings).GetField("_dialogPresenter", fields).SetValue(settings, presenter);
+                typeof(SavenSettings).GetField("_dialogTexts", fields)
+                    .SetValue(settings, SavenSettings.LoadFromResources().DialogTexts);
+                typeof(SavenManager).GetField("s_settings", BindingFlags.Static | BindingFlags.NonPublic)
+                    .SetValue(null, settings);
+
+                var timeScale = Time.timeScale;
+                SavenManager.Initialize();
+                Assert.That(SavenManager.WhenInitializedAsync().IsCompletedSuccessfully, Is.True);
+                var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+                Assert.That(lifecycle, Is.Not.Null);
+                var checks = 0;
+                long? ReadCapacity()
+                {
+                    checks++;
+                    return available;
+                }
+
+                lifecycle.CheckStartupStorageOnce(ReadCapacity);
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.False);
+                Assert.That(Time.timeScale, Is.EqualTo(timeScale));
+                presenter.Acknowledge.TrySetResult(true);
+                lifecycle.CheckStartupStorageOnce(ReadCapacity);
+
+                Assert.That(checks, Is.EqualTo(threshold == 0 || !showWarning ? 0 : 1));
+                Assert.That(presenter.Calls, Is.EqualTo(shouldWarn ? 1 : 0));
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.False);
+                Assert.That(Time.timeScale, Is.EqualTo(timeScale));
+            }
+            finally
+            {
+                Object.DestroyImmediate(settings);
+            }
+        }
+
+        sealed class StartupNoticePresenter : ISavenDialogPresenter
+        {
+            public int Calls { get; private set; }
+            public TaskCompletionSource<bool> Acknowledge { get; } = new();
+
+            public Task<bool> ConfirmAsync(string title, string message, string confirmButtonText, string cancelButtonText,
+                CancellationToken cancellationToken = default)
+            {
+                Calls++;
+                Assert.That(title, Is.Not.Empty);
+                Assert.That(message, Is.Not.Empty);
+                Assert.That(confirmButtonText, Is.Not.Empty);
+                Assert.That(cancelButtonText, Is.Null);
+                return Acknowledge.Task;
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void StorageRecoveryOnlyChangesTimeScaleWhenEnabled(bool pauseTime)
+        {
+            var settings = ScriptableObject.CreateInstance<SavenSettings>();
+            var originalTimeScale = Time.timeScale;
+            SavenLifecycle lifecycle = null;
+            try
+            {
+                Assert.That(settings.PauseTimeOnSaveFailure, Is.True);
+                if (!pauseTime)
+                    typeof(SavenSettings).GetField("_pauseTimeOnSaveFailure", BindingFlags.Instance | BindingFlags.NonPublic)
+                        .SetValue(settings, false);
+                typeof(SavenManager).GetField("s_settings", BindingFlags.Static | BindingFlags.NonPublic)
+                    .SetValue(null, settings);
+
+                Time.timeScale = 0.5f;
+                SavenManager.Initialize();
+                lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+                lifecycle.PauseForStorage();
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.True);
+                Assert.That(Time.timeScale, Is.EqualTo(pauseTime ? 0f : 0.5f));
+
+                if (!pauseTime)
+                    Time.timeScale = 0.75f;
+                lifecycle.SendMessage("Update");
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.False);
+                Assert.That(Time.timeScale, Is.EqualTo(pauseTime ? 0.5f : 0.75f));
+            }
+            finally
+            {
+                if (lifecycle != null)
+                    Object.DestroyImmediate(lifecycle.gameObject);
+                Time.timeScale = originalTimeScale;
+                Object.DestroyImmediate(settings);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator WaitersAreNotifiedBySynchronousInitialization() => CheckInitializationWaiters(useAsync: false);
+
+        [UnityTest]
+        public IEnumerator WaitersAreNotifiedByAsynchronousInitialization() => CheckInitializationWaiters(useAsync: true);
+
+        static IEnumerator CheckInitializationWaiters(bool useAsync)
+        {
+            var mainThread = Thread.CurrentThread.ManagedThreadId;
+            var ready = SavenManager.WhenInitializedAsync();
+            Assert.That(ready.IsCompleted, Is.False);
+            Assert.Throws<InvalidOperationException>(() => SavenManager.GetInitializedService());
+
+            var configuration = new SavenConfiguration();
+            configuration.Register($"saven-ready-{Guid.NewGuid():N}.dat", () => new Model { Level = 7 });
+            var callbacks = 0;
+            var callbackThread = 0;
+            var loadedLevel = 0;
+            using var subscription = SavenManager.OnInitialized(() =>
+            {
+                callbacks++;
+                callbackThread = Thread.CurrentThread.ManagedThreadId;
+                loadedLevel = SavenManager.Get<Model>().Level;
+            });
+            SavenManager.OnInitialized(() => callbacks += 100).Dispose();
+            Assert.That(callbacks, Is.Zero);
+
+            if (useAsync)
+            {
+                var initialize = SavenManager.InitializeAsync(configuration);
+                yield return new WaitUntil(() => initialize.IsCompleted);
+                initialize.GetAwaiter().GetResult();
+            }
+            else
+                SavenManager.Initialize(configuration);
+
+            Assert.That(ready.IsCompletedSuccessfully, Is.True);
+            Assert.That(SavenManager.WhenInitializedAsync().IsCompletedSuccessfully, Is.True);
+            var service = SavenManager.GetInitializedService();
+            Assert.That(service.GetState<Model>(), Is.SameAs(SavenManager.GetState<Model>()));
+            Assert.That(Object.FindFirstObjectByType<SavenLifecycle>() != null, Is.True);
+            Assert.That(callbacks, Is.EqualTo(1));
+            Assert.That(callbackThread, Is.EqualTo(mainThread));
+            Assert.That(loadedLevel, Is.EqualTo(7));
+
+            using var lateSubscription = SavenManager.OnInitialized(() => callbacks++);
+            Assert.That(callbacks, Is.EqualTo(2));
+            SavenManager.Initialize();
+            Assert.That(callbacks, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void FailedInitializationFaultsWaitersAndRetryNotifiesSubscribers()
+        {
+            var failure = new InvalidOperationException("Test initialization failed.");
+            var fail = true;
+            SavenManager.Register($"saven-retry-{Guid.NewGuid():N}.dat", () => fail ? throw failure : new Model());
+
+            var ready = SavenManager.WhenInitializedAsync();
+            var callbacks = 0;
+            using var subscription = SavenManager.OnInitialized(() => callbacks++);
+            Assert.That(Assert.Throws<InvalidOperationException>(SavenManager.Initialize), Is.SameAs(failure));
+            Assert.That(ready.IsFaulted, Is.True);
+            Assert.That(ready.Exception.InnerException, Is.SameAs(failure));
+            Assert.That(callbacks, Is.Zero);
+
+            fail = false;
+            SavenManager.Initialize();
+            Assert.That(SavenManager.WhenInitializedAsync().IsCompletedSuccessfully, Is.True);
+            Assert.That(callbacks, Is.EqualTo(1));
+        }
+
+        [UnityTest]
+        public IEnumerator AsyncLoadUsesWorkerOnlyWhenAllowedAndInitializesOnMainThread()
+        {
+            var mainThread = Thread.CurrentThread.ManagedThreadId;
+            var directory = Path.Combine(Application.temporaryCachePath, $"saven-load-{Guid.NewGuid():N}");
+
+            try
+            {
+                foreach (var allowWorker in new[] { true, false })
+                {
+                    var serializer = new ThreadRecordingSerializer();
+                    var store = new SaveStore(directory, serializer, 1, "save.dat", null,
+                        editorJson: false, allowWorkerDeserialization: allowWorker);
+                    store.Save(new ThreadRecordingModel { value = 7 });
+
+                    var service = new SavenService();
+                    service.Register<ThreadRecordingModel>(store);
+                    var initialization = service.InitializeAsync();
+                    yield return new WaitUntil(() => initialization.IsCompleted);
+                    initialization.GetAwaiter().GetResult();
+
+                    var model = service.Get<ThreadRecordingModel>();
+                    Assert.That(model.value, Is.EqualTo(7));
+                    Assert.That(model.initializationThread, Is.EqualTo(mainThread));
+#if UNITY_WEBGL && !UNITY_EDITOR
+                    Assert.That(serializer.DeserializationThread, Is.EqualTo(mainThread));
+#else
+                    Assert.That(serializer.DeserializationThread == mainThread, Is.EqualTo(!allowWorker));
+#endif
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        sealed class ThreadRecordingSerializer : ISavenSerializer, ISavenWorkerDeserialization
+        {
+            readonly JsonSavenSerializer _serializer = new();
+
+            public string FormatId => _serializer.FormatId;
+            public bool PreferWorkerThreadForDeserialization => true;
+            public int DeserializationThread { get; private set; }
+
+            public byte[] Serialize<T>(T value) => _serializer.Serialize(value);
+
+            public T Deserialize<T>(byte[] data)
+            {
+                DeserializationThread = Thread.CurrentThread.ManagedThreadId;
+                return _serializer.Deserialize<T>(data);
+            }
+        }
+
+        [Serializable]
+        sealed class ThreadRecordingModel : ISavenInitialize
+        {
+            public int value;
+            [NonSerialized] public int initializationThread;
+
+            public void OnSavenInitialize() => initializationThread = Thread.CurrentThread.ManagedThreadId;
+        }
+
+        [UnityTest]
+        public IEnumerator InitializeKeepsOneLifecycleAcrossScenesAndSavesOncePerPause()
+        {
+            _originalScene = SceneManager.GetActiveScene();
+            _fileName = $"saven-manager-test-{Guid.NewGuid():N}.dat";
+            var settings = SavenSettings.LoadFromResources();
+            Assert.That(settings != null, Is.True);
+            _store = settings.CreateSaveStore(_fileName);
+
+            _testScene = SceneManager.CreateScene(_fileName);
+            Assert.That(SceneManager.SetActiveScene(_testScene), Is.True);
+            Assert.That(Object.FindObjectsByType<SavenLifecycle>(FindObjectsSortMode.None), Is.Empty);
+
+            SavenManager.Register<Model>(_fileName);
+            SavenManager.Initialize();
+            var lifecycles = Object.FindObjectsByType<SavenLifecycle>(FindObjectsSortMode.None);
+            Assert.That(lifecycles, Has.Length.EqualTo(1));
+
+            var lifecycle = lifecycles[0];
+            var state = SavenManager.GetState<Model>();
+            SavenManager.Initialize();
+            Assert.That(Object.FindObjectsByType<SavenLifecycle>(FindObjectsSortMode.None),
+                Is.EqualTo(new[] { lifecycle }));
+            Assert.That(SavenManager.GetState<Model>(), Is.SameAs(state));
+
+            var duplicateHost = new GameObject("Duplicate SavenLifecycle");
+            var duplicate = duplicateHost.AddComponent<SavenLifecycle>();
+            yield return null;
+            Assert.That(duplicate == null, Is.True);
+            Assert.That(duplicateHost != null, Is.True);
+
+            Assert.That(SceneManager.SetActiveScene(_originalScene), Is.True);
+            yield return SceneManager.UnloadSceneAsync(_testScene);
+            Assert.That(lifecycle != null, Is.True);
+            Assert.That(SavenManager.Get<Model>(), Is.SameAs(state.Model));
+
+            var completions = 0;
+            state.BeforeSave += () => state.Model.Level++;
+            SavenManager.SaveCompleted += (type, succeeded) =>
+            {
+                if (type == typeof(Model) && succeeded)
+                    completions++;
+            };
+
+            // Simulate Unity's pause callback without changing the Editor's focus.
+            lifecycle.SendMessage("OnApplicationPause", false);
+            lifecycle.SendMessage("OnApplicationPause", true);
+            lifecycle.SendMessage("OnApplicationPause", true);
+            Assert.That(completions, Is.EqualTo(1));
+            Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
+            Assert.That(saved.Level, Is.EqualTo(1));
+
+            lifecycle.SendMessage("OnApplicationPause", false);
+            lifecycle.SendMessage("OnApplicationPause", true);
+            Assert.That(completions, Is.EqualTo(2));
+        }
+
+        [UnityTest]
+        public IEnumerator PauseSaveNotifiesOnceAroundAllModels()
+        {
+            RegisterTwoModels();
+            var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+            var events = new List<string>();
+            SavenManager.BeforePauseSave += () =>
+            {
+                events.Add("before pause");
+                SavenManager.Get<Model>().Level = 5;
+            };
+            SavenManager.BeforeSaveAll += () =>
+            {
+                events.Add("before all");
+                SavenManager.Get<SecondModel>().Level = SavenManager.Get<Model>().Level;
+            };
+            SavenManager.GetState<Model>().BeforeSave += () => events.Add("before model");
+            SavenManager.GetState<SecondModel>().BeforeSave += () =>
+            {
+                events.Add("before second model");
+                SavenManager.Get<Model>().Level = SavenManager.Get<SecondModel>().Level + 1;
+            };
+            SavenManager.SaveCompleted += (type, succeeded) =>
+            {
+                events.Add(succeeded ? "saved" : "failed");
+                if (type == typeof(Model))
+                    SavenManager.Get<SecondModel>().Level = 999;
+            };
+            SavenManager.PauseSaveCompleted += succeeded => events.Add(succeeded ? "completed" : "batch failed");
+
+            SavenManager.SaveAllAsync().GetAwaiter().GetResult();
+            Assert.That(events, Is.EqualTo(new[] { "before all", "before model", "before second model", "saved", "saved" }));
+            Assert.That(_store.TryLoad<Model>(out var manualSaved, out _), Is.True);
+            Assert.That(manualSaved.Level, Is.EqualTo(1));
+            events.Clear();
+
+            SavenManager.SaveOnPause = false;
+            lifecycle.SendMessage("OnApplicationPause", false);
+            lifecycle.SendMessage("OnApplicationPause", true);
+            Assert.That(events, Is.Empty);
+            lifecycle.SendMessage("OnApplicationPause", false);
+            SavenManager.SaveOnPause = true;
+
+            lifecycle.SendMessage("OnApplicationPause", true);
+            lifecycle.SendMessage("OnApplicationPause", true);
+            yield return null;
+
+            Assert.That(events, Is.EqualTo(new[]
+                { "before pause", "before all", "before model", "before second model", "saved", "saved", "completed" }));
+            Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
+            Assert.That(saved.Level, Is.EqualTo(6));
+            Assert.That(_secondStore.TryLoad<SecondModel>(out var secondSaved, out _), Is.True);
+            Assert.That(secondSaved.Level, Is.EqualTo(5));
+        }
+
+        [UnityTest]
+        public IEnumerator BeforeSaveAllRunsOnceForIntervalAndQuitSaves()
+        {
+            const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+            var settings = Object.Instantiate(SavenSettings.LoadFromResources());
+            try
+            {
+                typeof(SavenSettings).GetField("_autoSaveInterval", fields)
+                    .SetValue(settings, SavenAutoSaveInterval.ThirtySeconds);
+                typeof(SavenManager).GetField("s_settings", BindingFlags.Static | BindingFlags.NonPublic)
+                    .SetValue(null, settings);
+                RegisterTwoModels();
+                var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+                var batches = 0;
+                var saved = 0;
+                SavenManager.BeforeSaveAll += () => batches++;
+                SavenManager.SaveCompleted += (_, succeeded) =>
+                {
+                    Assert.That(succeeded, Is.True);
+                    saved++;
+                };
+
+                lifecycle.SendMessage("OnApplicationPause", false);
+                SavenManager.SaveAsync<Model>().GetAwaiter().GetResult();
+                Assert.That(batches, Is.Zero);
+                saved = 0;
+
+                typeof(SavenLifecycle).GetField("_elapsed", fields).SetValue(lifecycle, 30f);
+                lifecycle.SendMessage("Update");
+                yield return new WaitUntil(() => saved >= 2);
+                Assert.That(batches, Is.EqualTo(1));
+                Assert.That(saved, Is.EqualTo(2));
+
+                lifecycle.SendMessage("OnApplicationQuit");
+                yield return new WaitUntil(() => saved >= 4);
+                Assert.That(batches, Is.EqualTo(2));
+                Assert.That(saved, Is.EqualTo(4));
+            }
+            finally
+            {
+                ResetManager();
+                Object.Destroy(settings);
+            }
+        }
+
+        [Test]
+        public void QuitSaveCompletesAfterABatchRequestedFromSaveCompleted()
+        {
+            RegisterTwoModels();
+            var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+            Task batch = null;
+            SavenManager.SaveCompleted += RequestBatch;
+
+            SavenManager.SaveAsync<Model>().GetAwaiter().GetResult();
+            Assert.That(batch.IsCompletedSuccessfully, Is.True);
+
+            SavenManager.Get<Model>().Level = 11;
+            lifecycle.SendMessage("OnApplicationPause", false);
+            lifecycle.SendMessage("OnApplicationQuit");
+            Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
+            Assert.That(saved.Level, Is.EqualTo(11));
+
+            void RequestBatch(Type type, bool succeeded)
+            {
+                SavenManager.SaveCompleted -= RequestBatch;
+                batch = SavenManager.SaveAllAsync();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator PauseSaveAbortsBeforeWritingWhenAModelCannotPrepare()
+        {
+            RegisterTwoModels();
+            var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+            var results = new List<bool>();
+            var beforeCount = 0;
+            var secondBeforeCount = 0;
+            var completions = new List<bool>();
+            SavenManager.BeforePauseSave += () => beforeCount++;
+            SavenManager.GetState<Model>().BeforeSave += () => throw new InvalidOperationException("Test pause save failed.");
+            SavenManager.GetState<SecondModel>().BeforeSave += () => secondBeforeCount++;
+            SavenManager.SaveCompleted += (_, succeeded) =>
+            {
+                Assert.That(secondBeforeCount, Is.EqualTo(1));
+                results.Add(succeeded);
+            };
+            SavenManager.PauseSaveCompleted += succeeded =>
+            {
+                Assert.That(results, Is.EqualTo(new[] { false, false }));
+                completions.Add(succeeded);
+            };
+
+            LogAssert.Expect(LogType.Exception, new Regex("Test pause save failed"));
+            lifecycle.SendMessage("OnApplicationPause", false);
+            lifecycle.SendMessage("OnApplicationPause", true);
+            yield return null;
+
+            Assert.That(beforeCount, Is.EqualTo(1));
+            Assert.That(completions, Is.EqualTo(new[] { false }));
+            Assert.That(_secondStore.TryLoad<SecondModel>(out _, out _), Is.False);
+        }
+
+#if UNITY_EDITOR
+        [UnityTest]
+        public IEnumerator GameManagedLoadRecoveryCanRetryAndStartOver()
+        {
+            var presenter = new StartupNoticePresenter();
+            var settings = UseRecoverySettings(presenter, SavenRecoveryDialogMode.GameManaged);
+            var directory = Path.Combine(Application.persistentDataPath, settings.SaveFolderName);
+            try
+            {
+                const string fileName = "save.dat";
+                _store = settings.CreateSaveStore(fileName);
+                Directory.CreateDirectory(directory);
+                var corruptData = new byte[] { 1, 2, 3 };
+                File.WriteAllBytes(_store.FilePath, corruptData);
+                SavenManager.Register<Model>(fileName, () => new Model { Level = 5 });
+                var failures = 0;
+                var initialization = SavenManager.InitializeAsyncWithRecovery(error =>
+                {
+                    Assert.That(error, Is.Not.Null);
+                    Assert.That(File.ReadAllBytes(_store.FilePath), Is.EqualTo(corruptData));
+                    return Task.FromResult(++failures == 1 ? SavenLoadRecoveryAction.Retry : SavenLoadRecoveryAction.StartOver);
+                });
+
+                yield return new WaitUntil(() => initialization.IsCompleted);
+                initialization.GetAwaiter().GetResult();
+                Assert.That(failures, Is.EqualTo(2));
+                Assert.That(presenter.Calls, Is.Zero);
+                Assert.That(SavenManager.GetState<Model>().LoadStatus, Is.EqualTo(SavenLoadStatus.DefaultedAfterInvalidData));
+                Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(5));
+                var archived = Directory.GetFiles(Path.Combine(directory, "CorruptSaves"), "*", SearchOption.AllDirectories);
+                Assert.That(archived.Any(path => File.ReadAllBytes(path).SequenceEqual(corruptData)), Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(settings);
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator GameManagedWriteRecoveryCanRetryAndContinueWithoutSaving()
+        {
+            var presenter = new StartupNoticePresenter();
+            var settings = UseRecoverySettings(presenter, SavenRecoveryDialogMode.GameManaged);
+            var directory = Path.Combine(Application.persistentDataPath, settings.SaveFolderName);
+            var previousTimeScale = Time.timeScale;
+            try
+            {
+                const string fileName = "save.dat";
+                _store = settings.CreateSaveStore(fileName);
+                SavenManager.Register<Model>(fileName);
+                SavenManager.Initialize();
+                var model = SavenManager.Get<Model>();
+                model.Level = 3;
+                SavenManager.SaveAsync<Model>().GetAwaiter().GetResult();
+
+                var temporary = _store.TemporaryFilePath;
+                var recoveryTemporary = Path.Combine(directory, "Recovery", Path.GetFileName(temporary));
+                Directory.CreateDirectory(temporary);
+                Directory.CreateDirectory(recoveryTemporary);
+                model.Level = 7;
+                var failure = SavenManager.SaveAsync<Model>();
+                Assert.That(failure.IsFaulted, Is.True);
+                Assert.That(SavenManager.PendingStorageSaveError, Is.SameAs(failure.Exception.InnerException));
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.True);
+                Assert.That(Time.timeScale, Is.Zero);
+                Assert.That(SavenManager.TryContinueWithoutSaving(), Is.False);
+
+                var retry = SavenManager.RetryPendingStorageSavesAsync();
+                Assert.That(SavenManager.TryContinueWithoutSaving(), Is.False);
+                yield return new WaitUntil(() => retry.IsCompleted);
+                Assert.That(retry.IsFaulted, Is.True);
+                Assert.That(SavenManager.PendingStorageSaveError, Is.SameAs(retry.Exception.InnerException));
+                Assert.That(SavenManager.CanContinueWithoutSaving, Is.True);
+                Assert.That(presenter.Calls, Is.Zero);
+
+                Assert.That(SavenManager.TryContinueWithoutSaving(), Is.True);
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.False);
+                Assert.That(Time.timeScale, Is.EqualTo(previousTimeScale));
+                Assert.That(model.Level, Is.EqualTo(7));
+                Assert.That(_store.TryLoad<Model>(out var previous, out _), Is.True);
+                Assert.That(previous.Level, Is.EqualTo(3));
+
+                Directory.Delete(temporary);
+                model.Level = 9;
+                SavenManager.SaveAsync<Model>().GetAwaiter().GetResult();
+                Assert.That(SavenManager.PendingStorageSaveError, Is.Null);
+                Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(9));
+            }
+            finally
+            {
+                Object.DestroyImmediate(settings);
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        static SavenSettings UseRecoverySettings(ISavenDialogPresenter presenter, SavenRecoveryDialogMode mode)
+        {
+            const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+            var settings = ScriptableObject.CreateInstance<SavenSettings>();
+            typeof(SavenSettings).GetField("_saveFolderName", fields).SetValue(settings, $"saven-recovery-{Guid.NewGuid():N}");
+            typeof(SavenSettings).GetField("_recoveryDialogMode", fields).SetValue(settings, mode);
+            typeof(SavenSettings).GetField("_dialogPresenter", fields).SetValue(settings, presenter);
+            typeof(SavenSettings).GetField("_dialogTexts", fields).SetValue(settings, SavenSettings.LoadFromResources().DialogTexts);
+            typeof(SavenManager).GetField("s_settings", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, settings);
+            return settings;
+        }
+
+        [UnityTest]
+        public IEnumerator ManualRetryRestoresGameTimeBeforeCompleting(
+            [ValueSource(nameof(s_recoveryModes))] SavenRecoveryDialogMode mode)
+        {
+            var presenter = new PendingRecoveryPresenter();
+            var settings = UseRecoverySettings(presenter, mode);
+            var directory = Path.Combine(Application.persistentDataPath, settings.SaveFolderName);
+            var previousTimeScale = Time.timeScale;
+            try
+            {
+                const string fileName = "save.dat";
+                const float playTimeScale = 0.5f;
+                Time.timeScale = playTimeScale;
+                _store = settings.CreateSaveStore(fileName);
+                SavenManager.Register(fileName, () => new Model { Level = 7 });
+                SavenManager.Initialize();
+                var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+                var temporary = _store.TemporaryFilePath;
+                var alternate = Path.Combine(directory, SaveStore.RecoveryDirectoryName, Path.GetFileName(temporary));
+                Directory.CreateDirectory(temporary);
+                Directory.CreateDirectory(alternate);
+
+                var failure = SavenManager.SaveAsync<Model>();
+                Assert.That(failure.Exception?.InnerException, Is.Not.Null);
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.True);
+                Assert.That(Time.timeScale, Is.Zero);
+                lifecycle.SendMessage("Update");
+                Assert.That(presenter.Calls, Is.EqualTo(mode == SavenRecoveryDialogMode.SavenDefault ? 1 : 0));
+                lifecycle.enabled = false;
+
+                Directory.Delete(temporary);
+                Directory.Delete(alternate);
+                SavenManager.Get<Model>().Level = 9;
+                var retry = SavenManager.RetryPendingStorageSavesAsync();
+                var joinedRetry = SavenManager.RetryPendingStorageSavesAsync();
+                yield return new WaitUntil(() => retry.IsCompleted && joinedRetry.IsCompleted);
+                retry.GetAwaiter().GetResult();
+                joinedRetry.GetAwaiter().GetResult();
+
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.False);
+                Assert.That(Time.timeScale, Is.EqualTo(playTimeScale));
+                Assert.That(SavenManager.PendingStorageSaveError, Is.Null);
+                Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(7));
+                if (mode == SavenRecoveryDialogMode.SavenDefault)
+                    Assert.That(presenter.Cancellation.IsCancellationRequested, Is.True);
+            }
+            finally
+            {
+                ResetManager();
+                Time.timeScale = previousTimeScale;
+                Object.DestroyImmediate(settings);
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Test]
+        public void ReplacedRuntimeIgnoresStorageFailuresFromPreviousService()
+        {
+            var settings = UseRecoverySettings(null, SavenRecoveryDialogMode.GameManaged);
+            var directory = Path.Combine(Application.persistentDataPath, settings.SaveFolderName);
+            var previousTimeScale = Time.timeScale;
+            try
+            {
+                const string fileName = "previous.dat";
+                const float playTimeScale = 0.5f;
+                Time.timeScale = playTimeScale;
+                var store = settings.CreateSaveStore(fileName);
+                SavenManager.Register<Model>(fileName);
+                SavenManager.Initialize();
+                var previous = SavenManager.GetInitializedService();
+                var temporary = store.TemporaryFilePath;
+                Directory.CreateDirectory(temporary);
+                Directory.CreateDirectory(Path.Combine(directory, SaveStore.RecoveryDirectoryName, Path.GetFileName(temporary)));
+
+                ResetManager();
+                SavenManager.Initialize();
+                Assert.That(SavenManager.GetInitializedService(), Is.Not.SameAs(previous));
+
+                var failure = previous.SaveAsync<Model>();
+                Assert.That(failure.Exception?.InnerException, Is.Not.Null);
+                Assert.That(previous.HasPendingStorageSave(), Is.True);
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.False);
+                Assert.That(SavenManager.PendingStorageSaveError, Is.Null);
+                Assert.That(Time.timeScale, Is.EqualTo(playTimeScale));
+            }
+            finally
+            {
+                ResetManager();
+                Time.timeScale = previousTimeScale;
+                Object.DestroyImmediate(settings);
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        sealed class PendingRecoveryPresenter : ISavenDialogPresenter
+        {
+            public int Calls { get; private set; }
+            public CancellationToken Cancellation { get; private set; }
+
+            public async Task<bool> ConfirmAsync(string title, string message, string confirmButtonText, string cancelButtonText,
+                CancellationToken cancellationToken = default)
+            {
+                Calls++;
+                Cancellation = cancellationToken;
+                var response = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var registration = cancellationToken.Register(() => response.TrySetCanceled(cancellationToken));
+                return await response.Task;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator AccessDeniedAtBothPathsRejectsResetsAndRetriesHeldProgressOnResume()
+        {
+            var settings = SavenSettings.LoadFromResources();
+            var fileName = $"saven-access-{Guid.NewGuid():N}.dat";
+            _store = settings.CreateSaveStore(fileName);
+            SavenManager.Register<Model>(fileName);
+            SavenManager.Initialize();
+            SavenManager.SaveOnPause = true;
+            var state = SavenManager.GetState<Model>();
+            state.Model.Level = 3;
+            var initialSave = SavenManager.SaveAsync<Model>();
+            yield return new WaitUntil(() => initialSave.IsCompleted);
+            initialSave.GetAwaiter().GetResult();
+
+            var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+            lifecycle.SendMessage("OnApplicationPause", false);
+            var temporary = _store.TemporaryFilePath;
+            var recoveryTemporary = Path.Combine(Path.GetDirectoryName(temporary), "Recovery", Path.GetFileName(temporary));
+            var timeScale = Time.timeScale;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(recoveryTemporary));
+                File.WriteAllBytes(temporary, new byte[] { 0 });
+                File.WriteAllBytes(recoveryTemporary, new byte[] { 0 });
+                File.SetAttributes(temporary, File.GetAttributes(temporary) | FileAttributes.ReadOnly);
+                File.SetAttributes(recoveryTemporary, File.GetAttributes(recoveryTemporary) | FileAttributes.ReadOnly);
+                var captures = 0;
+                Task queuedReset = null;
+                state.BeforeSave += () =>
+                {
+                    captures++;
+                    if (captures == 1)
+                        queuedReset = SavenManager.ResetAsync<Model>();
+                };
+                state.Model.Level = 7;
+
+                LogAssert.Expect(LogType.Warning, new Regex(@"Saven: Save failed for .*\. The save is pending\."));
+                lifecycle.SendMessage("OnApplicationPause", true);
+                yield return null;
+
+                Assert.That(SavenManager.HasPendingStorageSave, Is.True);
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.True);
+                Assert.That(Time.timeScale, Is.Zero);
+                Assert.That(_store.TryLoad<Model>(out var previous, out _), Is.True);
+                Assert.That(previous.Level, Is.EqualTo(3));
+
+                var previousBytes = File.ReadAllBytes(_store.FilePath);
+                var pendingError = SavenManager.PendingStorageSaveError;
+                File.SetAttributes(temporary, File.GetAttributes(temporary) & ~FileAttributes.ReadOnly);
+                File.SetAttributes(recoveryTemporary, File.GetAttributes(recoveryTemporary) & ~FileAttributes.ReadOnly);
+
+                var service = SavenManager.GetInitializedService();
+                var managerReset = SavenManager.ResetAsync<Model>();
+                var serviceReset = service.ResetAsync<Model>();
+                foreach (var reset in new[] { queuedReset, managerReset, serviceReset })
+                {
+                    Assert.That(reset, Is.Not.Null);
+                    Assert.That(reset.IsFaulted, Is.True);
+                    Assert.That(reset.Exception.InnerException, Is.TypeOf<InvalidOperationException>());
+                    Assert.That(reset.Exception.InnerException.Message,
+                        Is.EqualTo("Finish saving pending progress before resetting the save."));
+                }
+                Assert.That(File.ReadAllBytes(_store.FilePath), Is.EqualTo(previousBytes));
+                Assert.That(SavenManager.PendingStorageSaveError, Is.SameAs(pendingError));
+                Assert.That(service.Get<Model>().Level, Is.EqualTo(7));
+
+                state.Model.Level = 9;
+                lifecycle.SendMessage("OnApplicationPause", false);
+                var deadline = Time.realtimeSinceStartup + 5;
+                while (SavenManager.IsStorageSaveBlocked && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+
+                Assert.That(SavenManager.HasPendingStorageSave, Is.False);
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.False);
+                Assert.That(Time.timeScale, Is.EqualTo(timeScale));
+                Assert.That(captures, Is.EqualTo(1));
+                Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(7));
+                Assert.That(state.Model.Level, Is.EqualTo(9));
+            }
+            finally
+            {
+                if (File.Exists(temporary))
+                {
+                    File.SetAttributes(temporary, File.GetAttributes(temporary) & ~FileAttributes.ReadOnly);
+                    File.Delete(temporary);
+                }
+                if (File.Exists(recoveryTemporary))
+                {
+                    File.SetAttributes(recoveryTemporary, File.GetAttributes(recoveryTemporary) & ~FileAttributes.ReadOnly);
+                    File.Delete(recoveryTemporary);
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator SaveSnapshotArchivesTheSameBytesThatSavenManagerSaved()
+        {
+            var fileName = $"saven-checkpoint-{Guid.NewGuid():N}.dat";
+            var settings = SavenSettings.LoadFromResources();
+            Assert.That(settings != null, Is.True);
+            _store = settings.CreateSaveStore(fileName);
+            var archive = new NamedSaveSnapshots(_store.FilePath);
+
+            try
+            {
+                SavenManager.Register<Model>(fileName);
+                SavenManager.Initialize();
+                var state = SavenManager.GetState<Model>();
+                state.Model.Level = 12;
+                state.BeforeSave += () => state.Model.Level++;
+
+                var save = SavenManager.SaveSnapshotAsyncOnEditor<Model>("ボス戦直前");
+                yield return new WaitUntil(() => save.IsCompleted);
+                save.GetAwaiter().GetResult();
+
+                var snapshot = archive.List().Single();
+                Assert.That(snapshot.Name, Is.EqualTo("ボス戦直前"));
+                Assert.That(NamedSaveSnapshots.Read(snapshot), Is.EqualTo(File.ReadAllBytes(_store.FilePath)));
+                Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(13));
+            }
+            finally
+            {
+                var snapshots = archive.List();
+                foreach (var snapshot in snapshots)
+                    archive.Delete(snapshot);
+                if (snapshots.Length > 0)
+                    Directory.Delete(Path.GetDirectoryName(snapshots[0].Path));
+            }
+        }
+#endif
+
+        void RegisterTwoModels()
+        {
+            var settings = SavenSettings.LoadFromResources();
+            Assert.That(settings != null, Is.True);
+            var firstFile = $"saven-pause-first-{Guid.NewGuid():N}.dat";
+            var secondFile = $"saven-pause-second-{Guid.NewGuid():N}.dat";
+            _store = settings.CreateSaveStore(firstFile);
+            _secondStore = settings.CreateSaveStore(secondFile);
+            SavenManager.Register<Model>(firstFile);
+            SavenManager.Register<SecondModel>(secondFile);
+            SavenManager.Initialize();
+        }
+
+        [UnityTearDown]
+        public IEnumerator CleanUp()
+        {
+            ResetManager();
+
+            if (_testScene.IsValid() && _testScene.isLoaded)
+            {
+                SceneManager.SetActiveScene(_originalScene);
+                yield return SceneManager.UnloadSceneAsync(_testScene);
+            }
+
+            if (_store != null)
+            {
+                File.Delete(_store.FilePath);
+                File.Delete(_store.BackupFilePath);
+            }
+
+            if (_secondStore != null)
+            {
+                File.Delete(_secondStore.FilePath);
+                File.Delete(_secondStore.BackupFilePath);
+            }
+
+            yield return null;
+        }
+
+        static void ResetManager()
+            => typeof(SavenManager).GetMethod("ResetState", BindingFlags.NonPublic | BindingFlags.Static)
+                .Invoke(null, null);
+
+        [Serializable]
+        public sealed class Model
+        {
+            public int Level;
+        }
+
+        [Serializable]
+        public sealed class SecondModel
+        {
+            public int Level = 1;
+        }
+    }
+}

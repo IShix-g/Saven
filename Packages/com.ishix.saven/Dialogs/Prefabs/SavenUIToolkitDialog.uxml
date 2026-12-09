@@ -1,0 +1,13 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="SavenUIToolkitDialog.uss" />
+    <ui:VisualElement class="saven-dialog-overlay">
+        <ui:VisualElement class="saven-dialog-card">
+            <ui:Label name="dialog-title" class="saven-dialog-title" />
+            <ui:Label name="dialog-message" class="saven-dialog-message" />
+            <ui:VisualElement class="saven-dialog-actions">
+                <ui:Button name="dialog-confirm" class="saven-dialog-button saven-dialog-confirm" />
+                <ui:Button name="dialog-cancel" class="saven-dialog-button saven-dialog-cancel" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

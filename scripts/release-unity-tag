@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Validate a committed Saven package and create a local annotated release tag."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parent.parent
+PACKAGE = "Packages/com.ishix.saven"
+
+
+def git(*args):
+    return subprocess.check_output(
+        ["git", "-C", str(ROOT), *args], text=True, stderr=subprocess.PIPE
+    ).strip()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("version", help="Release version in X.Y.Z format")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", args.version):
+        parser.error("version must use X.Y.Z format")
+
+    tag = args.version
+    try:
+        commit = git("rev-parse", "--verify", "HEAD")
+        if git("status", "--porcelain", "--", PACKAGE):
+            parser.error("commit all Saven package changes before tagging")
+
+        manifest = json.loads(git("show", f"{commit}:{PACKAGE}/package.json"))
+        if manifest["name"] != "com.ishix.saven" or manifest["version"] != args.version:
+            parser.error("the committed package name or version does not match the release")
+
+        files = set(git("ls-tree", "-r", "--name-only", commit, "--", PACKAGE).splitlines())
+        for sample in manifest.get("samples", []):
+            prefix = f"{PACKAGE}/{sample['path']}/"
+            if not any(path.startswith(prefix) and not path.endswith(".meta") for path in files):
+                parser.error(f"committed sample is missing: {sample['path']}")
+
+        if git("tag", "--list", tag):
+            parser.error(f"local tag already exists: {tag}")
+        if args.dry_run:
+            print(f"Would create {tag} at {commit}")
+        else:
+            git("tag", "-a", tag, commit, "-m", f"Saven Unity {args.version}")
+            print(f"Created local tag {tag} at {commit}")
+    except subprocess.CalledProcessError as error:
+        parser.error(error.stderr.strip())
+    except (ValueError, KeyError, TypeError) as error:
+        parser.error(f"invalid committed package manifest: {error}")
+
+
+if __name__ == "__main__":
+    main()

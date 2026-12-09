@@ -1,0 +1,32 @@
+{
+    "name": "Saven.Tests.EditMode.Reflex",
+    "rootNamespace": "Saven.Tests",
+    "references": [
+        "Saven",
+        "Reflex",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "REFLEX_ENABLED"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.gustavopsantos.reflex",
+            "expression": "14.5.0",
+            "define": "REFLEX_ENABLED"
+        }
+    ],
+    "noEngineReferences": false
+}

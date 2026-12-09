@@ -1,0 +1,14 @@
+{
+  "name": "Saven.Samples.SaveTest",
+  "rootNamespace": "Saven.Samples.SaveTest",
+  "references": [
+    "Saven"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.cysharp.memorypack",
+      "expression": "1.22.0",
+      "define": "MEMORY_PACK_ENABLED"
+    }
+  ]
+}

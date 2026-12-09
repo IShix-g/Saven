@@ -1,0 +1,49 @@
+{
+    "name": "Saven",
+    "rootNamespace": "Saven",
+    "references": [
+        "VContainer",
+        "Reflex",
+        "NativePrompt"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "jp.hadashikick.vcontainer",
+            "expression": "",
+            "define": "VCONTAINER_ENABLED"
+        },
+        {
+            "name": "com.gustavopsantos.reflex",
+            "expression": "",
+            "define": "REFLEX_ENABLED"
+        },
+        {
+            "name": "com.github.messagepack-csharp",
+            "expression": "",
+            "define": "MESSAGE_PACK_ENABLED"
+        },
+        {
+            "name": "com.cysharp.memorypack",
+            "expression": "",
+            "define": "MEMORY_PACK_ENABLED"
+        },
+        {
+            "name": "com.unity.nuget.newtonsoft-json",
+            "expression": "",
+            "define": "NEWTONSOFT_JSON_ENABLED"
+        },
+        {
+            "name": "com.ishix.nativeprompt",
+            "expression": "",
+            "define": "NATIVE_PROMPT_ENABLED"
+        }
+    ],
+    "noEngineReferences": false
+}

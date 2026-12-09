@@ -1,0 +1,65 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 8
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2fef3c6b694c456c8a7d67d2b7632eaa, type: 3}
+  m_Name: SavenSaveCatalog
+  m_EditorClassIdentifier: Saven.Editor::Saven.Editor.SavenSaveCatalog
+  _entries:
+  - _fileId: inventory-demo.editor.json
+    RelativePath: inventory-demo.editor.json
+    ModelType: Saven.Demo.InventorySaveDemo, Saven.InventorySaveDemo, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: save-test.editor.dat
+    RelativePath: save-test.editor.dat
+    ModelType: Saven.Samples.SaveTest.SaveTestData, Saven.Samples.SaveTest,
+      Version=0.0.0.0, Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 0
+    Protected: 0
+  - _fileId: save-test.editor.json
+    RelativePath: save-test.editor.json
+    ModelType: Saven.Samples.SaveTest.SaveTestData, Saven.Samples.SaveTest,
+      Version=0.0.0.0, Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: vcontainer-test.editor.json
+    RelativePath: vcontainer-test.editor.json
+    ModelType: Saven.Samples.VContainerTest.VContainerTestData, Saven.Samples.VContainerTest,
+      Version=0.0.0.0, Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: viewer-play-preview-test.editor.json
+    RelativePath: viewer-play-preview-test.editor.json
+    ModelType: Saven.Tests.ViewerPreviewFixture+Model, Saven.ViewerPreviewFixture,
+      Version=0.0.0.0, Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0

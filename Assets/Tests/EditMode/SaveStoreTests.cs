@@ -1,0 +1,1371 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace Saven.Tests
+{
+    public sealed class SaveStoreTests
+    {
+        string _directory;
+        TestSerializer _serializer;
+        SaveStore _store;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _directory = Path.Combine(Path.GetTempPath(), "saven-tests-" + Guid.NewGuid().ToString("N"));
+            _serializer = new TestSerializer();
+            _store = new SaveStore(_directory, _serializer);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (Directory.Exists(_directory))
+                Directory.Delete(_directory, recursive: true);
+        }
+
+        [Test]
+        public void PostSaveVerificationKeepsTheLastVerifiedPredecessor()
+        {
+            var store = CreateVerifyingStore();
+            store.Save(new SaveData { Level = 1 });
+            AssertVerified(store);
+            store.Save(new SaveData { Level = 2 });
+            AssertVerified(store);
+            store.Save(new SaveData { Level = 3 });
+            AssertVerified(store);
+
+            Assert.That(Directory.GetFiles(_directory, "*.saven.backup.*"), Has.Length.EqualTo(1));
+            File.WriteAllBytes(store.FilePath, new byte[] { 0 });
+            AssertLoad(CreateVerifyingStore(), 2, recovered: true);
+        }
+
+        [Test]
+        public void VerificationDoesNotDeserializeOrDecryptAndRapidSavesConverge()
+        {
+            var protector = new TestProtector();
+            var store = CreateVerifyingStore(protector);
+            store.Save(new SaveData { Level = 1 });
+            AssertVerified(store);
+            for (var level = 2; level <= 12; level++)
+            {
+                store.Save(new SaveData { Level = level });
+                Assert.That(Directory.GetFiles(_directory, "*.saven.backup.*").Length, Is.LessThanOrEqualTo(3));
+            }
+
+            AssertVerified(store);
+            Assert.That(Directory.GetFiles(_directory, "*.saven.backup.*"), Has.Length.EqualTo(1));
+            Assert.That(_serializer.DeserializationCount, Is.Zero);
+            Assert.That(protector.DecryptionCount, Is.Zero);
+            AssertLoad(store, 12, recovered: false);
+        }
+
+        [Test]
+        public async Task FailedPostSaveVerificationLogsAndReturnsFalse()
+        {
+            Save(7);
+            var path = _store.FilePath;
+            var backups = new SaveBackupFiles(_directory, Path.GetFileName(path), _store.BackupFilePath);
+            LogAssert.Expect(LogType.Warning,
+                "Saven: Post-save verification failed for 'save.dat'. The saved file did not match the expected checksum.");
+            try
+            {
+                lock (SaveFileStorage.SyncRoot)
+                    SaveVerification.Start(path, new byte[32], backups, previous: null);
+
+                Assert.That(await _store.LatestVerification, Is.False);
+                AssertLoad(_store, 7, recovered: false);
+            }
+            finally
+            {
+                lock (SaveFileStorage.SyncRoot)
+                    SaveVerification.Cancel(path);
+            }
+        }
+
+        [Test]
+        public void LoadTriesInterruptedBackupCandidatesNewestFirst()
+        {
+            Save(1);
+            var prefix = _store.FilePath + ".saven.backup.";
+            File.Move(_store.FilePath, prefix + "0000000000000000001.verified");
+            Save(2);
+            File.Move(_store.FilePath, prefix + "0000000000000000002");
+            File.WriteAllBytes(prefix + "0000000000000000003", new byte[] { 0 });
+            File.WriteAllBytes(_store.FilePath, new byte[] { 0 });
+
+            var reopened = CreateVerifyingStore();
+            AssertLoad(reopened, 2, recovered: true);
+            reopened.Delete();
+            Assert.That(Directory.GetFiles(_directory), Is.Empty);
+        }
+
+        SaveStore CreateVerifyingStore(ISaveProtector protector = null) =>
+            new(_directory, _serializer, 1, "save.dat", protector, editorJson: false, verifyAfterSave: true);
+
+        static void AssertVerified(SaveStore store)
+        {
+            var result = store.LatestVerification;
+            Assert.That(result, Is.Not.Null);
+            Assert.That(result.Wait(TimeSpan.FromSeconds(5)), Is.True);
+            Assert.That(result.Result, Is.True);
+        }
+
+        [Test]
+        public void MissingSaveReturnsFalse()
+        {
+            Assert.That(_store.HasSave(), Is.False);
+            Assert.That(_store.TryLoad<SaveData>(out var data, out var recovered), Is.False);
+            Assert.That(data, Is.Null);
+            Assert.That(recovered, Is.False);
+        }
+
+        [TestCase("", true)]
+        [TestCase(".bak", true)]
+        [TestCase(".saven.backup.0000000000000000001", true)]
+        [TestCase(".saven.tmp", false)]
+        public void HasSaveChecksFilePresenceWithoutReadingContents(string suffix, bool expected)
+        {
+            Directory.CreateDirectory(_directory);
+            File.WriteAllBytes(_store.FilePath + suffix, new byte[] { 0 });
+
+            Assert.That(_store.HasSave(), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void SavePersistsAndKeepsOnlyPreviousGeneration()
+        {
+            Save(1);
+            Assert.That(File.Exists(Path.Combine(_directory, "save.dat.bak")), Is.False);
+            Save(2);
+            Save(3);
+            Assert.That(_serializer.DeserializationCount, Is.Zero);
+
+            var reopened = new SaveStore(_directory, _serializer);
+            AssertLoad(reopened, 3, recovered: false);
+            Assert.That(Directory.GetFiles(_directory, "*.bak"), Has.Length.EqualTo(1));
+            Assert.That(Directory.GetFiles(_directory, "*.tmp"), Is.Empty);
+            File.Delete(Path.Combine(_directory, "save.dat"));
+            AssertLoad(reopened, 2, recovered: true);
+        }
+
+        [Test]
+        public void CorruptionRecoversBackupAndNextSavePreservesIt()
+        {
+            Save(1);
+            Save(2);
+            var path = Path.Combine(_directory, "save.dat");
+            var bytes = File.ReadAllBytes(path);
+            bytes[bytes.Length - 1] ^= 1;
+            File.WriteAllBytes(path, bytes);
+
+            var reopened = new SaveStore(_directory, _serializer);
+            AssertLoad(reopened, 1, recovered: true);
+            var backup = File.ReadAllBytes(_store.BackupFilePath);
+
+            _serializer.FailOnWrite = true;
+            Assert.Throws<InvalidOperationException>(() => Save(3));
+            _serializer.FailOnWrite = false;
+            Assert.That(File.ReadAllBytes(_store.BackupFilePath), Is.EqualTo(backup));
+
+            Save(3);
+            Assert.That(File.ReadAllBytes(_store.BackupFilePath), Is.EqualTo(backup));
+            AssertLoad(_store, 3, recovered: false);
+            File.Delete(path);
+            AssertLoad(_store, 1, recovered: true);
+        }
+
+        [Test]
+        public void FailedSerializationLeavesPreviousFilesUntouched()
+        {
+            Save(1);
+            Save(2);
+            var primary = Path.Combine(_directory, "save.dat");
+            var backup = primary + ".bak";
+            var originalPrimary = File.ReadAllBytes(primary);
+            var originalBackup = File.ReadAllBytes(backup);
+            _serializer.FailOnWrite = true;
+
+            LogAssert.Expect(LogType.Warning, "Saven: Save failed for 'save.dat' (InvalidOperationException).");
+            Assert.Throws<InvalidOperationException>(() => Save(3));
+            Assert.That(File.ReadAllBytes(primary), Is.EqualTo(originalPrimary));
+            Assert.That(File.ReadAllBytes(backup), Is.EqualTo(originalBackup));
+            Assert.That(Directory.GetFiles(_directory, "*.tmp"), Is.Empty);
+        }
+
+        [Test]
+        public void FailedReplacementAndAlternateSaveLeavePrimaryAndCleanStagedFile()
+        {
+            Save(1);
+            Directory.CreateDirectory(_store.BackupFilePath);
+            Directory.CreateDirectory(Path.Combine(_directory, "save.dat.saven.backup.0000000000000000001"));
+            var alternateTemporary = Path.Combine(_directory, "Recovery", "save.dat.saven.tmp");
+            Directory.CreateDirectory(Path.GetDirectoryName(alternateTemporary));
+            File.WriteAllText(alternateTemporary, "read-only");
+            try
+            {
+                File.SetAttributes(alternateTemporary, File.GetAttributes(alternateTemporary) | FileAttributes.ReadOnly);
+                Assert.That(() => Save(2), Throws.Exception);
+                AssertLoad(_store, 1, recovered: false);
+                Assert.That(Directory.GetFiles(_directory, "*.tmp"), Is.Empty);
+                Assert.That(File.ReadAllText(alternateTemporary), Is.EqualTo("read-only"));
+            }
+            finally
+            {
+                File.SetAttributes(alternateTemporary, File.GetAttributes(alternateTemporary) & ~FileAttributes.ReadOnly);
+            }
+        }
+
+        [TestCase("")]
+        [TestCase(".bak")]
+        public async Task ImporterIsSkippedWhenSavenCanLoadAnExistingSave(string suffix)
+        {
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            destination.Save(new ProgressV2 { Coins = 9 });
+            if (suffix.Length != 0)
+                File.Move(destination.FilePath, destination.FilePath + suffix);
+            var importer = new ProgressImporter(() => throw new AssertionException("Importer must not run."));
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat").WithImporter(importer);
+
+            var service = await SavenInitializer.InitializeAsync(configuration, (_, _) => destination);
+
+            Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(9));
+        }
+
+        [Test]
+        public async Task MissingImportFallsBackToDefaultsWithoutSaving()
+        {
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            var importer = new ProgressImporter(() => Task.FromResult<ProgressV2>(null));
+            var configuration = new SavenConfiguration();
+            configuration.Register("save.dat", () => new ProgressV2 { Coins = 3 }).WithImporter(importer);
+
+            var service = await SavenInitializer.InitializeAsync(configuration, (_, _) => destination);
+
+            Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(3));
+            Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.NoSave));
+            Assert.That(destination.HasSave(), Is.False);
+        }
+
+        [Test]
+        public void SynchronousInitializationRequiresAsyncOnlyWhenAnImportWouldRun()
+        {
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            var importer = new ProgressImporter(() => throw new AssertionException("Importer must not run."));
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat").WithImporter(importer);
+            var initializer = new SavenInitializer(configuration, (_, _) => destination);
+
+            Assert.That(Assert.Throws<InvalidOperationException>(() => initializer.Initialize()).Message,
+                Does.Contain(nameof(SavenInitializer.InitializeAsync)));
+            destination.Save(new ProgressV2 { Coins = 9 });
+            Assert.That(initializer.Initialize().Get<ProgressV2>().Coins, Is.EqualTo(9));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ImportDoesNotReplaceSaveCreatedWhileItWasWaiting(bool importerFails)
+        {
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            var response = new TaskCompletionSource<ProgressV2>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var requested = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat").WithImporter(new ProgressImporter(() =>
+            {
+                requested.TrySetResult(true);
+                return response.Task;
+            }));
+
+            var initialization = SavenInitializer.InitializeAsync(configuration, (_, _) => destination);
+            await requested.Task;
+            Assert.That(initialization.IsCompleted, Is.False);
+            destination.Save(new ProgressV2 { Coins = 9 });
+            if (importerFails)
+                response.SetException(new IOException("Legacy source is offline."));
+            else
+                response.SetResult(new ProgressV2 { Coins = 42 });
+            var service = await initialization;
+
+            Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(9));
+            Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.Loaded));
+            Assert.That(destination.TryLoad<ProgressV2>(out var saved, out _), Is.True);
+            Assert.That(saved.Coins, Is.EqualTo(9));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ImportRecoversAnOrphanedTemporarySaveFirst(bool recoveryDirectory)
+        {
+            var serializer = new JsonSavenSerializer();
+            var destination = new SaveStore(_directory, serializer);
+            var stagedStore = recoveryDirectory
+                ? new SaveStore(Path.Combine(_directory, SaveStore.RecoveryDirectoryName), serializer)
+                : destination;
+            stagedStore.Save(new ProgressV2 { Coins = 9 });
+            File.Move(stagedStore.FilePath, stagedStore.TemporaryFilePath);
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat")
+                .WithImporter(new ProgressImporter(() => throw new AssertionException("Importer must not run.")));
+
+            var service = await SavenInitializer.InitializeAsync(configuration, (_, _) => destination);
+
+            Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(9));
+            Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveredFromTemporary));
+            Assert.That(File.Exists(destination.FilePath), Is.True);
+            Assert.That(File.Exists(destination.TemporaryFilePath), Is.False);
+        }
+
+        [Test]
+        public async Task InvalidPrimaryDataIsKeptAndDoesNotInvokeImporter()
+        {
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            Directory.CreateDirectory(_directory);
+            var original = new byte[] { 1, 2, 3, 4 };
+            File.WriteAllBytes(destination.FilePath, original);
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat")
+                .WithImporter(new ProgressImporter(() => throw new AssertionException("Importer must not run.")));
+
+            try
+            {
+                await SavenInitializer.InitializeAsync(configuration, (_, _) => destination);
+                Assert.Fail("Invalid destination data should cause initialization to fail.");
+            }
+            catch (InvalidDataException)
+            {
+                Assert.That(File.ReadAllBytes(destination.FilePath), Is.EqualTo(original));
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(3)]
+        public async Task IncompleteOrphanedTemporarySaveIsArchivedBeforeImport(int length)
+        {
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            Directory.CreateDirectory(_directory);
+            var original = new byte[length];
+            File.WriteAllBytes(destination.TemporaryFilePath, original);
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat")
+                .WithImporter(new ProgressImporter(() => Task.FromResult(new ProgressV2 { Coins = 42 })));
+
+            var service = await SavenInitializer.InitializeAsync(configuration, (_, _) => destination);
+
+            Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.Imported));
+            Assert.That(destination.TryLoad<ProgressV2>(out var saved, out _), Is.True);
+            Assert.That(saved.Coins, Is.EqualTo(42));
+            Assert.That(File.Exists(destination.TemporaryFilePath), Is.False);
+            var archived = Directory.GetFiles(Path.Combine(_directory, "CorruptSaves"), "save.dat.saven.tmp",
+                SearchOption.AllDirectories);
+            Assert.That(archived, Has.Length.EqualTo(1));
+            Assert.That(File.ReadAllBytes(archived[0]), Is.EqualTo(original));
+        }
+
+        [Test]
+        public async Task TemporarySaveCreatedWhileImportWaitsIsRecoveredWhenLegacyDataIsMissing()
+        {
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            var response = new TaskCompletionSource<ProgressV2>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var requested = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat").WithImporter(new ProgressImporter(() =>
+            {
+                requested.TrySetResult(true);
+                return response.Task;
+            }));
+
+            var initialization = SavenInitializer.InitializeAsync(configuration, (_, _) => destination);
+            await requested.Task;
+            destination.Save(new ProgressV2 { Coins = 9 });
+            File.Move(destination.FilePath, destination.TemporaryFilePath);
+            response.SetResult(null);
+
+            var service = await initialization;
+            Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveredFromTemporary));
+            Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(9));
+        }
+
+        [Test]
+        public async Task StartOverArchivesInvalidDestinationDataWithoutImportingLegacyData()
+        {
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            Directory.CreateDirectory(_directory);
+            var original = new byte[] { 1, 2, 3, 4 };
+            File.WriteAllBytes(destination.FilePath, original);
+            File.WriteAllBytes(destination.TemporaryFilePath, original);
+            var configuration = new SavenConfiguration();
+            configuration.Register("save.dat", () => new ProgressV2 { Coins = 3 })
+                .WithImporter(new ProgressImporter(() => throw new AssertionException("Importer must not run.")));
+            var service = new SavenService();
+            service.ApplyConfiguration(configuration, (_, _) => destination);
+
+            await service.InitializeAsync(error =>
+            {
+                Assert.That(error, Is.InstanceOf<InvalidDataException>());
+                return Task.FromResult(true);
+            });
+
+            Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.DefaultedAfterInvalidData));
+            Assert.That(destination.TryLoad<ProgressV2>(out var current, out _), Is.True);
+            Assert.That(current.Coins, Is.EqualTo(3));
+            Assert.That(File.Exists(destination.TemporaryFilePath), Is.False);
+            var archived = Directory.GetFiles(Path.Combine(_directory, "CorruptSaves"), "save.dat.saven.tmp",
+                SearchOption.AllDirectories);
+            Assert.That(archived, Has.Length.EqualTo(1));
+            Assert.That(File.ReadAllBytes(archived[0]), Is.EqualTo(original));
+        }
+
+        [Test]
+        public void ImporterCannotBeAddedAfterTheConfigurationIsApplied()
+        {
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            var configuration = new SavenConfiguration();
+            var registration = configuration.Register<ProgressV2>("save.dat");
+            SavenInitializer.Initialize(configuration, (_, _) => destination);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                registration.WithImporter(new ProgressImporter(() => Task.FromResult<ProgressV2>(null))));
+        }
+
+        [Test]
+        public async Task FailedImportWritePreservesLegacyFileAndCanBeRetried()
+        {
+            Directory.CreateDirectory(_directory);
+            var legacyPath = Path.Combine(_directory, "legacy.txt");
+            File.WriteAllText(legacyPath, "42");
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            var blockWrite = true;
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat").WithImporter(new ProgressImporter(() =>
+            {
+                if (blockWrite)
+                    Directory.CreateDirectory(destination.FilePath);
+                return Task.FromResult(new ProgressV2 { Coins = int.Parse(File.ReadAllText(legacyPath)) });
+            }));
+            var initializer = new SavenInitializer(configuration, (_, _) => destination);
+
+            try
+            {
+                await initializer.InitializeAsync();
+                Assert.Fail("The destination is a directory, so the import should fail.");
+            }
+            catch (IOException)
+            {
+            }
+
+            Assert.That(File.ReadAllText(legacyPath), Is.EqualTo("42"));
+            Assert.That(File.Exists(destination.FilePath), Is.False);
+            Assert.That(File.Exists(destination.TemporaryFilePath), Is.False);
+            Directory.Delete(destination.FilePath);
+            blockWrite = false;
+            var service = await initializer.InitializeAsync();
+            Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.Imported));
+            Assert.That(destination.TryLoad<ProgressV2>(out var imported, out _), Is.True);
+            Assert.That(imported.Coins, Is.EqualTo(42));
+        }
+
+        [Test]
+        public async Task ImportRecoveryRetriesFromTheSourceAndLogsEachCause()
+        {
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            var first = new IOException("Legacy storage is offline.");
+            var second = new InvalidDataException("Legacy model is invalid.", new FormatException("Unexpected version."));
+            var attempts = 0;
+            var handled = new List<Exception>();
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat").WithImporter(new ProgressImporter(() =>
+            {
+                attempts++;
+                return attempts switch
+                {
+                    1 => Task.FromException<ProgressV2>(first),
+                    2 => Task.FromException<ProgressV2>(second),
+                    _ => Task.FromResult(new ProgressV2 { Coins = 42 })
+                };
+            }));
+            var service = new SavenService();
+            service.ApplyConfiguration(configuration, (_, _) => destination);
+            LogAssert.Expect(LogType.Warning, new Regex(
+                @"(?s)Import failed for 'save.dat' while reading or converting the legacy save.*IOException: Legacy storage is offline."));
+            LogAssert.Expect(LogType.Warning, new Regex(
+                @"(?s)Import failed for 'save.dat' while reading or converting the legacy save.*InvalidDataException: Legacy model is invalid.*FormatException: Unexpected version."));
+
+            await service.InitializeAsync(error =>
+            {
+                Assert.That(destination.HasSave(), Is.False);
+                handled.Add(error);
+                return Task.FromResult(false);
+            });
+
+            Assert.That(handled, Is.EqualTo(new Exception[] { first, second }));
+            Assert.That(attempts, Is.EqualTo(3));
+            Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.Imported));
+            Assert.That(destination.TryLoad<ProgressV2>(out var saved, out _), Is.True);
+            Assert.That(saved.Coins, Is.EqualTo(42));
+        }
+
+        [TestCase("success")]
+        [TestCase("existing")]
+        [TestCase("write failure")]
+        public async Task ImportStartOverPreservesLegacyDataAndWaitsForTheSave(string outcome)
+        {
+            Directory.CreateDirectory(_directory);
+            var legacyPath = Path.Combine(_directory, "legacy.txt");
+            File.WriteAllText(legacyPath, "42");
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            var prompted = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var choice = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var failure = new IOException("Legacy storage is offline.");
+            var configuration = new SavenConfiguration();
+            configuration.Register("save.dat", () => new ProgressV2 { Coins = 3 })
+                .WithImporter(new ProgressImporter(() => Task.FromException<ProgressV2>(failure)));
+            var service = new SavenService();
+            service.ApplyConfiguration(configuration, (_, _) => destination);
+
+            var initialization = service.InitializeAsync(error =>
+            {
+                prompted.SetResult(error);
+                return choice.Task;
+            });
+
+            Assert.That(await Task.WhenAny(prompted.Task, initialization), Is.SameAs(prompted.Task));
+            Assert.That(await prompted.Task, Is.SameAs(failure));
+            Assert.That(initialization.IsCompleted, Is.False);
+            Assert.That(destination.HasSave(), Is.False);
+            if (outcome == "existing")
+                destination.Save(new ProgressV2 { Coins = 9 });
+            else if (outcome == "write failure")
+            {
+                Directory.CreateDirectory(destination.FilePath);
+                LogAssert.Expect(LogType.Warning, new Regex(
+                    @"(?s)Import failed for 'save.dat' while saving the initial data after Start Over.*IOException"));
+            }
+            choice.SetResult(true);
+
+            if (outcome == "write failure")
+            {
+                try
+                {
+                    await initialization;
+                    Assert.Fail("The initial data should not be published when its save fails.");
+                }
+                catch (IOException)
+                {
+                    Assert.That(service.IsInitialized, Is.False);
+                    Assert.That(destination.HasSave(), Is.False);
+                }
+            }
+            else
+            {
+                await initialization;
+                var existing = outcome == "existing";
+                Assert.That(service.GetState<ProgressV2>().LoadStatus,
+                    Is.EqualTo(existing ? SavenLoadStatus.Loaded : SavenLoadStatus.DefaultedAfterInvalidData));
+                Assert.That(destination.TryLoad<ProgressV2>(out var saved, out _), Is.True);
+                Assert.That(saved.Coins, Is.EqualTo(existing ? 9 : 3));
+            }
+
+            Assert.That(File.ReadAllText(legacyPath), Is.EqualTo("42"));
+        }
+
+        [Test]
+        public async Task ImportWriteFailureCanBeRetriedThroughRecovery()
+        {
+            var destination = new SaveStore(_directory, new JsonSavenSerializer());
+            var attempts = 0;
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat").WithImporter(new ProgressImporter(() =>
+            {
+                if (++attempts == 1)
+                    Directory.CreateDirectory(destination.FilePath);
+
+                return Task.FromResult(new ProgressV2 { Coins = 42 });
+            }));
+            var service = new SavenService();
+            service.ApplyConfiguration(configuration, (_, _) => destination);
+            LogAssert.Expect(LogType.Warning, new Regex(
+                @"(?s)Import failed for 'save.dat' while saving the imported data.*IOException"));
+
+            await service.InitializeAsync(error =>
+            {
+                Assert.That(error, Is.InstanceOf<IOException>());
+                Assert.That(File.Exists(destination.TemporaryFilePath), Is.False);
+                Directory.Delete(destination.FilePath);
+                return Task.FromResult(false);
+            });
+
+            Assert.That(attempts, Is.EqualTo(2));
+            Assert.That(destination.TryLoad<ProgressV2>(out var saved, out _), Is.True);
+            Assert.That(saved.Coins, Is.EqualTo(42));
+        }
+
+        sealed class ProgressImporter : ISavenImporter<ProgressV2>
+        {
+            readonly Func<Task<ProgressV2>> _load;
+
+            public ProgressImporter(Func<Task<ProgressV2>> load) => _load = load;
+
+            public Task<ProgressV2> TryImportAsync() => _load();
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public async Task RegisteredSchemaMigrationReadsOldModelAndWritesCurrentSchema(bool editorJson, bool encrypted)
+        {
+            var serializer = new JsonSavenSerializer();
+            var protector = encrypted ? new TestProtector() : null;
+            SaveStore CreateStore(string name, int version) =>
+                new(_directory, serializer, version, name, protector, editorJson);
+            var old = CreateStore("progress.dat", 1);
+            old.Save(new ProgressV1 { Gold = 42 });
+            var original = File.ReadAllBytes(old.FilePath);
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("progress.dat", schemaVersion: 2);
+            configuration.RegisterMigration<ProgressV1, ProgressV2>(data => new ProgressV2 { Coins = data.Gold });
+
+            var reportedCurrentModel = false;
+            void ObserveSave(SaveStoreEditor.EditorSaveObservation observation)
+            {
+                if (observation.Path == old.FilePath && observation.ModelType == typeof(ProgressV2))
+                    reportedCurrentModel = true;
+            }
+
+            SavenService service;
+            SaveStoreEditor.EditorSaveObserved += ObserveSave;
+            try
+            {
+                service = await SavenInitializer.InitializeAsync(configuration, CreateStore);
+                Assert.That(reportedCurrentModel, Is.False);
+            }
+            finally
+            {
+                SaveStoreEditor.EditorSaveObserved -= ObserveSave;
+            }
+
+            Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(42));
+            Assert.That(File.ReadAllBytes(old.FilePath), Is.EqualTo(original));
+
+            service.Get<ProgressV2>().Coins = 55;
+            await service.SaveAsync<ProgressV2>();
+            var current = CreateStore("progress.dat", 2);
+            Assert.That(current.TryLoad<ProgressV2>(out var data, out _), Is.True);
+            Assert.That(data.Coins, Is.EqualTo(55));
+            Assert.That(File.ReadAllBytes(current.BackupFilePath), Is.EqualTo(original));
+
+            File.WriteAllBytes(current.FilePath, new byte[] { 0 });
+            var recovered = await SavenInitializer.InitializeAsync(configuration, CreateStore);
+            Assert.That(recovered.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveredFromBackup));
+            Assert.That(recovered.Get<ProgressV2>().Coins, Is.EqualTo(42));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task FailedSchemaMigrationPreservesFilesAndCanBeRetried(bool returnsNull)
+        {
+            var serializer = new JsonSavenSerializer();
+            var old = new SaveStore(_directory, serializer, schemaVersion: 1);
+            old.Save(new ProgressV1 { Gold = 7 });
+            old.Save(new ProgressV1 { Gold = 42 });
+            var original = File.ReadAllBytes(old.FilePath);
+            var backup = File.ReadAllBytes(old.BackupFilePath);
+
+            var current = new SaveStore(_directory, serializer, schemaVersion: 2);
+            var canMigrate = false;
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat", schemaVersion: 2);
+            configuration.RegisterMigration<ProgressV1, ProgressV2>(data =>
+            {
+                if (canMigrate)
+                    return new ProgressV2 { Coins = data.Gold };
+                if (returnsNull)
+                    return null;
+                throw new InvalidOperationException("Test migration failed.");
+            });
+            var service = new SavenService();
+            service.ApplyConfiguration(configuration, (_, _) => current);
+
+            var recoveryCalled = false;
+            var error = Assert.ThrowsAsync<SaveFileFormat.SchemaMigrationException>(() => service.InitializeAsync(_ =>
+            {
+                recoveryCalled = true;
+                return Task.FromResult(true);
+            }));
+            Assert.That(error.InnerException, Is.TypeOf(returnsNull ? typeof(InvalidDataException) : typeof(InvalidOperationException)));
+            Assert.That(recoveryCalled, Is.False);
+            Assert.That(service.IsInitialized, Is.False);
+            Assert.Throws<SaveFileFormat.SchemaMigrationException>(() => current.Save(new ProgressV2()));
+            Assert.That(File.ReadAllBytes(current.FilePath), Is.EqualTo(original));
+            Assert.That(File.ReadAllBytes(current.BackupFilePath), Is.EqualTo(backup));
+
+            canMigrate = true;
+            await service.InitializeAsync();
+            Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(42));
+        }
+
+        [TestCase(1, 42)]
+        [TestCase(2, 15)]
+        public void SchemaMigrationSelectsTheRegisteredSourceVersion(int savedVersion, int expectedCoins)
+        {
+            var serializer = new JsonSavenSerializer();
+            SaveStore CreateStore(string name, int version) => new(_directory, serializer, version, name);
+            var old = CreateStore("progress.dat", savedVersion);
+            if (savedVersion == 1)
+                old.Save(new ProgressV1 { Gold = 42 });
+            else
+                old.Save(new ProgressV2 { Coins = 5 });
+
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("progress.dat", schemaVersion: 3);
+            configuration.RegisterMigration<ProgressV1, ProgressV2>(
+                data => new ProgressV2 { Coins = data.Gold }, fromSchemaVersion: 1);
+            configuration.RegisterMigration<ProgressV2, ProgressV2>(data => new ProgressV2 { Coins = data.Coins + 10 });
+
+            var service = SavenInitializer.Initialize(configuration, CreateStore);
+            Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(expectedCoins));
+        }
+
+        [Test]
+        public void SchemaMigrationRegistrationRequiresAKnownModelAndAnOlderUniqueVersion()
+        {
+            var configuration = new SavenConfiguration();
+            ProgressV2 Migrate(ProgressV1 data) => new() { Coins = data.Gold };
+
+            Assert.Throws<InvalidOperationException>(() =>
+                configuration.RegisterMigration<ProgressV1, ProgressV2>(Migrate));
+
+            configuration.Register<ProgressV2>("progress.dat", schemaVersion: 3);
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                configuration.RegisterMigration<ProgressV1, ProgressV2>(Migrate, fromSchemaVersion: 3));
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                configuration.RegisterMigration<ProgressV1, ProgressV2>(Migrate, fromSchemaVersion: 0));
+
+            configuration.RegisterMigration<ProgressV1, ProgressV2>(Migrate);
+            Assert.Throws<InvalidOperationException>(() =>
+                configuration.RegisterMigration<ProgressV1, ProgressV2>(Migrate, fromSchemaVersion: 2));
+        }
+
+        [Test]
+        public void RegisteredSchemaMigrationRequiresTheOriginalSerializer()
+        {
+            Save(42);
+            var current = new SaveStore(_directory, new JsonSavenSerializer(), schemaVersion: 2);
+            var migrationCalled = false;
+            current.RegisterMigration<SaveData, ProgressV2>(1, data =>
+            {
+                migrationCalled = true;
+                return new ProgressV2 { Coins = data.Level };
+            });
+
+            LogAssert.Expect(LogType.Warning,
+                "Saven: Load failed for 'save.dat'. Serializer mismatch. Save uses 'test-int', but Saven is configured for 'json'.");
+            Assert.Throws<NotSupportedException>(() => current.TryLoad<ProgressV2>(out _, out _));
+            Assert.That(migrationCalled, Is.False);
+        }
+
+        [Serializable]
+        sealed class ProgressV1
+        {
+            public int Gold;
+        }
+
+        [Serializable]
+        sealed class ProgressV2
+        {
+            public int Coins;
+        }
+
+        [Test]
+        public void IncompatibleSchemaBlocksWritesAndBackupFallback()
+        {
+            var newer = new SaveStore(_directory, _serializer, schemaVersion: 2);
+            newer.Save(new SaveData { Level = 2 });
+            Save(1);
+            var primary = File.ReadAllBytes(newer.FilePath);
+            var backup = File.ReadAllBytes(newer.BackupFilePath);
+
+            Assert.Throws<NotSupportedException>(() => newer.TryLoad<SaveData>(out _, out _));
+            Assert.Throws<NotSupportedException>(() => newer.Save(new SaveData { Level = 3 }));
+            Assert.That(File.ReadAllBytes(newer.FilePath), Is.EqualTo(primary));
+            Assert.That(File.ReadAllBytes(newer.BackupFilePath), Is.EqualTo(backup));
+        }
+
+        [Test]
+        public void ExplicitSaveReplacesCorruptPrimaryWithoutBackup()
+        {
+            Save(1);
+            var path = Path.Combine(_directory, "save.dat");
+            var bytes = new byte[] { 0, 1, 2 };
+            File.WriteAllBytes(path, bytes);
+
+            Assert.Throws<InvalidDataException>(() => _store.TryLoad<SaveData>(out _, out _));
+            Assert.That(File.ReadAllBytes(path), Is.EqualTo(bytes));
+
+            Save(2);
+
+            AssertLoad(_store, 2, recovered: false);
+            Assert.That(File.ReadAllBytes(_store.BackupFilePath), Is.EqualTo(bytes));
+        }
+
+        [Test]
+        public void AccessDeniedUsesRecoveryFileAfterRestart()
+        {
+            Save(3);
+            var originalPath = _store.FilePath;
+            var temporaryPath = _store.TemporaryFilePath;
+            try
+            {
+                File.WriteAllText(temporaryPath, "read-only");
+                File.SetAttributes(temporaryPath, File.GetAttributes(temporaryPath) | FileAttributes.ReadOnly);
+                Save(7);
+
+                var recoveryPath = Path.Combine(_directory, "Recovery", Path.GetFileName(originalPath));
+                Assert.That(_store.FilePath, Is.EqualTo(recoveryPath));
+                Assert.That(File.Exists(originalPath), Is.True);
+                Assert.That(File.Exists(recoveryPath), Is.True);
+
+                var reopened = new SaveStore(_directory, _serializer);
+                AssertLoad(reopened, 7, recovered: false);
+                reopened.Save(new SaveData { Level = 9 });
+                Assert.That(reopened.FilePath, Is.EqualTo(recoveryPath));
+                AssertLoad(new SaveStore(_directory, _serializer), 9, recovered: false);
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath))
+                    File.SetAttributes(temporaryPath, File.GetAttributes(temporaryPath) & ~FileAttributes.ReadOnly);
+            }
+        }
+
+        [Test]
+        public void CorruptRecoveryWithoutAnOriginalStillReportsInvalidData()
+        {
+            var directory = Path.Combine(_directory, SaveStore.RecoveryDirectoryName);
+            Directory.CreateDirectory(directory);
+            File.WriteAllBytes(Path.Combine(directory, "save.dat"), new byte[] { 0 });
+
+            Assert.Throws<InvalidDataException>(() => _store.TryLoad<SaveData>(out _, out _));
+        }
+
+        [Test]
+        public void FailedReplacementMovesOriginalToARecoveryCandidateBeforePublishing()
+        {
+            Save(3);
+            var originalPath = _store.FilePath;
+            var original = File.ReadAllBytes(originalPath);
+            Directory.CreateDirectory(_store.BackupFilePath);
+
+            Save(7);
+
+            Assert.That(_store.FilePath, Is.EqualTo(originalPath));
+            AssertLoad(_store, 7, recovered: false);
+            var archived = Directory.GetFiles(_directory, "*.saven.backup.*");
+            Assert.That(archived, Has.Length.EqualTo(1));
+            Assert.That(File.ReadAllBytes(archived[0]), Is.EqualTo(original));
+        }
+
+        [Test]
+        public void DamagedPrimaryAndBackupRecoverEncryptedTemporarySave()
+        {
+            var store = new SaveStore(_directory, _serializer, 1, "save.dat", new TestProtector());
+            store.Save(new SaveData { Level = 7 });
+            var primary = store.FilePath;
+            var temporary = primary + ".saven.tmp";
+            var original = File.ReadAllBytes(primary);
+            File.Move(primary, temporary);
+            var corrupt = new byte[] { 0 };
+            File.WriteAllBytes(primary, corrupt);
+            File.WriteAllBytes(store.BackupFilePath, corrupt);
+
+            var session = new SaveSession<SaveData>(store, () => new SaveData { Level = 8 });
+            var (status, loaded) = session.Initialize();
+
+            Assert.That(status, Is.EqualTo(SavenLoadStatus.RecoveredFromTemporary));
+            Assert.That(loaded.Level, Is.EqualTo(7));
+            Assert.That(File.ReadAllBytes(primary), Is.EqualTo(original));
+            Assert.That(File.ReadAllBytes(store.BackupFilePath), Is.EqualTo(corrupt));
+            Assert.That(File.Exists(temporary), Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MissingOrHealthyBackupDoesNotTriggerTemporaryRecovery(bool hasBackup)
+        {
+            if (hasBackup)
+                Save(8);
+            Save(7);
+            var primary = _store.FilePath;
+            var temporary = primary + ".saven.tmp";
+            File.Move(primary, temporary);
+            File.WriteAllBytes(primary, new byte[] { 0 });
+
+            if (hasBackup)
+                AssertLoad(_store, 8, recovered: true);
+            else
+                Assert.Throws<InvalidDataException>(() => _store.TryLoad<SaveData>(out _, out _));
+            Assert.That(File.Exists(temporary), Is.True);
+        }
+
+        [Test]
+        public void IncompatibleTemporarySavePreventsInitializationAndOverwrite()
+        {
+            var newer = new SaveStore(_directory, _serializer, schemaVersion: 2);
+            newer.Save(new SaveData { Level = 8 });
+            var temporary = _store.FilePath + ".saven.tmp";
+            File.Move(_store.FilePath, temporary);
+            var original = File.ReadAllBytes(temporary);
+            File.WriteAllBytes(_store.FilePath, new byte[] { 0 });
+            File.WriteAllBytes(_store.BackupFilePath, new byte[] { 0 });
+
+            var session = new SaveSession<SaveData>(_store, () => new SaveData());
+            Assert.Throws<NotSupportedException>(() => session.Initialize());
+            Assert.Throws<NotSupportedException>(() => Save(9));
+            Assert.That(File.ReadAllBytes(temporary), Is.EqualTo(original));
+        }
+
+        [Test]
+        public void CorruptTemporarySaveDoesNotReplaceDamagedPrimaryOrBackup()
+        {
+            var files = new[] { _store.FilePath, _store.BackupFilePath, _store.FilePath + ".saven.tmp" };
+            Directory.CreateDirectory(_directory);
+            var corrupt = new byte[] { 0 };
+            foreach (var file in files)
+                File.WriteAllBytes(file, corrupt);
+
+            Assert.Throws<InvalidDataException>(() => _store.TryLoad<SaveData>(out _, out _));
+            foreach (var file in files)
+                Assert.That(File.ReadAllBytes(file), Is.EqualTo(corrupt));
+        }
+
+        [Test]
+        public void ProtectedPrimaryAndBackupRecoverPreviousSaveAfterTampering()
+        {
+            var protector = new TestProtector();
+            var store = new SaveStore(_directory, _serializer, 1, "save.dat", protector);
+            store.Save(new SaveData { Level = 7 });
+            store.Save(new SaveData { Level = 11 });
+            Assert.That(protector.DecryptionCount, Is.Zero);
+
+            foreach (var path in new[] { store.FilePath, store.BackupFilePath })
+                Assert.That(BitConverter.ToInt32(File.ReadAllBytes(path), 4), Is.EqualTo(2));
+
+            var reopened = new SaveStore(_directory, _serializer, 1, "save.dat", protector);
+            AssertLoad(reopened, 11, recovered: false);
+            var bytes = File.ReadAllBytes(store.FilePath);
+            bytes[bytes.Length - 1] ^= 1;
+            File.WriteAllBytes(store.FilePath, bytes);
+
+            AssertLoad(reopened, 7, recovered: true);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ReadsPreviousFormatAndWritesConfiguredFormat(bool encryptWrites)
+        {
+            var protector = new TestProtector();
+            var previous = CreateSwitchableStore(protector, !encryptWrites);
+            previous.Save(new SaveData { Level = 7 });
+
+            var current = CreateSwitchableStore(protector, encryptWrites);
+            AssertLoad(current, 7, recovered: false);
+            current.Save(new SaveData { Level = 11 });
+            Assert.That(ReadFormatVersion(current.FilePath), Is.EqualTo(encryptWrites ? 2 : 1));
+            Assert.That(ReadFormatVersion(current.BackupFilePath), Is.EqualTo(encryptWrites ? 1 : 2));
+
+            File.WriteAllBytes(current.FilePath, new byte[] { 0 });
+            AssertLoad(current, 7, recovered: true);
+
+            current.Save(new SaveData { Level = 13 });
+            AssertLoad(current, 13, recovered: false);
+            Assert.That(ReadFormatVersion(current.BackupFilePath), Is.EqualTo(encryptWrites ? 1 : 2));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MissingDeviceKeyReportsBackupRecoveryOrLoadFailure(bool hasPlainBackup)
+        {
+            var protector = new TestProtector();
+            if (hasPlainBackup)
+                Save(7);
+            var store = CreateSwitchableStore(protector, encryptWrites: true);
+            store.Save(new SaveData { Level = 11 });
+            var original = File.ReadAllBytes(store.FilePath);
+
+            protector.KeyMissing = true;
+            var outcome = hasPlainBackup ? "Recovered from a backup" : "Load failed";
+            LogAssert.Expect(LogType.Warning, $"Saven: {outcome} for 'save.dat' because device save key was missing.");
+            var events = new List<SaveStoreEditor.EditorSaveActivity>();
+            SaveData data;
+            bool recovered;
+            SaveStoreEditor.EditorActivityObserved += events.Add;
+            try
+            {
+                Assert.That(store.TryLoad(out data, out recovered), Is.EqualTo(hasPlainBackup));
+            }
+            finally
+            {
+                SaveStoreEditor.EditorActivityObserved -= events.Add;
+            }
+            Assert.That(events.Single().LoadOutcome, Is.EqualTo(hasPlainBackup
+                ? SaveStoreEditor.EditorLoadOutcome.RecoveredFromBackup
+                : SaveStoreEditor.EditorLoadOutcome.MissingDeviceKey));
+            Assert.That(recovered, Is.EqualTo(hasPlainBackup));
+            if (hasPlainBackup)
+                Assert.That(data.Level, Is.EqualTo(7));
+            else
+            {
+                Assert.That(data, Is.Null);
+            }
+            Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(original));
+
+            store.Save(new SaveData { Level = 13 });
+            AssertLoad(store, 13, recovered: false);
+        }
+
+        SaveStore CreateSwitchableStore(ISaveProtector protector, bool encryptWrites)
+            => new SaveStore(_directory, _serializer, 1, "save.dat", protector, editorJson: false,
+                encryptWrites: encryptWrites);
+
+        static int ReadFormatVersion(string path) => BitConverter.ToInt32(File.ReadAllBytes(path), 4);
+
+        [Test]
+        public void SaveWithoutPriorLoadRotatesExistingIncompatiblePrimary()
+        {
+            Save(7);
+            var original = File.ReadAllBytes(_store.FilePath);
+            var newer = new SaveStore(_directory, _serializer, schemaVersion: 2);
+
+            newer.Save(new SaveData { Level = 11 });
+
+            Assert.That(_serializer.DeserializationCount, Is.Zero);
+            Assert.That(File.ReadAllBytes(newer.BackupFilePath), Is.EqualTo(original));
+            AssertLoad(newer, 11, recovered: false);
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void SerializerMismatchReportsSpecificErrorAndPreventsInitialization(bool encrypted, bool backupOnly)
+        {
+            var protector = encrypted ? new TestProtector() : null;
+            var originalStore = new SaveStore(_directory, _serializer, 1, "save.dat", protector);
+            originalStore.Save(new SaveData { Level = 7 });
+            if (backupOnly)
+                File.Move(originalStore.FilePath, originalStore.BackupFilePath);
+
+            var serializer = new TestSerializer { FormatId = "different-int" };
+            var store = new SaveStore(_directory, serializer, 1, "save.dat", protector);
+            const string message = "Serializer mismatch. Save uses 'test-int', but Saven is configured for 'different-int'.";
+            LogAssert.Expect(LogType.Warning, $"Saven: Load failed for 'save.dat'. {message}");
+            var error = Assert.Throws<NotSupportedException>(() => store.TryLoad<SaveData>(out _, out _));
+            Assert.That(error.Message, Is.EqualTo(message));
+
+            var session = new SaveSession<SaveData>(store, () => new SaveData { Level = 11 });
+            LogAssert.Expect(LogType.Error, $"Saven: Load failed for 'save.dat'. {message}");
+            Assert.That(Assert.Throws<NotSupportedException>(() => session.Initialize()).Message, Is.EqualTo(message));
+            Assert.That(serializer.DeserializationCount, Is.Zero);
+            Assert.Throws<InvalidOperationException>(() => session.Save());
+            AssertLoad(originalStore, 7, recovered: backupOnly);
+        }
+
+        [Test]
+        public void UnexpectedReadFailurePreventsInitialization()
+        {
+            Save(7);
+            var original = File.ReadAllBytes(_store.FilePath);
+            _serializer.FailOnRead = true;
+            var session = new SaveSession<SaveData>(_store, () => new SaveData { Level = 11 });
+
+            LogAssert.Expect(LogType.Error, "Saven: Load failed for 'save.dat' because FormatException.");
+            Assert.Throws<FormatException>(() => session.Initialize());
+            Assert.Throws<InvalidOperationException>(() => session.Save());
+            Assert.That(File.ReadAllBytes(_store.FilePath), Is.EqualTo(original));
+        }
+
+        [Test]
+        public void UnavailableKeyPreservesBothFiles()
+        {
+            var protector = new TestProtector();
+            var store = new SaveStore(_directory, _serializer, 1, "save.dat", protector);
+            store.Save(new SaveData { Level = 7 });
+            store.Save(new SaveData { Level = 11 });
+            var primary = File.ReadAllBytes(store.FilePath);
+            var backup = File.ReadAllBytes(store.BackupFilePath);
+            var encryptionAttempts = protector.EncryptionAttempts;
+            protector.KeyAvailable = false;
+
+            Assert.Throws<CryptographicException>(() => store.TryLoad<SaveData>(out _, out _));
+            Assert.Throws<CryptographicException>(() => store.Save(new SaveData { Level = 13 }));
+            Assert.That(protector.EncryptionAttempts, Is.EqualTo(encryptionAttempts));
+
+            var reopened = new SaveStore(_directory, _serializer, 1, "save.dat", protector);
+            Assert.Throws<CryptographicException>(() => reopened.Save(new SaveData { Level = 13 }));
+            Assert.That(protector.DecryptionCount, Is.EqualTo(1));
+            Assert.That(protector.EncryptionAttempts, Is.EqualTo(encryptionAttempts + 1));
+            Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(primary));
+            Assert.That(File.ReadAllBytes(store.BackupFilePath), Is.EqualTo(backup));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EditorSaveKeepsFormatAndBacksUpPreviousBytes(bool text)
+        {
+            var store = CreateEditorStore(text);
+            store.Save(new SaveData { Level = 7 });
+            var original = File.ReadAllBytes(store.FilePath);
+            var (model, fingerprint) = store.ReadForEditor<SaveData>();
+            model.Level = 12;
+
+            store.SaveFromEditor(model, fingerprint, restored => Assert.That(restored.Level, Is.EqualTo(12)));
+
+            AssertLoad(store, 12, recovered: false);
+            Assert.That(File.ReadAllBytes(store.FilePath + ".before-edit.bak"), Is.EqualTo(original));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EditorSaveRejectsChangedFilesAndFailedValidation(bool text)
+        {
+            var store = CreateEditorStore(text);
+            store.Save(new SaveData { Level = 7 });
+            var (model, fingerprint) = store.ReadForEditor<SaveData>();
+
+            Assert.Throws<InvalidOperationException>(() => store.SaveFromEditor(model, fingerprint,
+                _ => throw new InvalidOperationException("Edited value did not round-trip.")));
+            AssertLoad(store, 7, recovered: false);
+
+            store.Save(new SaveData { Level = 20 });
+            Assert.Throws<InvalidOperationException>(() => store.SaveFromEditor(model, fingerprint,
+                _ => Assert.Fail("A stale save should stop before validation.")));
+            AssertLoad(store, 20, recovered: false);
+            Assert.That(File.Exists(store.FilePath + ".before-edit.bak"), Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EditorSnapshotRestoresExactBytesAndBacksUpTheCurrentFile(bool text)
+        {
+            var store = CreateEditorStore(text);
+            store.Save(new SaveData { Level = 7 });
+            var original = File.ReadAllBytes(store.FilePath);
+            var (_, initialFingerprint) = store.ReadForEditor<SaveData>();
+            store.CreateSnapshotForEditor("Before boss / ボス戦前", initialFingerprint);
+
+            var entries = new NamedSaveSnapshots(store.FilePath).List();
+            Assert.That(entries, Has.Length.EqualTo(1));
+            Assert.That(entries[0].Name, Is.EqualTo("Before boss / ボス戦前"));
+            var snapshot = NamedSaveSnapshots.Read(entries[0]);
+
+            store.Save(new SaveData { Level = 12 });
+            var current = File.ReadAllBytes(store.FilePath);
+            var (_, currentFingerprint) = store.ReadForEditor<SaveData>();
+            Assert.That(store.ReadSnapshotForEditor<SaveData>(snapshot).Level, Is.EqualTo(7));
+            Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(current));
+
+            store.RestoreSnapshotForEditor<SaveData>(snapshot, currentFingerprint);
+
+            Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(original));
+            Assert.That(File.ReadAllBytes(store.FilePath + ".before-restore.bak"), Is.EqualTo(current));
+            AssertLoad(store, 7, recovered: false);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EditorSnapshotRefusesStaleOrIncompatibleRestores(bool text)
+        {
+            var store = CreateEditorStore(text);
+            store.Save(new SaveData { Level = 7 });
+            var (_, staleFingerprint) = store.ReadForEditor<SaveData>();
+            store.CreateSnapshotForEditor("Before update", staleFingerprint);
+            var snapshot = NamedSaveSnapshots.Read(new NamedSaveSnapshots(store.FilePath).List().Single());
+
+            var updated = new SaveStore(_directory, new JsonSavenSerializer(), 2,
+                Path.GetFileName(store.FilePath), null, editorJson: text);
+            updated.Save(new SaveData { Level = 12 });
+            var current = File.ReadAllBytes(store.FilePath);
+            var (_, currentFingerprint) = updated.ReadForEditor<SaveData>();
+
+            Assert.Throws<InvalidOperationException>(() => updated.CreateSnapshotForEditor("Stale", staleFingerprint));
+            Assert.Throws<InvalidOperationException>(() => updated.RestoreSnapshotForEditor<SaveData>(snapshot, staleFingerprint));
+            Assert.Throws<NotSupportedException>(() => updated.RestoreSnapshotForEditor<SaveData>(snapshot, currentFingerprint));
+            Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(current));
+            Assert.That(File.Exists(store.FilePath + ".before-restore.bak"), Is.False);
+        }
+
+        [TestCase(".bak", SavenLoadStatus.RecoveredFromBackup)]
+        [TestCase(".saven.backup.0000000000000000001.verified", SavenLoadStatus.RecoveredFromBackup)]
+        [TestCase(".saven.tmp", SavenLoadStatus.RecoveredFromTemporary)]
+        public void ReportsTheExactFileUsedForRecovery(string suffix, SavenLoadStatus expected)
+        {
+            Save(7);
+            var source = _store.FilePath + suffix;
+            File.Copy(_store.FilePath, source);
+            File.WriteAllBytes(_store.FilePath, new byte[] { 0 });
+            if (expected == SavenLoadStatus.RecoveredFromTemporary)
+                File.WriteAllBytes(_store.BackupFilePath, new byte[] { 0 });
+
+            var events = new List<SaveStoreEditor.EditorSaveActivity>();
+            SaveStoreEditor.EditorActivityObserved += events.Add;
+            try
+            {
+                Assert.That(_store.Load<SaveData>(out var data, out _), Is.EqualTo(expected));
+                var activity = events.Single();
+                Assert.That(data.Level, Is.EqualTo(7));
+                Assert.That(activity.Path, Is.EqualTo(_store.FilePath));
+                Assert.That(activity.LoadOutcome, Is.EqualTo(expected == SavenLoadStatus.RecoveredFromBackup
+                    ? SaveStoreEditor.EditorLoadOutcome.RecoveredFromBackup
+                    : SaveStoreEditor.EditorLoadOutcome.RecoveredFromTemporary));
+                Assert.That(activity.RecoveryFile, Is.EqualTo(Path.GetFileName(source)));
+                Assert.That(activity.UtcTicks, Is.GreaterThan(0));
+                Assert.That(activity.Trigger, Is.Null);
+            }
+            finally
+            {
+                SaveStoreEditor.EditorActivityObserved -= events.Add;
+            }
+        }
+
+        [Test]
+        public void RecordsManualAutomaticPauseAndSnapshotSaveTriggers()
+        {
+            var session = new SaveSession<SaveData>(_store, () => new SaveData { Level = 7 },
+                SavenAutoSaveInterval.ThirtySeconds);
+            session.Initialize();
+            var events = new List<SaveStoreEditor.EditorSaveActivity>();
+            SaveStoreEditor.EditorActivityObserved += events.Add;
+            try
+            {
+                Save(3);
+                session.MarkDirty();
+                session.UpdateAutoSave(30).GetAwaiter().GetResult();
+                Assert.That(new SaveOnPause<SaveData>(session).HandlePause(true), Is.True);
+                session.RequestNamedSnapshotAsync("Checkpoint").GetAwaiter().GetResult();
+
+                Assert.That(events.Select(item => item.Trigger), Is.EqualTo(new[]
+                {
+                    SavenSaveTrigger.Manual, SavenSaveTrigger.AutoSave, SavenSaveTrigger.Pause, SavenSaveTrigger.NamedSnapshot
+                }));
+                Assert.That(events.All(item => item.Path == _store.FilePath && item.UtcTicks > 0), Is.True);
+            }
+            finally
+            {
+                SaveStoreEditor.EditorActivityObserved -= events.Add;
+            }
+        }
+
+        [Test]
+        public void DeletingSnapshotRemovesOnlyTheSelectedEntry()
+        {
+            var store = CreateEditorStore(text: false);
+            store.Save(new SaveData { Level = 7 });
+            var (_, fingerprint) = store.ReadForEditor<SaveData>();
+            store.CreateSnapshotForEditor("Checkpoint", fingerprint);
+            store.CreateSnapshotForEditor("Checkpoint", fingerprint);
+            var archive = new NamedSaveSnapshots(store.FilePath);
+            var snapshots = archive.List();
+            var otherArchive = new NamedSaveSnapshots(Path.Combine(_directory, "other.dat"));
+
+            Assert.That(snapshots, Has.Length.EqualTo(2));
+            Assert.Throws<InvalidOperationException>(() => otherArchive.Delete(snapshots[0]));
+            archive.Delete(snapshots[0]);
+
+            Assert.That(archive.List().Select(entry => entry.Path), Is.EqualTo(new[] { snapshots[1].Path }));
+            AssertLoad(store, 7, recovered: false);
+        }
+
+        SaveStore CreateEditorStore(bool text)
+        {
+            return new SaveStore(_directory, new JsonSavenSerializer(), 1,
+                text ? "save.editor.json" : "save.dat", null, editorJson: text);
+        }
+
+        void Save(int level)
+        {
+            _store.Save(new SaveData { Level = level });
+        }
+
+        static void AssertLoad(SaveStore store, int level, bool recovered)
+        {
+            Assert.That(store.TryLoad<SaveData>(out var data, out var recoveredFromBackup), Is.True);
+            Assert.That(data.Level, Is.EqualTo(level));
+            Assert.That(recoveredFromBackup, Is.EqualTo(recovered));
+        }
+
+        [Serializable]
+        sealed class SaveData
+        {
+            public int Level;
+        }
+
+        // Exercises the store's protection contract without accessing a device key.
+        sealed class TestProtector : ISaveProtector
+        {
+            public bool KeyAvailable { get; set; } = true;
+            public bool KeyMissing { get; set; }
+            public int EncryptionAttempts { get; private set; }
+            public int DecryptionCount { get; private set; }
+
+            public byte[] Encrypt(byte[] plaintext)
+            {
+                EncryptionAttempts++;
+                if (!KeyAvailable)
+                    throw new CryptographicException("Test key is unavailable.");
+
+                using var hash = SHA256.Create();
+                KeyMissing = false;
+                return hash.ComputeHash(plaintext).Concat(plaintext.Reverse()).ToArray();
+            }
+
+            public byte[] Decrypt(byte[] ciphertext)
+            {
+                DecryptionCount++;
+                if (KeyMissing)
+                    throw new DeviceSaveProtector.MissingKeyException();
+                if (!KeyAvailable)
+                    throw new CryptographicException("Test key is unavailable.");
+
+                var plain = ciphertext.Skip(32).Reverse().ToArray();
+                using var hash = SHA256.Create();
+                if (!hash.ComputeHash(plain).SequenceEqual(ciphertext.Take(32)))
+                    throw new InvalidDataException("Test ciphertext was modified.");
+
+                return plain;
+            }
+        }
+
+        sealed class TestSerializer : ISavenSerializer
+        {
+            public string FormatId { get; set; } = "test-int";
+
+            public bool FailOnWrite { get; set; }
+            public bool FailOnRead { get; set; }
+            public int DeserializationCount { get; private set; }
+
+            public byte[] Serialize<T>(T value)
+            {
+                if (FailOnWrite)
+                    throw new InvalidOperationException("Injected serialization failure.");
+
+                return BitConverter.GetBytes(((SaveData)(object)value).Level);
+            }
+
+            public T Deserialize<T>(byte[] data)
+            {
+                DeserializationCount++;
+                if (FailOnRead)
+                    throw new FormatException("Test serializer read failed.");
+                return (T)(object)new SaveData { Level = BitConverter.ToInt32(data, 0) };
+            }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="ViewerPreviewFixture.uss" />
+    <ui:ScrollView class="screen">
+        <ui:VisualElement class="card">
+            <ui:Label class="title" text="Viewer Preview Test" />
+            <ui:IntegerField name="turns" label="Turns" />
+            <ui:TextField name="player-name" label="Player Name" />
+            <ui:FloatField name="stamina" label="Stamina" />
+            <ui:Toggle name="ready" label="Ready" />
+            <ui:EnumField name="weather" label="Weather" />
+            <ui:VisualElement class="actions">
+                <ui:Button name="save" text="Save Runtime Value" />
+                <ui:Button name="snapshot" text="Create Snapshot" />
+                <ui:Button name="delete" text="Delete Test File on Disk" />
+            </ui:VisualElement>
+            <ui:Label name="status" class="status" />
+        </ui:VisualElement>
+    </ui:ScrollView>
+</ui:UXML>

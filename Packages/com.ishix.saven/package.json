@@ -1,0 +1,50 @@
+{
+  "name": "com.ishix.saven",
+  "version": "0.1.0",
+  "displayName": "Saven",
+  "description": "Unity plugin for persistent application data.",
+  "unity": "6000.0",
+  "dependencies": {
+    "com.unity.ugui": "2.0.0",
+    "com.unity.modules.uielements": "1.0.0"
+  },
+  "samples": [
+    {
+      "displayName": "Save Test",
+      "description": "Portrait UI Toolkit scene for testing save, load, and deletion across app restarts.",
+      "path": "Samples~/SaveTest"
+    },
+    {
+      "displayName": "Dialog Test",
+      "description": "Preview Canvas, UI Toolkit, and optional Native Prompt confirmation dialogs. Requires the Input System package.",
+      "path": "Samples~/DialogTest"
+    },
+    {
+      "displayName": "VContainer Test",
+      "description": "Portrait UI Toolkit scene for testing Saven through VContainer. Requires VContainer.",
+      "path": "Samples~/VContainerTest"
+    },
+    {
+      "displayName": "Reflex Test",
+      "description": "Portrait UI Toolkit scene for testing Saven through Reflex. Requires Reflex 14.5.0 or later.",
+      "path": "Samples~/ReflexTest"
+    },
+    {
+      "displayName": "ViewerPreview",
+      "description": "Edit sample values in the Game view and observe them in the Save File Viewer during Play Mode.",
+      "path": "Samples~/ViewerPreview"
+    }
+  ],
+  "author": {
+    "name": "IShix"
+  },
+  "license": "MIT",
+    "repository": {
+    "type": "git",
+    "url": "https://github.com/IShix-g/Saven.git"
+  },
+  "url": "https://github.com/IShix-g/Saven",
+  "documentationUrl": "https://github.com/IShix-g/Saven",
+  "changelogUrl": "https://github.com/IShix-g/Saven/releases",
+  "licensesUrl": "https://github.com/IShix-g/Saven/blob/master/LICENSE"
+}

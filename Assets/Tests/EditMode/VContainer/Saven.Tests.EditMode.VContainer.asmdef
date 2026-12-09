@@ -1,0 +1,32 @@
+{
+    "name": "Saven.Tests.EditMode.VContainer",
+    "rootNamespace": "Saven.Tests",
+    "references": [
+        "Saven",
+        "VContainer",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "VCONTAINER_ENABLED"
+    ],
+    "versionDefines": [
+        {
+            "name": "jp.hadashikick.vcontainer",
+            "expression": "",
+            "define": "VCONTAINER_ENABLED"
+        }
+    ],
+    "noEngineReferences": false
+}

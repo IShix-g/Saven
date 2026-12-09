@@ -1,0 +1,26 @@
+{
+    "name": "Saven.Samples.DialogTest.NativePrompt",
+    "rootNamespace": "Saven.Samples",
+    "references": [
+        "Saven",
+        "NativePrompt",
+        "Saven.Samples.DialogTest"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "NATIVE_PROMPT_ENABLED"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.ishix.nativeprompt",
+            "expression": "",
+            "define": "NATIVE_PROMPT_ENABLED"
+        }
+    ],
+    "noEngineReferences": false
+}

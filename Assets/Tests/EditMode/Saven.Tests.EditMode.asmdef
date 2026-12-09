@@ -1,0 +1,42 @@
+{
+    "name": "Saven.Tests.EditMode",
+    "rootNamespace": "Saven.Tests",
+    "references": [
+        "Saven",
+        "Saven.Editor",
+        "Saven.ReleaseTools",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.github.messagepack-csharp",
+            "expression": "3.1.12",
+            "define": "MESSAGE_PACK_ENABLED"
+        },
+        {
+            "name": "com.cysharp.memorypack",
+            "expression": "1.22.0",
+            "define": "MEMORY_PACK_ENABLED"
+        },
+        {
+            "name": "com.unity.nuget.newtonsoft-json",
+            "expression": "3.0.2",
+            "define": "NEWTONSOFT_JSON_ENABLED"
+        }
+    ],
+    "noEngineReferences": false
+}

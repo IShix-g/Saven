@@ -1,0 +1,484 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
+using UnityEngine;
+
+namespace Saven
+{
+    internal enum SavenSaveTrigger
+    {
+        Manual,
+        AutoSave,
+        Pause,
+        Quit,
+        NamedSnapshot,
+        ViewerEdit,
+        SnapshotRestore
+    }
+
+    public sealed class SaveStore
+    {
+        internal const string RecoveryDirectoryName = "Recovery";
+
+        internal static bool IsAccessDenied(Exception error)
+            => error is UnauthorizedAccessException
+                || error is IOException ioError && (ioError.HResult == unchecked((int)0x80070005)
+                    || (Path.DirectorySeparatorChar == '/' && ioError.HResult is 1 or 13));
+
+        internal static bool IsWriteFailure(Exception error) => error is IOException || IsAccessDenied(error);
+
+        static readonly char[] s_invalidFileNameChars = Path.GetInvalidFileNameChars();
+        static readonly char[] s_disallowedPathChars = { '/', '\\', ':' };
+
+        readonly SaveFileStorage _file;
+        readonly bool _allowWorkerDeserialization;
+        readonly SaveStore _recoveryStore;
+
+        public SaveStore(string directory, ISavenSerializer serializer, int schemaVersion = 1, string fileName = "save.dat")
+            : this(directory, serializer, schemaVersion, fileName, null)
+        {
+        }
+
+        public SaveStore(string directory, ISavenSerializer serializer, int schemaVersion,
+            string fileName, ISaveProtector protector)
+            : this(directory, serializer, schemaVersion, fileName, protector, editorJson: false)
+        {
+        }
+
+        internal SaveStore(string directory, ISavenSerializer serializer, int schemaVersion,
+            string fileName, ISaveProtector protector, bool editorJson, bool verifyAfterSave = false,
+            bool allowWorkerDeserialization = true, bool? encryptWrites = null)
+            : this(directory, fileName, CreateFormat(serializer, schemaVersion, protector, editorJson, encryptWrites),
+                verifyAfterSave, allowWorkerDeserialization && protector == null, allowAlternateFile: true)
+        {
+        }
+
+        static SaveFileFormat CreateFormat(ISavenSerializer serializer, int schemaVersion, ISaveProtector protector,
+            bool editorJson, bool? encryptWrites)
+        {
+            if (schemaVersion < 1)
+                throw new ArgumentOutOfRangeException(nameof(schemaVersion));
+            return new SaveFileFormat(serializer, schemaVersion, protector, editorJson, encryptWrites ?? (protector != null));
+        }
+
+        SaveStore(string directory, string fileName, SaveFileFormat format, bool verifyAfterSave,
+            bool allowWorkerDeserialization, bool allowAlternateFile)
+        {
+            if (string.IsNullOrWhiteSpace(directory))
+                throw new ArgumentException("A save directory is required.", nameof(directory));
+            if (!IsPathSegment(fileName))
+                throw new ArgumentException("A plain save file name is required.", nameof(fileName));
+#if !UNITY_WEBGL || UNITY_EDITOR
+            // Protectors can depend on platform APIs on the calling thread.
+            _allowWorkerDeserialization = allowWorkerDeserialization;
+#endif
+            var fullDirectory = Path.GetFullPath(directory);
+            _file = new SaveFileStorage(fullDirectory, fileName, format, verifyAfterSave);
+            if (allowAlternateFile)
+                _recoveryStore = new SaveStore(Path.Combine(fullDirectory, RecoveryDirectoryName), fileName, format,
+                    verifyAfterSave, allowWorkerDeserialization, allowAlternateFile: false);
+        }
+
+        SaveStore ActiveStore => _recoveryStore != null && _recoveryStore.HasSave() ? _recoveryStore : this;
+
+        internal bool PreferWorkerDeserialization
+            => _allowWorkerDeserialization && _file.Format.PreferWorkerDeserialization;
+
+        /// <summary>
+        /// Registers a conversion from an older schema. Call before loading, using the same serializer
+        /// that wrote the older save. Converted data is written on the next save.
+        /// </summary>
+        public void RegisterMigration<TOld, T>(int fromSchemaVersion, Func<TOld, T> migrate)
+            where TOld : class where T : class
+        {
+            lock (SaveFileStorage.SyncRoot)
+                _file.Format.RegisterMigration(fromSchemaVersion, migrate);
+        }
+
+        public string FilePath => ActiveStore._file.FilePath;
+
+        public string BackupFilePath => ActiveStore._file.BackupPath;
+
+        internal long GetCurrentFileSize()
+        {
+            try
+            {
+                return new FileInfo(FilePath).Length;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                return 0;
+            }
+        }
+
+        /// <summary>Checks for a primary save or backup file without reading or validating its contents.</summary>
+        public bool HasSave()
+        {
+            lock (SaveFileStorage.SyncRoot)
+                return (_recoveryStore?.HasSave() ?? false) || _file.HasSave();
+        }
+
+        /// <summary>Result of the latest verification, or null before the first verified-mode save.</summary>
+        /// <remarks>False indicates a verification or filesystem failure. A superseded pending result is canceled.</remarks>
+        public Task<bool> LatestVerification
+        {
+            get
+            {
+                lock (SaveFileStorage.SyncRoot)
+                    return SaveVerification.Find(ActiveStore._file.FilePath)?.Result;
+            }
+        }
+
+        internal string TemporaryFilePath => ActiveStore._file.TemporaryPath;
+
+        internal string FindRegistrationConflict(SaveStore other)
+        {
+            foreach (var path in RegistrationPaths)
+                if (other.ClaimsRegistrationPath(path))
+                    return path;
+
+            foreach (var path in other.RegistrationPaths)
+                if (ClaimsRegistrationPath(path))
+                    return path;
+
+            return null;
+        }
+
+        bool ClaimsRegistrationPath(string path)
+            => _file.ClaimsRegistrationPath(path) || _recoveryStore?.ClaimsRegistrationPath(path) == true;
+
+        IEnumerable<string> RegistrationPaths
+        {
+            get
+            {
+                yield return _file.FilePath;
+                yield return _file.BackupPath;
+                yield return _file.TemporaryPath;
+                if (_recoveryStore != null)
+                    foreach (var path in _recoveryStore.RegistrationPaths)
+                        yield return path;
+            }
+        }
+
+        internal void Delete()
+        {
+            lock (SaveFileStorage.SyncRoot)
+            {
+                _file.Delete();
+                _recoveryStore?.Delete();
+            }
+        }
+
+        public void Save<T>(T data) where T : class
+        {
+            try
+            {
+                Save(data, SavenSaveTrigger.Manual);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                LogSaveFailure(error);
+                throw;
+            }
+        }
+
+        internal void LogSaveFailure(Exception error, bool pending = false)
+        {
+            var reason = error is SavenStorageFullException ? "storage is full" : error.GetType().Name;
+            var message = $"Saven: Save failed for '{Path.GetFileName(_file.FilePath)}' ({reason}).";
+            Debug.LogWarning(pending ? message + " The save is pending." : message);
+        }
+
+        internal void LogImportFailure(string operation, Exception error)
+            => Debug.LogWarning($"Saven: Import failed for '{Path.GetFileName(_file.FilePath)}' while {operation}.\n{error}");
+
+        internal void Save<T>(T data, SavenSaveTrigger trigger) where T : class
+        {
+            if (data == null)
+                throw new ArgumentNullException(nameof(data));
+
+            lock (SaveFileStorage.SyncRoot)
+            {
+                _file.ThrowIfLoadBlocksSave();
+                WritePrepared<T>(PrepareSnapshot(data), trigger);
+            }
+        }
+
+        internal byte[] PrepareSnapshot<T>(T data) where T : class => _file.Format.PrepareSnapshot(data);
+
+        internal bool HasImportDestination()
+        {
+            lock (SaveFileStorage.SyncRoot)
+                return HasSave() || HasStagedFile() || _recoveryStore?.HasStagedFile() == true;
+        }
+
+        bool HasStagedFile() => File.Exists(_file.TemporaryPath);
+
+        internal bool TryCreateImportDestination<T>(T data) where T : class
+        {
+            lock (SaveFileStorage.SyncRoot)
+            {
+                if (HasImportDestination())
+                    return false;
+
+                try
+                {
+                    WritePrepared<T>(PrepareSnapshot(data), createOnly: true);
+                    return true;
+                }
+                catch (IOException)
+                {
+                    // Check after the writer has cleaned up its own temporary file.
+                    if (HasImportDestination())
+                        return false;
+
+                    throw;
+                }
+            }
+        }
+
+        internal void ArchiveAndSave<T>(T data) where T : class
+        {
+            if (data == null)
+                throw new ArgumentNullException(nameof(data));
+
+            lock (SaveFileStorage.SyncRoot)
+            {
+                var active = ActiveStore;
+                if (active != this)
+                {
+                    active.ArchiveAndSave(data);
+                    return;
+                }
+
+                _file.ArchiveAndWrite(PrepareSnapshot(data));
+#if UNITY_EDITOR
+                SaveStoreEditor.ObserveWrite<T>(_file, SavenSaveTrigger.Manual);
+                SaveStoreEditor.ObserveLoadOutcome(_file, SaveStoreEditor.EditorLoadOutcome.StartedWithDefaults);
+#endif
+            }
+        }
+
+        internal void WritePrepared<T>(byte[] payload, SavenSaveTrigger trigger = SavenSaveTrigger.Manual,
+            bool createOnly = false) where T : class
+        {
+            lock (SaveFileStorage.SyncRoot)
+            {
+                _file.ThrowIfLoadBlocksSave();
+                var active = ActiveStore;
+                active._file.ThrowIfLoadBlocksSave();
+                try
+                {
+                    active._file.Write(payload, validateBeforePublishing: createOnly, allowRenameRecovery: true,
+                        createOnly: createOnly);
+                }
+                catch (Exception error) when (!createOnly && active == this && _recoveryStore != null &&
+                    IsWriteFailure(error) && error is not SavenStorageFullException)
+                {
+                    try
+                    {
+                        _recoveryStore._file.Write(payload, validateBeforePublishing: true, allowRenameRecovery: true);
+                        active = _recoveryStore;
+                    }
+                    catch (Exception alternateError) when (IsWriteFailure(alternateError))
+                    {
+                    }
+                    if (active == this)
+                        throw;
+
+                    Debug.LogWarning($"Saven: Saved '{Path.GetFileName(_file.FilePath)}' in the recovery directory after the primary write failed ({error.GetType().Name}).");
+                }
+#if UNITY_EDITOR
+                SaveStoreEditor.ObserveWrite<T>(active._file, trigger);
+#endif
+            }
+        }
+
+#if UNITY_EDITOR
+        internal bool UsesUnityJson => _file.Format.UsesUnityJson;
+
+        internal (T Model, byte[] Fingerprint) ReadForEditor<T>() where T : class
+        {
+            lock (SaveFileStorage.SyncRoot)
+                return SaveStoreEditor.Read<T>(ActiveStore._file);
+        }
+
+        internal T ReadSnapshotForEditor<T>(byte[] bytes) where T : class
+            => SaveStoreEditor.ReadSnapshot<T>(_file, bytes);
+
+        internal void SaveWithNamedSnapshot<T>(T data, string title) where T : class
+        {
+            lock (SaveFileStorage.SyncRoot)
+            {
+                Save(data, SavenSaveTrigger.NamedSnapshot);
+                var savedPath = ActiveStore._file.FilePath;
+                using var savedFile = File.OpenRead(savedPath);
+                new NamedSaveSnapshots(savedPath).Create(title, savedFile);
+            }
+        }
+
+        internal void CreateSnapshotForEditor(string name, byte[] fingerprint)
+        {
+            lock (SaveFileStorage.SyncRoot)
+                SaveStoreEditor.CreateSnapshot(ActiveStore._file, name, fingerprint);
+        }
+
+        internal void RestoreSnapshotForEditor<T>(byte[] bytes, byte[] fingerprint) where T : class
+        {
+            lock (SaveFileStorage.SyncRoot)
+                SaveStoreEditor.RestoreSnapshot<T>(ActiveStore._file, bytes, fingerprint);
+        }
+
+        internal void SaveFromEditor<T>(T model, byte[] fingerprint, Action<T> validate) where T : class
+        {
+            lock (SaveFileStorage.SyncRoot)
+                SaveStoreEditor.Save(ActiveStore._file, model, fingerprint, validate);
+        }
+#endif
+
+        public bool TryLoad<T>(out T data, out bool recoveredFromBackup) where T : class
+        {
+            SavenLoadStatus? status;
+            Exception error;
+            try
+            {
+                status = Load(out data, out error, reportFailure: false);
+            }
+            catch (Exception loadError) when (loadError is not OutOfMemoryException)
+            {
+                LogLoadResult(null, loadError, recoveryAvailable: true);
+                throw;
+            }
+            LogLoadResult(status, error);
+            recoveredFromBackup = status == SavenLoadStatus.RecoveredFromBackup;
+            return data != null;
+        }
+
+        // A null status pairs with the error when no save could be read.
+        internal SavenLoadStatus? Load<T>(out T data, out Exception loadError, bool recoverOrphanedTemporary = false)
+            where T : class
+            => Load(out data, out loadError, reportFailure: true, recoverOrphanedTemporary);
+
+        SavenLoadStatus? Load<T>(out T data, out Exception loadError, bool reportFailure,
+            bool recoverOrphanedTemporary = false) where T : class
+        {
+            lock (SaveFileStorage.SyncRoot)
+            {
+                try
+                {
+                    var active = ActiveStore;
+                    Exception alternateError = null;
+                    if (active != this)
+                    {
+                        var alternateStatus = active.Load(out data, out alternateError, recoverOrphanedTemporary);
+                        if (data != null)
+                        {
+                            _file.LoadFailureBlockingSave = null;
+                            loadError = alternateError;
+                            return alternateStatus;
+                        }
+
+                        if (alternateError != null && alternateError is not InvalidDataException)
+                            ExceptionDispatchInfo.Capture(alternateError).Throw();
+                    }
+
+                    data = _file.ReadWithRecovery<T>(out var status, out var recoveryError, out var recoveryPath,
+                        out var migrated, recoverOrphanedTemporary);
+                    if (status == SavenLoadStatus.NoSave)
+                    {
+                        if (alternateError != null)
+                            ExceptionDispatchInfo.Capture(alternateError).Throw();
+                        if (recoverOrphanedTemporary && _recoveryStore?.HasStagedFile() == true)
+                            return _recoveryStore.Load(out data, out loadError, recoverOrphanedTemporary: true);
+                    }
+
+                    _file.SetRecoveredFromBackup(status == SavenLoadStatus.RecoveredFromBackup);
+                    _file.LoadFailureBlockingSave = null;
+#if UNITY_EDITOR
+                    // The on-disk file still uses the older model until the next write.
+                    if (data != null && !migrated)
+                        SaveStoreEditor.ObserveSave<T>(_file, written: false);
+                    if (status == SavenLoadStatus.RecoveredFromBackup)
+                        SaveStoreEditor.ObserveLoadOutcome(_file, SaveStoreEditor.EditorLoadOutcome.RecoveredFromBackup, recoveryPath);
+                    else if (status == SavenLoadStatus.RecoveredFromTemporary)
+                        SaveStoreEditor.ObserveLoadOutcome(_file, SaveStoreEditor.EditorLoadOutcome.RecoveredFromTemporary, recoveryPath);
+#endif
+                    loadError = recoveryError;
+                    return status;
+                }
+                catch (Exception error) when (error is not OutOfMemoryException &&
+                    (reportFailure || error is InvalidDataException or NotSupportedException or CryptographicException))
+                {
+                    _file.LoadFailureBlockingSave = error is InvalidDataException ? null : ExceptionDispatchInfo.Capture(error);
+                    if (!reportFailure && error.InnerException is not DeviceSaveProtector.MissingKeyException)
+                        throw;
+
+                    _file.SetRecoveredFromBackup(false);
+                    data = null;
+                    loadError = error;
+#if UNITY_EDITOR
+                    if (!reportFailure)
+                        SaveStoreEditor.ObserveLoadOutcome(_file, SaveStoreEditor.EditorLoadOutcome.MissingDeviceKey);
+#endif
+                    return null;
+                }
+            }
+        }
+
+        internal void LogLoadResult(SavenLoadStatus? status, Exception error, bool recoveryAvailable = false)
+        {
+            var outcome = status switch
+            {
+                SavenLoadStatus.RecoveredFromBackup => "Recovered from a backup",
+                SavenLoadStatus.RecoveredFromTemporary => "Recovered from a temporary save",
+                SavenLoadStatus.DefaultedAfterInvalidData => "Started with default data",
+                null => "Load failed",
+                _ => null
+            };
+            if (outcome == null)
+                return;
+
+            if (error is NotSupportedException { InnerException: SaveFileFormat.SerializerMismatchException mismatch })
+            {
+                var mismatchMessage = $"Saven: {outcome} for '{Path.GetFileName(_file.FilePath)}'. {mismatch.Message}";
+                if (recoveryAvailable || status == SavenLoadStatus.DefaultedAfterInvalidData)
+                    Debug.LogWarning(mismatchMessage);
+                else
+                    Debug.LogError(mismatchMessage);
+                return;
+            }
+
+            var reason = error switch
+            {
+                null => "primary save was missing",
+                InvalidDataException { InnerException: DeviceSaveProtector.MissingKeyException } => "device save key was missing",
+                InvalidDataException { InnerException: DeviceSaveProtector.AuthenticationException } => "encrypted save authentication failed",
+                InvalidDataException => "save data was invalid",
+                PlatformNotSupportedException => "save format is unavailable on this platform",
+                SaveFileFormat.SchemaMigrationException migration => migration.Message,
+                NotSupportedException => "save format or schema is incompatible",
+                CryptographicException => "device save key could not be used",
+                UnauthorizedAccessException => "access to the save was denied",
+                IOException => "a storage I/O error occurred",
+                _ => error.GetType().Name
+            };
+
+            var message = $"Saven: {outcome} for '{Path.GetFileName(_file.FilePath)}' because {reason}.";
+            if (recoveryAvailable || status == SavenLoadStatus.DefaultedAfterInvalidData ||
+                error is null or InvalidDataException or NotSupportedException or CryptographicException)
+                Debug.LogWarning(message);
+            else
+                Debug.LogError(message);
+        }
+
+        internal static bool IsPathSegment(string value)
+        {
+            return !string.IsNullOrWhiteSpace(value) && value != "." && value != ".."
+                && value.IndexOfAny(s_invalidFileNameChars) < 0
+                && value.IndexOfAny(s_disallowedPathChars) < 0;
+        }
+    }
+}

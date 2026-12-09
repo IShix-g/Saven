@@ -1,0 +1,21 @@
+{
+  "name": "Saven.Samples.VContainerTest",
+  "rootNamespace": "Saven.Samples.VContainerTest",
+  "references": [
+    "Saven",
+    "VContainer"
+  ],
+  "defineConstraints": ["VCONTAINER_ENABLED"],
+  "versionDefines": [
+    {
+      "name": "jp.hadashikick.vcontainer",
+      "expression": "",
+      "define": "VCONTAINER_ENABLED"
+    },
+    {
+      "name": "com.cysharp.memorypack",
+      "expression": "1.22.0",
+      "define": "MEMORY_PACK_ENABLED"
+    }
+  ]
+}

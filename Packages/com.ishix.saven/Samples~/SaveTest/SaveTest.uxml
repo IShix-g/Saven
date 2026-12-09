@@ -1,0 +1,29 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="SaveTest.uss" />
+    <ui:VisualElement class="screen">
+        <ui:ScrollView class="scroll">
+            <ui:VisualElement class="content">
+                <ui:VisualElement class="header">
+                    <ui:Label text="Saven Save Test" class="title" />
+                    <ui:Label name="serializer" text="Serializer —" class="body" />
+                    <ui:Label text="Restart to check the saved value, or corrupt the primary file to test backup recovery." class="body" />
+                </ui:VisualElement>
+                <ui:VisualElement class="card">
+                    <ui:Label text="Test value" class="heading" />
+                    <ui:TextField name="save-value" max-length="128" class="input" />
+                    <ui:Toggle name="auto-save" label="Save on background" class="auto-save" />
+                    <ui:Button name="save-button" text="Save" class="action primary" />
+                    <ui:Button name="load-button" text="Reload from disk" class="action" />
+                    <ui:Button name="corrupt-button" text="Corrupt primary test save" class="action" />
+                    <ui:Button name="delete-button" text="Delete test saves" class="action" />
+                </ui:VisualElement>
+                <ui:VisualElement class="card">
+                    <ui:Label text="Result" class="heading" />
+                    <ui:Label name="result" text="Loading…" class="body" />
+                    <ui:Label text="Save notifications" class="heading" />
+                    <ui:Label name="save-notifications" text="None yet." class="body" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:ScrollView>
+    </ui:VisualElement>
+</ui:UXML>

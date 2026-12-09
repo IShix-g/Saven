@@ -1,0 +1,18 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="DialogTest.uss" />
+    <ui:ScrollView class="screen">
+        <ui:VisualElement class="card">
+            <ui:Label class="title" text="Dialog Test" />
+            <ui:Label class="intro" text="Choose a dialog, language, and presenter. Previews do not touch save files." />
+            <ui:DropdownField name="scenario" label="Dialog" class="preview-option" />
+            <ui:DropdownField name="language" label="Language" class="preview-option" />
+            <ui:Label name="translation-status" class="hint" />
+            <ui:Button name="canvas" text="Canvas Prefab" />
+            <ui:Button name="ui-toolkit" text="UI Toolkit Prefab" />
+            <ui:Button name="native" text="Native Prompt" />
+            <ui:Label name="availability" class="hint" />
+            <ui:Button name="settings" text="Use Saven Settings" class="settings" />
+            <ui:Label name="result" text="No response yet." class="result" />
+        </ui:VisualElement>
+    </ui:ScrollView>
+</ui:UXML>

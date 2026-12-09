@@ -1,0 +1,75 @@
+.screen {
+    flex-grow: 1;
+    background-color: #eef2f4;
+    color: #17202a;
+}
+
+.scroll {
+    flex-grow: 1;
+}
+
+.content {
+    width: 100%;
+    max-width: 720px;
+    align-self: center;
+    padding: 28px;
+}
+
+.header {
+    margin-bottom: 24px;
+}
+
+.title {
+    color: #102033;
+    font-size: 42px;
+    -unity-font-style: bold;
+    white-space: normal;
+}
+
+.body {
+    color: #455866;
+    font-size: 24px;
+    white-space: normal;
+}
+
+.card {
+    background-color: #fbfcfd;
+    border-width: 1px;
+    border-color: #dce4e9;
+    border-radius: 12px;
+    padding: 22px;
+    margin-bottom: 18px;
+}
+
+.heading {
+    font-size: 28px;
+    -unity-font-style: bold;
+    margin-bottom: 10px;
+}
+
+.input, .action {
+    min-height: 80px;
+    font-size: 26px;
+    margin-bottom: 10px;
+}
+
+.primary {
+    background-color: #175786;
+    color: #ffffff;
+    -unity-font-style: bold;
+}
+
+.primary:hover, .primary:focus {
+    background-color: #12466d;
+}
+
+.auto-save {
+    min-height: 80px;
+    font-size: 26px;
+    margin-bottom: 10px;
+}
+
+.auto-save .unity-toggle__label {
+    min-width: 0;
+    flex-grow: 1;
+}

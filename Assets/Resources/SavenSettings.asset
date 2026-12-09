@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0495e8836ec049e8a2bb4c9833a66d8d, type: 3}
+  m_Name: SavenSettings
+  m_EditorClassIdentifier: Saven::Saven.SavenSettings
+  _saveFolderName: Saven
+  _encryptLocalSaves: 0
+  _autoSaveInterval: 30
+  _saveOnPause: 1
+  _verifyAfterSave: 1
+  _allowWorkerDeserialization: 1
+  _pauseTimeOnSaveFailure: 1
+  _startupStorageWarningMegabytes: 50
+  _serializer:
+    rid: 8186522751470403824
+  _dialogPresenter:
+    rid: 8186522778125992258
+  _recoveryDialogMode: 0
+  _showStartupStorageWarning: 1
+  _dialogTexts: {fileID: 11400000, guid: 825acd1f9c21451a929f2922953bd216, type: 2}
+  _editorSerializerOverride:
+    rid: 2309760110569194004
+  references:
+    version: 2
+    RefIds:
+    - rid: 2309760110569194004
+      type: {class: NewtonsoftJsonSavenSerializer, ns: Saven, asm: Saven}
+      data:
+        _minify: 0
+        _editorTextSaves: 1
+    - rid: 8186522751470403824
+      type: {class: MemoryPackSavenSerializer, ns: Saven, asm: Saven}
+      data: 
+    - rid: 8186522778125992258
+      type: {class: SavenUIToolkitDialogPresenter, ns: Saven, asm: Saven}
+      data:
+        _prefab: {fileID: 2749116869314801111, guid: 1bae2e751932c4555b7c4b1417fe5d91, type: 3}

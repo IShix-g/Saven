@@ -1,0 +1,18 @@
+using System.Threading.Tasks;
+
+namespace Saven
+{
+    /// <summary>Reads legacy data and converts it into the current save model.</summary>
+    public interface ISavenImporter<T> where T : class
+    {
+        /// <summary>
+        /// Returns the converted model, or null only when the legacy save does not exist.
+        /// Propagate read or conversion failures so that initialization can be retried.
+        /// </summary>
+        /// <remarks>
+        /// Do not modify or delete the source. Saven persists the returned model after this method completes.
+        /// Do not wait for the destination Saven service to initialize from inside the importer.
+        /// </remarks>
+        Task<T> TryImportAsync();
+    }
+}

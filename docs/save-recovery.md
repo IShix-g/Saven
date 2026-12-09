@@ -1,0 +1,101 @@
+# セーブデータの読み込み・保存フロー
+
+起動時の読み込みとプレイ中の保存の流れを図で示します。失敗したときに表示される画面と、プレイヤーが選べる操作も確認できます。
+
+図の平行四辺形はプレイヤーの操作、四角は Saven の処理、ひし形は結果による分岐です。
+
+図は Saven 標準のダイアログとゲーム内時間の停止を使う場合の流れです。[Unity での設定](#unity-での設定)
+
+## 起動時の読み込み
+
+セーブを読み込めたら、その進行で始めます。セーブがなければ、初期データを用意します。読み込めないセーブを自動で復旧できなかったときは、プレイヤーが操作を選ぶまでゲームの開始を待ちます。
+
+```mermaid
+flowchart LR
+    start["セーブを読み込む<br/>必要に応じて自動復旧"] --> load{"読み込み結果"}
+    load -->|読めた| ready["読み込んだ進行で開始"]
+    load -->|セーブがない| prepare["初期データを用意する"]
+    prepare -->|成功| first_run["初期データで開始"]
+    prepare -->|失敗| failed
+    load -->|復旧できない| dialog["ダイアログを表示<br/>セーブデータを復旧できませんでした"]
+    dialog --> reset_button[/"ユーザー操作<br/>「最初から始める」を押す"/]
+    dialog --> retry_button[/"ユーザー操作<br/>「再試行」を押す"/]
+    retry_button --> start
+    reset_button --> reset_save["セーブデータを初期化する"]
+    reset_save -->|成功| new_game["初期データで開始"]
+    reset_save -->|失敗| failed["初期化の失敗をゲーム側へ通知"]
+```
+
+- **再試行**を押すと、その場で読み込みをやり直します。
+- **最初から始める**を押すと、元のセーブを別の場所に残してから、初期データを新しいセーブとして保存します。
+
+## プレイ中の保存
+
+保存できなかったときは、Saven が書き込む予定だった進行を保持します。空き容量不足以外のエラーでは、条件に応じて別の保存先も試します。保存できない場合は、原因に応じたダイアログを表示します。
+
+```mermaid
+flowchart LR
+    write["進行を保存する"] --> result{"書き込み結果"}
+    result -->|成功| done["保存完了"]
+    result -->|空き容量不足| pending["未保存の進行を保持"]
+    result -->|その他の書き込みエラー| fallback{"通常の保存先で失敗したか"}
+    fallback -->|はい| alternate["別の保存先に書き込む"]
+    fallback -->|いいえ| pending
+    alternate -->|書き込みと検証が成功| switched["以後は別の保存先を使う"]
+    alternate -->|失敗| pending
+    switched --> done
+    pending --> paused["ゲーム内時間を一時停止<br/>Time.timeScale = 0"]
+    paused -->|空き容量不足| storage_notice["ダイアログを表示<br/>空き容量が不足しています<br/>「再試行」ボタン"]
+    paused -->|その他の書き込みエラー| save_notice["ダイアログを表示<br/>セーブできません<br/>「再試行」ボタン"]
+```
+
+### 保存を再試行する
+
+どちらのダイアログも、初回は **再試行** ボタンだけを表示します。空き容量が不足したときは、アプリを終了せずに空き容量を増やし、アプリに戻るだけでも自動で再試行されます。
+
+```mermaid
+flowchart LR
+    paused["保存できず、ゲーム内時間を停止中"] --> retry_button[/"ユーザー操作<br/>「再試行」を押す"/]
+    paused --> foreground[/"ユーザー操作<br/>アプリに戻る"/]
+    paused -->|空き容量不足| free_space[/"ユーザー操作<br/>端末の空き容量を増やす"/]
+    free_space --> foreground
+    retry_button --> retry["未保存の進行をもう一度保存する"]
+    foreground -->|自動で再試行| retry
+    retry --> result{"保存できたか"}
+    result -->|はい| resume["保存完了<br/>Time.timeScale を停止前の値に戻す"]
+    result -->|いいえ| dialog["再試行に失敗<br/>選択ダイアログを表示"]
+    dialog --> retry_button
+    dialog --> skip_button[/"ユーザー操作<br/>「保存せずに続ける」を押す"/]
+    skip_button --> continue_play["未保存の進行でプレイを続ける<br/>Time.timeScale を停止前の値に戻す"]
+    continue_play --> next_save["次の通常の保存では最新の進行を使う"]
+```
+
+一度でも再試行に失敗すると、**保存せずに続ける** を選べます。保存に成功する前にアプリを終了すると、未保存の進行は失われます。
+
+## 起動時の空き容量案内
+
+Android・iOS では、起動時に空き容量を一度確認します。空き容量が少ないと **「空き容量が少なくなっています」** と表示します。プレイヤーは **OK** で案内を閉じ、そのままプレイできます。
+
+## 設定と実装の補足
+
+### Unity での設定
+
+- **Window → Saven → Settings → Dialogs** の **Recovery Dialog Mode** は、読み込み・保存に失敗したときに、誰が復旧画面を出してプレイヤーの選択を受け取るかを決めます。
+  - **Saven Default（既定）** では、設定した **Dialog Presenter** を使って Saven が復旧画面を表示します。起動時にこの画面を使う場合は、すべてのモデルを登録してから `await SavenManager.InitializeAsync()` を呼びます。同期初期化や Presenter 未設定の場合は、自動復旧できなければ例外が返ります。
+  - **Game Managed** では、ゲーム側で独自の復旧画面を表示し、選ばれた操作を Saven の API に渡します。[ゲーム側で復旧画面を出す](unity-usage.md#ゲーム側で復旧画面を出す)
+- **Save Settings → Pause on Save Error** でゲーム内時間の停止をオン・オフできます。図は既定のオンの動作です。オフでもダイアログと再試行は動作します。
+- **Dialogs → Startup Space Warning** で起動時の案内をオン・オフできます。既定はオンで、表示には **Dialog Presenter** が必要です。**Save Settings → Startup Space** の既定値は 50 MB です。`0` でも案内を無効にできます。既存セーブの書き直しに設定値より多くの容量が必要と見込まれる場合は、その容量を基準にします。案内中もゲーム内時間と保存処理は動作します。
+
+### 復旧時のデータと API
+
+- セーブがない状態で始めた場合、初期データは通常の保存時に書き込みます。**最初から始める** を選んだ場合は、本体・バックアップ・一時ファイルを `CorruptSaves/<ID>/` に移し、その場で新しいセーブを書き込みます。結果は `GetState<T>().LoadStatus` の `DefaultedAfterInvalidData` で確認できます。
+- 通常の保存先に書き込めない場合、空き容量不足以外のエラーでは `Recovery/` 内の同じファイル名で保存を試みます。書き込みと検証に成功すると、次回の起動時もそのファイルを使います。
+- 再試行はメモリに保持した書き込み用データを使います。`BeforeSave` は再実行しません。独自の画面から再試行する場合は `SavenManager.RetryPendingStorageSavesAsync()` を呼びます。復旧中にゲーム側の処理や入力を止める場合は `SavenManager.IsStorageSaveBlocked` を確認します。
+
+### 表示と動作を確認する
+
+Dialog Test の **Load recovery** と **Startup storage warning** で、選んだ言語の文言とボタンをプレビューできます。セーブを壊したり端末の空き容量を調整したりする必要はありません。 [Dialog Test の使い方](../Packages/com.ishix.saven/Samples~/DialogTest/README.md)
+
+2026 年 12 月 6 日に、Unity 6.3 の Android・iOS 実機で、破損セーブの再試行、元ファイルの退避、新しいセーブの再起動後の読み込みを確認しました。
+
+**Game Managed** では、両端末で標準の復旧ダイアログが出ず、書き込みエラーを解消してアプリに戻るだけで、保持していた進行が保存されることを確認しました。

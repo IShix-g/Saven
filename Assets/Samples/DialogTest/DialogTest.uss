@@ -1,0 +1,80 @@
+.screen {
+    flex-grow: 1;
+    background-color: rgb(239, 241, 243);
+}
+
+.screen .unity-scroll-view__content-container {
+    align-items: center;
+    padding: 24px;
+}
+
+.card {
+    background-color: white;
+    border-radius: 12px;
+    width: 100%;
+    max-width: 480px;
+    margin-top: 8px;
+    padding: 24px;
+}
+
+.title {
+    -unity-font-style: bold;
+    color: rgb(33, 38, 43);
+    font-size: 25px;
+    margin-bottom: 5px;
+}
+
+.intro, .hint, .result {
+    white-space: normal;
+    color: rgb(76, 84, 92);
+    font-size: 14px;
+}
+
+.intro {
+    margin-bottom: 14px;
+}
+
+.preview-option {
+    min-height: 40px;
+    margin: 3px 0;
+}
+
+.preview-option .unity-base-field__label {
+    min-width: 80px;
+}
+
+.card Button {
+    margin: 3px 0;
+    min-height: 44px;
+    background-color: rgb(233, 236, 239);
+    border-width: 1px;
+    border-color: rgb(217, 221, 225);
+    border-radius: 6px;
+    color: rgb(33, 38, 43);
+    font-size: 14px;
+    -unity-font-style: bold;
+}
+
+.card Button:hover {
+    background-color: rgb(219, 224, 228);
+}
+
+.card Button:active {
+    background-color: rgb(207, 213, 219);
+}
+
+.hint {
+    margin: 4px 0 6px;
+    font-size: 12px;
+}
+
+.card .settings {
+    margin-top: 12px;
+}
+
+.result {
+    margin-top: 14px;
+    padding: 10px;
+    background-color: rgb(244, 245, 246);
+    border-radius: 6px;
+}

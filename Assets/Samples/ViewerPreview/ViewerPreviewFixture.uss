@@ -1,0 +1,35 @@
+.screen {
+    flex-grow: 1;
+}
+
+.card {
+    align-self: center;
+    width: 92%;
+    max-width: 480px;
+    margin-top: 24px;
+    padding: 18px;
+    background-color: #f5f7fa;
+    color: #202932;
+    border-radius: 8px;
+}
+
+.title {
+    font-size: 20px;
+    -unity-font-style: bold;
+    margin-bottom: 12px;
+}
+
+.card .unity-base-field {
+    margin-bottom: 6px;
+}
+
+.actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+
+.status {
+    white-space: normal;
+    margin-top: 8px;
+}

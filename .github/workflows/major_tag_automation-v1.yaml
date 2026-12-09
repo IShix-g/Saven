@@ -1,0 +1,32 @@
+name: Major Tag Automation (V1)
+
+on:
+  schedule:
+    - cron: "00 17 * * *"
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  check-manual-release:
+    uses: IShix-g/Unity-GitHubActions/.github/workflows/reusable-check-last-run-status-age.yaml@v1
+    with:
+      workflow-id: build-release_merge.yaml
+      min-day: '1'
+      max-day: '2'
+
+  check-pr-release:
+    uses: IShix-g/Unity-GitHubActions/.github/workflows/reusable-check-last-run-status-age.yaml@v1
+    with:
+      workflow-id: build-release_pull-request.yaml
+      min-day: '1'
+      max-day: '2'
+
+  update-major-tag:
+    needs: [check-manual-release, check-pr-release]
+    if: ${{ needs.check-manual-release.outputs.condition == '1' || needs.check-pr-release.outputs.condition == '1' }}
+    uses: ./.github/workflows/update-major-tag-v1.yaml
+    secrets:
+      BOT_APP_ID: ${{ secrets.BOT_APP_ID }}
+      BOT_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}

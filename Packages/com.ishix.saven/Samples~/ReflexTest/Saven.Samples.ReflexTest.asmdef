@@ -1,0 +1,30 @@
+{
+    "name": "Saven.Samples.ReflexTest",
+    "rootNamespace": "Saven.Samples.ReflexTest",
+    "references": [
+        "Saven",
+        "Reflex"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "REFLEX_ENABLED"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.gustavopsantos.reflex",
+            "expression": "14.5.0",
+            "define": "REFLEX_ENABLED"
+        },
+        {
+            "name": "com.cysharp.memorypack",
+            "expression": "1.22.0",
+            "define": "MEMORY_PACK_ENABLED"
+        }
+    ],
+    "noEngineReferences": false
+}

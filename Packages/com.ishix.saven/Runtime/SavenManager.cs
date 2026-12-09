@@ -1,0 +1,315 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using UnityEngine;
+
+namespace Saven
+{
+    public enum SavenLoadRecoveryAction
+    {
+        Retry,
+        StartOver
+    }
+
+    /// <summary>Register and initialize runtime saves from the Unity main thread in Play Mode or a Player.</summary>
+    public static class SavenManager
+    {
+        static SavenService s_saves = CreateRuntimeService();
+        static SavenSettings s_settings;
+        static SavenLifecycle s_lifecycle;
+
+        static bool? s_saveOnPauseOverride;
+        static bool s_initializing;
+        static TaskCompletionSource<bool> s_initialization = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        static Action s_initializedCallbacks;
+
+        public static bool SaveOnPause
+        {
+            get => s_saveOnPauseOverride ?? (s_settings == null || s_settings.SaveOnPause);
+            set => s_saveOnPauseOverride = value;
+        }
+
+        public static event Action<Type, bool> SaveCompleted
+        {
+            add => s_saves.SaveCompleted += value;
+            remove => s_saves.SaveCompleted -= value;
+        }
+
+        /// <summary>Raised once before a manual or automatic save of all registered models.</summary>
+        /// <remarks>Runs before model snapshots are captured. A retry of pending writes reuses the captured data.</remarks>
+        public static event Action BeforeSaveAll
+        {
+            add => s_saves.BeforeSaveAll += value;
+            remove => s_saves.BeforeSaveAll -= value;
+        }
+
+        /// <summary>Raised once before saving all models when the application is paused.</summary>
+        public static event Action BeforePauseSave;
+
+        /// <summary>Raised once after a pause save attempt, with true if all models were saved.</summary>
+        public static event Action<bool> PauseSaveCompleted;
+
+        internal static bool IsInitialized => s_saves.IsInitialized;
+        internal static bool HasPendingStorageSave => s_saves.HasPendingStorageSave();
+
+        /// <summary>True while save recovery is active after a storage write failure.</summary>
+        public static bool IsStorageSaveBlocked => s_lifecycle != null && s_lifecycle.IsStorageSaveBlocked;
+
+        /// <summary>The write error for a held save, or null if none is pending. Insufficient space takes priority when several saves are pending.</summary>
+        public static Exception PendingStorageSaveError => s_saves.GetPendingStorageSaveError();
+
+        /// <summary>True in Game Managed mode after a retry failed and no recovery operation is running.</summary>
+        public static bool CanContinueWithoutSaving => s_lifecycle != null && s_lifecycle.CanContinueWithoutSaving;
+
+        /// <summary>Retries held saves on the Unity main thread without recapturing game state. The task reports a failed write.</summary>
+        public static Task RetryPendingStorageSavesAsync() => s_lifecycle != null
+            ? s_lifecycle.RetryPendingStorageSavesAsync()
+            : s_saves.RetryPendingStorageSavesAsync();
+
+        /// <summary>Resumes play in Game Managed mode after a failed retry, leaving the unsaved progress in memory.</summary>
+        /// <returns>True when the choice was applied. Use <see cref="CanContinueWithoutSaving"/> to check availability.</returns>
+        public static bool TryContinueWithoutSaving() => s_lifecycle != null && s_lifecycle.TryContinueWithoutSaving();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetState()
+        {
+            var lifecycle = s_lifecycle;
+            s_lifecycle = null;
+            if (lifecycle != null)
+                lifecycle.Stop();
+
+            s_settings = null;
+            s_saves = CreateRuntimeService();
+            s_initializing = false;
+            s_initialization.TrySetCanceled();
+            s_initialization = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            s_initializedCallbacks = null;
+            s_saveOnPauseOverride = null;
+            BeforePauseSave = null;
+            PauseSaveCompleted = null;
+        }
+
+        static SavenService CreateRuntimeService() => new(() => IsStorageSaveBlocked
+            ? new InvalidOperationException("Finish saving pending progress before resetting the save.")
+            : null);
+
+        public static void Register<T>(string fileName, int schemaVersion = 1) where T : class, new()
+            => s_saves.Register<T>(GetSettings().CreateSaveStore(fileName, schemaVersion));
+
+        public static void Register<T>(string fileName, Func<T> createDefault, int schemaVersion = 1) where T : class
+            => s_saves.Register(GetSettings().CreateSaveStore(fileName, schemaVersion), createDefault);
+
+        /// <summary>Applies the configuration and loads the registered saves.</summary>
+        /// <remarks>If loading fails, call again with the same configuration to retry the load.</remarks>
+        public static void Initialize(SavenConfiguration configuration)
+            => InitializeCoreAsync(useAsync: false, () => ApplyConfiguration(configuration)).GetAwaiter().GetResult();
+
+        /// <summary>Applies the configuration and asynchronously loads registered saves on startup.</summary>
+        public static Task InitializeAsync(SavenConfiguration configuration)
+            => InitializeCoreAsync(useAsync: true, () => ApplyConfiguration(configuration));
+
+        static void ApplyConfiguration(SavenConfiguration configuration) => s_saves.ApplyConfiguration(configuration,
+            (fileName, schemaVersion) => GetSettings().CreateSaveStore(fileName, schemaVersion, configuration.SaveDirectoryRoot));
+
+        /// <summary>Loads registered saves and reports any failed read to the caller.</summary>
+        public static void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
+
+        /// <summary>Loads registered saves. Call and await from the Unity main thread before accessing models.</summary>
+        public static Task InitializeAsync() => InitializeCoreAsync(useAsync: true);
+
+        /// <summary>Loads saves in Game Managed mode. The callback receives read and import failures and chooses to retry or start over.</summary>
+        /// <remarks>Call from the Unity main thread. Starting over preserves existing files and writes the initial data before initialization completes.</remarks>
+        public static Task InitializeAsyncWithRecovery(Func<Exception, Task<SavenLoadRecoveryAction>> onLoadFailure,
+            SavenConfiguration configuration = null)
+        {
+            if (onLoadFailure == null)
+                throw new ArgumentNullException(nameof(onLoadFailure));
+
+            return InitializeCoreAsync(useAsync: true, configuration == null ? null : () => ApplyConfiguration(configuration),
+                async error => (await onLoadFailure(error)) switch
+                {
+                    SavenLoadRecoveryAction.Retry => false,
+                    SavenLoadRecoveryAction.StartOver => true,
+                    _ => throw new InvalidOperationException("Choose Retry or StartOver to recover the save.")
+                });
+        }
+
+        /// <summary>Waits for initialization without starting it. Call from the Unity main thread.</summary>
+        /// <remarks>If initialization fails, the task reports the failure. A retry starts a new completion task.</remarks>
+        public static Task WhenInitializedAsync() => s_initialization.Task;
+
+        /// <summary>Runs a callback once after successful initialization. Call from the Unity main thread.</summary>
+        /// <remarks>After initialization the callback runs immediately. Dispose the subscription on the main thread to cancel it.</remarks>
+        public static IDisposable OnInitialized(Action callback)
+        {
+            if (callback == null)
+                throw new ArgumentNullException(nameof(callback));
+
+            var subscription = new InitializationSubscription(callback);
+            if (s_initialization.Task.IsCompletedSuccessfully)
+                subscription.Invoke();
+            else
+                s_initializedCallbacks += subscription.Invoke;
+            return subscription;
+        }
+
+        static async Task InitializeCoreAsync(bool useAsync, Action applyConfiguration = null,
+            Func<Exception, Task<bool>> onLoadFailure = null)
+        {
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+                throw new InvalidOperationException("SavenManager initializes runtime saves. Use SavenInitializer in Edit Mode.");
+#endif
+
+            if (s_initializing)
+                throw new InvalidOperationException("Saven initialization is already in progress.");
+
+            if (s_initialization.Task.IsCompletedSuccessfully)
+            {
+                applyConfiguration?.Invoke();
+                return;
+            }
+
+            if (s_initialization.Task.IsCompleted)
+                s_initialization = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var completion = s_initialization;
+            var saves = s_saves;
+            s_initializing = true;
+            try
+            {
+                applyConfiguration?.Invoke();
+                if (useAsync)
+                {
+                    var settings = s_settings;
+                    var gameManagedRecovery = settings != null && settings.UsesGameManagedRecovery;
+                    if (onLoadFailure != null && !gameManagedRecovery)
+                        throw new InvalidOperationException("Select Game Managed recovery in Saven Settings before supplying a recovery callback.");
+
+                    if (!gameManagedRecovery && settings != null && settings.DialogPresenter is { } presenter)
+                        onLoadFailure = _ => settings.ResolveDialogTexts(Application.systemLanguage).ConfirmRecoveryAsync(presenter);
+
+                    await saves.InitializeAsync(onLoadFailure);
+                }
+                else
+                    saves.Initialize();
+
+                if (!ReferenceEquals(saves, s_saves))
+                    return;
+
+                if (Application.isPlaying && s_lifecycle == null)
+                {
+                    s_lifecycle = SavenLifecycle.Create(saves, s_settings, () => SaveOnPause,
+                        () => BeforePauseSave?.Invoke(), succeeded => PauseSaveCompleted?.Invoke(succeeded));
+                }
+            }
+            catch (Exception error)
+            {
+                completion.TrySetException(error);
+                // The initiating call also propagates this failure, even when nobody is waiting.
+                _ = completion.Task.Exception;
+                throw;
+            }
+            finally
+            {
+                if (ReferenceEquals(saves, s_saves))
+                    s_initializing = false;
+            }
+
+            completion.SetResult(true);
+            var callbacks = s_initializedCallbacks;
+            s_initializedCallbacks = null;
+            callbacks?.Invoke();
+        }
+
+        sealed class InitializationSubscription : IDisposable
+        {
+            Action _callback;
+
+            public InitializationSubscription(Action callback) => _callback = callback;
+
+            public void Invoke()
+            {
+                var callback = _callback;
+                Dispose();
+                try
+                {
+                    callback?.Invoke();
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                }
+            }
+
+            public void Dispose()
+            {
+                s_initializedCallbacks -= Invoke;
+                _callback = null;
+            }
+        }
+
+        public static T Get<T>() where T : class => s_saves.Get<T>();
+
+        public static SaveState<T> GetState<T>() where T : class => s_saves.GetState<T>();
+
+        /// <summary>Returns the initialized runtime service for DI registration.</summary>
+        public static SavenService GetInitializedService()
+        {
+            if (!Application.isPlaying || !s_initialization.Task.IsCompletedSuccessfully)
+                throw new InvalidOperationException("Initialize SavenManager in Play Mode or a Player before getting the runtime save service.");
+
+            return s_saves;
+        }
+
+        /// <summary>Gets the presenter configured in Saven Settings, or null if none is selected.</summary>
+        public static ISavenDialogPresenter DialogPresenter => GetSettings().DialogPresenter;
+
+        internal static IEnumerable<object> GetStates() => s_saves.GetStates();
+
+#if UNITY_EDITOR
+        internal static SaveStore GetEditorSaveStore(Type modelType) => s_saves.GetEditorSaveStore(modelType);
+#endif
+
+        public static Task SaveAsync<T>() where T : class => s_saves.SaveAsync<T>();
+
+        /// <summary>Saves the registered model and keeps that save as a named snapshot in the Unity Editor.</summary>
+        /// <remarks>
+        /// In the Editor, call on the Unity main thread after initialization. The task completes once both files are written.
+        /// If writing the named snapshot fails after the save file is written, the save file is kept.
+        /// In a Player build, the method returns an already completed task without writing either file.
+        /// </remarks>
+        public static Task SaveSnapshotAsyncOnEditor<T>(string title) where T : class
+        {
+#if UNITY_EDITOR
+            return s_saves.SaveSnapshotAsync<T>(title);
+#else
+            return Task.CompletedTask;
+#endif
+        }
+
+        /// <summary>
+        /// Deletes the registered save files and replaces the model with a default instance.
+        /// The existing save state is retained, and subsequent saves can recreate the files.
+        /// </summary>
+        public static Task ResetAsync<T>() where T : class => s_saves.ResetAsync<T>();
+
+        public static Task SaveAllAsync() => s_saves.SaveAllAsync();
+
+        static SavenSettings GetSettings()
+        {
+            if (s_settings != null)
+            {
+                return s_settings;
+            }
+
+            s_settings = SavenSettings.LoadFromResources();
+
+            if (s_settings == null)
+                throw new InvalidOperationException(
+                    "Create Saven Settings before registering saves. In the Unity Editor, open Window > Saven > Settings and click Create Settings.");
+
+            return s_settings;
+        }
+    }
+}

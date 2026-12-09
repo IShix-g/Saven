@@ -1,0 +1,6 @@
+{
+  "name": "Saven.ReleaseTools",
+  "rootNamespace": "Saven.Editor",
+  "references": ["UnityEditor.TestRunner"],
+  "includePlatforms": ["Editor"]
+}
