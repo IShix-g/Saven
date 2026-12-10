@@ -23,10 +23,11 @@ MonoBehaviour:
   _serializer:
     rid: 8186522751470403824
   _dialogPresenter:
-    rid: 8186522778125992258
+    rid: 8186522892102009172
   _recoveryDialogMode: 0
   _showStartupStorageWarning: 1
   _dialogTexts: {fileID: 11400000, guid: 825acd1f9c21451a929f2922953bd216, type: 2}
+  _uiToolkitAdvancedTextEnabled: 1
   _editorSerializerOverride:
     rid: 2309760110569194004
   references:
@@ -40,7 +41,7 @@ MonoBehaviour:
     - rid: 8186522751470403824
       type: {class: MemoryPackSavenSerializer, ns: Saven, asm: Saven}
       data: 
-    - rid: 8186522778125992258
+    - rid: 8186522892102009172
       type: {class: SavenUIToolkitDialogPresenter, ns: Saven, asm: Saven}
       data:
         _prefab: {fileID: 2749116869314801111, guid: 1bae2e751932c4555b7c4b1417fe5d91, type: 3}

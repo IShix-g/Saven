@@ -1,35 +1,35 @@
 {
   "dependencies": {
     "com.cysharp.memorypack": {
-      "version": "https://github.com/Cysharp/MemoryPack.git?path=src/MemoryPack.Unity/Assets/MemoryPack.Unity#239ffa0df2f7ccad63d276457557b49e88acae4b",
+      "version": "https://github.com/Cysharp/MemoryPack.git?path=src/MemoryPack.Unity/Assets/MemoryPack.Unity",
       "depth": 0,
       "source": "git",
       "dependencies": {},
       "hash": "239ffa0df2f7ccad63d276457557b49e88acae4b"
     },
     "com.github-glitchenzo.nugetforunity": {
-      "version": "https://github.com/GlitchEnzo/NuGetForUnity.git?path=/src/NuGetForUnity#4a2d9c8e6a4f0fa50ecb24ec2d14ae588b1951da",
+      "version": "https://github.com/GlitchEnzo/NuGetForUnity.git?path=/src/NuGetForUnity",
       "depth": 0,
       "source": "git",
       "dependencies": {},
       "hash": "4a2d9c8e6a4f0fa50ecb24ec2d14ae588b1951da"
     },
     "com.github.messagepack-csharp": {
-      "version": "https://github.com/MessagePack-CSharp/MessagePack-CSharp.git?path=src/MessagePack.UnityClient/Assets/Scripts/MessagePack#c633b45a2274c7a047a9e6664d039cd34607bd5a",
+      "version": "https://github.com/MessagePack-CSharp/MessagePack-CSharp.git?path=src/MessagePack.UnityClient/Assets/Scripts/MessagePack",
       "depth": 0,
       "source": "git",
       "dependencies": {},
       "hash": "c633b45a2274c7a047a9e6664d039cd34607bd5a"
     },
     "com.gustavopsantos.reflex": {
-      "version": "https://github.com/gustavopsantos/reflex.git?path=/Assets/Reflex/#78d8477988abf9721acbbe0b363f05401a271163",
+      "version": "https://github.com/gustavopsantos/reflex.git?path=/Assets/Reflex/",
       "depth": 0,
       "source": "git",
       "dependencies": {},
       "hash": "78d8477988abf9721acbbe0b363f05401a271163"
     },
     "com.ishix.nativeprompt": {
-      "version": "https://github.com/IShix-g/NativePrompt.git?path=/Packages/com.ishix.nativeprompt#5a60f314aeef6ed6a11c7a7c6d08ef7483551259",
+      "version": "https://github.com/IShix-g/NativePrompt.git?path=/Packages/com.ishix.nativeprompt",
       "depth": 0,
       "source": "git",
       "dependencies": {},
@@ -43,6 +43,13 @@
         "com.unity.ugui": "2.0.0",
         "com.unity.modules.uielements": "1.0.0"
       }
+    },
+    "com.nosuchstudio.rtltmpro": {
+      "version": "https://github.com/hk1ll3r/RTLTMPro.git?path=/UPMPackage",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {},
+      "hash": "375f55b139132d7099c0dd27a06112f3b24e4a4e"
     },
     "com.unity.ai.navigation": {
       "version": "2.0.15",
@@ -270,7 +277,7 @@
       "url": "https://packages.unity.com"
     },
     "jp.hadashikick.vcontainer": {
-      "version": "https://github.com/hadashiA/VContainer.git?path=VContainer/Assets/VContainer#c99e50aa19e34f9cde83625c8c0ea03e32eee36f",
+      "version": "https://github.com/hadashiA/VContainer.git?path=VContainer/Assets/VContainer",
       "depth": 0,
       "source": "git",
       "dependencies": {},
