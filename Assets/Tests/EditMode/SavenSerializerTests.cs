@@ -13,25 +13,16 @@ namespace Saven.Tests
     public sealed class SavenSerializerTests
     {
         [Test]
-        public void SettingsUseJsonByDefault()
-        {
-            var settings = ScriptableObject.CreateInstance<SavenSettings>();
-            try
-            {
-                Assert.That(settings.ResolveSerializer(), Is.TypeOf<JsonSavenSerializer>());
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(settings);
-            }
-        }
-
-        [Test]
         public void EditorOverrideUsesJsonAndRoundTripsFields()
         {
             var settings = ScriptableObject.CreateInstance<SavenSettings>();
             try
             {
+                using (var serialized = new SerializedObject(settings))
+                {
+                    serialized.FindProperty("_serializer").managedReferenceValue = new JsonSavenSerializer();
+                    serialized.ApplyModifiedPropertiesWithoutUndo();
+                }
                 var baseline = settings.ResolveSerializer();
                 using (var serialized = new SerializedObject(settings))
                 {

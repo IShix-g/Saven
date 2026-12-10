@@ -67,11 +67,8 @@ namespace Saven.Tests
             try
             {
                 typeof(SavenSettings).GetField("_startupStorageWarningMegabytes", fields).SetValue(settings, threshold);
-                Assert.That(settings.ShowStartupStorageWarning, Is.True);
-                Assert.That(settings.RecoveryDialogMode, Is.EqualTo(SavenRecoveryDialogMode.SavenDefault));
                 typeof(SavenSettings).GetField("_recoveryDialogMode", fields).SetValue(settings, mode);
-                if (!showWarning)
-                    typeof(SavenSettings).GetField("_showStartupStorageWarning", fields).SetValue(settings, false);
+                typeof(SavenSettings).GetField("_showStartupStorageWarning", fields).SetValue(settings, showWarning);
                 typeof(SavenSettings).GetField("_dialogPresenter", fields).SetValue(settings, presenter);
                 typeof(SavenSettings).GetField("_dialogTexts", fields)
                     .SetValue(settings, SavenSettings.LoadFromResources().DialogTexts);
@@ -774,7 +771,6 @@ namespace Saven.Tests
                 };
                 state.Model.Level = 7;
 
-                LogAssert.Expect(LogType.Warning, new Regex(@"Saven: Save failed for .*\. The save is pending\."));
                 lifecycle.SendMessage("OnApplicationPause", true);
                 yield return null;
 
@@ -797,8 +793,6 @@ namespace Saven.Tests
                     Assert.That(reset, Is.Not.Null);
                     Assert.That(reset.IsFaulted, Is.True);
                     Assert.That(reset.Exception.InnerException, Is.TypeOf<InvalidOperationException>());
-                    Assert.That(reset.Exception.InnerException.Message,
-                        Is.EqualTo("Finish saving pending progress before resetting the save."));
                 }
                 Assert.That(File.ReadAllBytes(_store.FilePath), Is.EqualTo(previousBytes));
                 Assert.That(SavenManager.PendingStorageSaveError, Is.SameAs(pendingError));

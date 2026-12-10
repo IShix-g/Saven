@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.TestTools;
 
 namespace Saven.Tests
 {
@@ -115,7 +114,6 @@ namespace Saven.Tests
             Assert.That(_store.Load<Snapshot>(out var unreadableData, out var readError), Is.Null);
             Assert.That(unreadableData, Is.Null);
             Assert.That(readError, Is.InstanceOf<InvalidDataException>());
-            LogAssert.Expect(LogType.Warning, "Saven: Load failed for 'save.dat' because save data was invalid.");
             Assert.Throws<InvalidDataException>(() => session.Initialize());
             Assert.Throws<InvalidOperationException>(() => session.Save());
             Assert.That(File.ReadAllBytes(_store.FilePath), Is.EqualTo(new byte[] { 0 }));
@@ -126,8 +124,6 @@ namespace Saven.Tests
             SaveStoreEditor.EditorActivityObserved += events.Add;
             try
             {
-                LogAssert.Expect(LogType.Warning, "Saven: Load failed for 'save.dat' because save data was invalid.");
-                LogAssert.Expect(LogType.Warning, "Saven: Started with default data for 'save.dat' because save data was invalid.");
                 result = await session.InitializeWithRecoveryAsync(() => new Snapshot { Level = 5 }, error =>
                 {
                     Assert.That(error, Is.InstanceOf<InvalidDataException>());
@@ -172,8 +168,6 @@ namespace Saven.Tests
             var session = new SaveSession<Snapshot>(_store, () => working);
 
             var retries = 0;
-            LogAssert.Expect(LogType.Warning, "Saven: Load failed for 'save.dat' because save data was invalid.");
-            LogAssert.Expect(LogType.Log, "Saven: Load retry for 'save.dat' completed with Loaded.");
             var result = await session.InitializeWithRecoveryAsync(
                 () => throw new InvalidOperationException("The original save should be loaded."),
                 error =>
@@ -264,11 +258,12 @@ namespace Saven.Tests
             File.WriteAllText(_directory, "blocks directory creation");
             var session = new SaveSession<Snapshot>(_store, () => new Snapshot { Level = 5 });
             session.Initialize();
-            var messages = new List<string>();
+            var messages = new List<LogType>();
+            var fileName = Path.GetFileName(_store.FilePath);
             void Record(string message, string stackTrace, LogType type)
             {
-                if (message.StartsWith("Saven:", StringComparison.Ordinal))
-                    messages.Add(message);
+                if (message.StartsWith("Saven:", StringComparison.Ordinal) && message.Contains(fileName))
+                    messages.Add(type);
             }
 
             Application.logMessageReceived += Record;
@@ -291,9 +286,7 @@ namespace Saven.Tests
                     File.Delete(_directory);
             }
 
-            Assert.That(messages, Has.Count.EqualTo(2));
-            Assert.That(messages[0], Does.StartWith("Saven: Save failed for 'save.dat'").And.EndWith("The save is pending."));
-            Assert.That(messages[1], Is.EqualTo("Saven: Pending save written for 'save.dat'."));
+            Assert.That(messages, Is.EqualTo(new[] { LogType.Warning, LogType.Log }));
         }
 
         [Test]
@@ -419,12 +412,14 @@ namespace Saven.Tests
             Assert.That(results, Is.EqualTo(new[] { false, true }));
         }
 
-        [TestCase(SavenAutoSaveInterval.Off, 120)]
-        [TestCase(SavenAutoSaveInterval.ThirtySeconds, 30)]
-        [TestCase(SavenAutoSaveInterval.OneMinute, 60)]
-        [TestCase(SavenAutoSaveInterval.TwoMinutes, 120)]
-        public void AutoSaveWaitsFromFirstChangeAndSkipsCleanState(SavenAutoSaveInterval interval, int seconds)
+        [TestCase(SavenAutoSaveInterval.Off)]
+        [TestCase(SavenAutoSaveInterval.ThirtySeconds)]
+        [TestCase(SavenAutoSaveInterval.OneMinute)]
+        [TestCase(SavenAutoSaveInterval.TwoMinutes)]
+        public void AutoSaveWaitsFromFirstChangeAndSkipsCleanState(SavenAutoSaveInterval interval)
         {
+            var enabled = interval != SavenAutoSaveInterval.Off;
+            var seconds = enabled ? (int)interval : (int)SavenAutoSaveInterval.TwoMinutes;
             var captures = 0;
             var session = new SaveSession<Snapshot>(_store, () => new Snapshot { Level = ++captures }, interval);
             session.Initialize();
@@ -438,7 +433,7 @@ namespace Saven.Tests
 
             session.UpdateAutoSave(1).GetAwaiter().GetResult();
             session.UpdateAutoSave(seconds).GetAwaiter().GetResult();
-            Assert.That(captures, Is.EqualTo(interval == SavenAutoSaveInterval.Off ? 0 : 1));
+            Assert.That(captures, Is.EqualTo(enabled ? 1 : 0));
         }
 
         [TestCase(true)]

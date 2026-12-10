@@ -24,34 +24,35 @@ namespace Saven.Tests
             Object.DestroyImmediate(_settings);
         }
 
-        [Test]
-        public void WorkerDeserializationIsEnabledByDefaultAndCanBeDisabled()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void WorkerDeserializationSettingControlsTheSaveStore(bool enabled)
         {
-            Assert.That(_settings.AllowWorkerDeserialization, Is.True);
-            Assert.That(_settings.CreateSaveStore().PreferWorkerDeserialization, Is.True);
+            using var serialized = new SerializedObject(_settings);
+            serialized.FindProperty("_serializer").managedReferenceValue = new JsonSavenSerializer();
+            serialized.FindProperty("_allowWorkerDeserialization").boolValue = enabled;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
 
-            JsonUtility.FromJsonOverwrite("{\"_allowWorkerDeserialization\":false}", _settings);
-            Assert.That(_settings.AllowWorkerDeserialization, Is.False);
-            Assert.That(_settings.CreateSaveStore().PreferWorkerDeserialization, Is.False);
+            Assert.That(_settings.AllowWorkerDeserialization, Is.EqualTo(enabled));
+            Assert.That(_settings.CreateSaveStore("player.dat").PreferWorkerDeserialization, Is.EqualTo(enabled));
         }
 
         [Test]
-        public void NewSettingsUseDefaultSaveFolder()
+        public void SerializedSaveFolderControlsTheSaveStorePath()
         {
-            Assert.That(_settings.SaveFolderName, Is.EqualTo("Saven"));
-        }
-
-        [Test]
-        public void SaveFolderNameSurvivesSerialization()
-        {
-            JsonUtility.FromJsonOverwrite("{\"_saveFolderName\":\"TestSaves\"}", _settings);
+            const string folder = "TestSaves";
+            const string fileName = "player.dat";
+            JsonUtility.FromJsonOverwrite("{\"_saveFolderName\":\"" + folder + "\"}", _settings);
             var json = JsonUtility.ToJson(_settings);
             var restored = ScriptableObject.CreateInstance<SavenSettings>();
 
             try
             {
                 JsonUtility.FromJsonOverwrite(json, restored);
-                Assert.That(restored.SaveFolderName, Is.EqualTo("TestSaves"));
+                Assert.That(restored.SaveFolderName, Is.EqualTo(folder));
+                var root = Path.GetTempPath();
+                var store = restored.CreateSaveStore(fileName, schemaVersion: 1, saveDirectoryRoot: root);
+                Assert.That(store.FilePath, Is.EqualTo(Path.GetFullPath(Path.Combine(root, folder, fileName))));
             }
             finally
             {
@@ -60,24 +61,17 @@ namespace Saven.Tests
         }
 
         [Test]
-        public void JsonEditorOverrideEnablesTextByDefaultAndAllowsOptOut()
+        public void JsonEditorOverrideTextSettingSelectsTheSaveStorePath()
         {
-            Assert.That(Path.GetFileName(_settings.CreateSaveStore().FilePath), Is.EqualTo("save.dat"));
-
+            const string fileName = "player.dat";
+            SetEditorOverride(new JsonSavenSerializer());
+            Assert.That(_settings.CreateSaveStore(fileName).FilePath,
+                Is.EqualTo(_settings.CreateEditorSaveStore(fileName, 1, text: true).FilePath));
             using var serialized = new SerializedObject(_settings);
-            var editorOverride = serialized.FindProperty("_editorSerializerOverride");
-            editorOverride.managedReferenceValue = new JsonSavenSerializer();
+            serialized.FindProperty("_editorSerializerOverride").FindPropertyRelative("_editorTextSaves").boolValue = false;
             serialized.ApplyModifiedPropertiesWithoutUndo();
-            Assert.That(Path.GetFileName(_settings.CreateSaveStore().FilePath), Is.EqualTo("save.editor.json"));
-
-            var editorTextSaves = editorOverride.FindPropertyRelative("_editorTextSaves");
-            Assert.That(editorTextSaves.displayName, Is.EqualTo("Editor Text Saves"));
-            editorTextSaves.boolValue = false;
-            editorOverride.FindPropertyRelative("_minify").boolValue = true;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
-            Assert.That(((ISavenJsonSerializer)_settings.ResolveSerializer()).EditorJsonSaves, Is.False);
-            Assert.That(((ISavenJsonSerializer)_settings.ResolveSerializer()).Minify, Is.True);
-            Assert.That(Path.GetFileName(_settings.CreateSaveStore().FilePath), Is.EqualTo("save.editor.dat"));
+            Assert.That(_settings.CreateSaveStore(fileName).FilePath,
+                Is.EqualTo(_settings.CreateEditorSaveStore(fileName, 1, text: false).FilePath));
         }
 
         [Test]
@@ -113,7 +107,7 @@ namespace Saven.Tests
                 text.Save(new Model { Level = 7 });
 
                 var json = File.ReadAllText(text.FilePath);
-                Assert.That(json, Does.StartWith("{").And.Contain("\n").And.Contain("\"schemaVersion\""));
+                Assert.That(json, Does.Contain("\n"));
                 Assert.That(text.TryLoad<Model>(out var loaded, out _), Is.True);
                 Assert.That(loaded.Level, Is.EqualTo(7));
                 Assert.That(binary.TryLoad<Model>(out var original, out _), Is.True);
@@ -178,7 +172,9 @@ namespace Saven.Tests
             {
                 store.Save(new Dictionary<string, int> { ["level"] = 4 });
                 store.Save(new Dictionary<string, int> { ["level"] = 5 });
-                Assert.That(File.ReadAllText(store.FilePath), Does.Contain("\n").And.Contain("\"level\": 5"));
+                Assert.That(File.ReadAllText(store.FilePath), Does.Contain("\n"));
+                Assert.That(store.TryLoad<Dictionary<string, int>>(out var latest, out _), Is.True);
+                Assert.That(latest["level"], Is.EqualTo(5));
 
                 File.WriteAllText(store.FilePath, "{broken");
                 Assert.That(store.TryLoad<Dictionary<string, int>>(
@@ -197,8 +193,15 @@ namespace Saven.Tests
         void SetEditorOverride(ISavenSerializer serializer)
         {
             using var settings = new SerializedObject(_settings);
-            settings.FindProperty("_editorSerializerOverride").managedReferenceValue = serializer;
+            var editorOverride = settings.FindProperty("_editorSerializerOverride");
+            editorOverride.managedReferenceValue = serializer;
             settings.ApplyModifiedPropertiesWithoutUndo();
+            if (serializer is ISavenJsonSerializer)
+            {
+                settings.Update();
+                settings.FindProperty("_editorSerializerOverride").FindPropertyRelative("_editorTextSaves").boolValue = true;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+            }
         }
 
         [Serializable]

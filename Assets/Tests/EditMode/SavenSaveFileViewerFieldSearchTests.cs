@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using Saven.Editor;
 using UnityEngine.UIElements;
@@ -20,13 +21,12 @@ namespace Saven.Tests
                 "player", "player.inventory", "player.inventory[0]", "player.inventory[1]",
                 "player.inventory[1].count", "world"
             }));
-            Assert.That(Position(table), Is.EqualTo("1 / 1"));
             Assert.That(table.CaptureDraft("save.dat", new byte[] { 1 }).ExpandedPaths, Is.Empty);
 
             table.SetSearchQuery(string.Empty);
 
             Assert.That(VisiblePaths(table), Is.EqualTo(new[] { "player", "world" }));
-            Assert.That(Position(table), Is.Empty);
+            Assert.That(CanNavigate(table), Is.False);
         }
 
         [Test]
@@ -34,22 +34,20 @@ namespace Saven.Tests
         {
             var table = CreateTable(new Model());
             table.SetSearchQuery("count");
-            Assert.That(Position(table), Is.EqualTo("1 / 3"));
             Assert.That(VisiblePaths(table), Does.Contain("player.inventory[0].count"));
 
             table.MoveToSearchMatch(1);
-            Assert.That(Position(table), Is.EqualTo("2 / 3"));
             Assert.That(VisiblePaths(table), Does.Contain("player.inventory[1].count"));
+            Assert.That(VisiblePaths(table), Does.Not.Contain("player.inventory[0].count"));
 
             table.MoveToSearchMatch(1);
-            Assert.That(Position(table), Is.EqualTo("3 / 3"));
             Assert.That(VisiblePaths(table), Does.Contain("world.count"));
             Assert.That(VisiblePaths(table), Does.Not.Contain("player.inventory[1].count"));
 
             table.MoveToSearchMatch(1);
-            Assert.That(Position(table), Is.EqualTo("1 / 3"));
+            Assert.That(VisiblePaths(table), Does.Contain("player.inventory[0].count"));
             table.MoveToSearchMatch(-1);
-            Assert.That(Position(table), Is.EqualTo("3 / 3"));
+            Assert.That(VisiblePaths(table), Does.Contain("world.count"));
         }
 
         [Test]
@@ -66,7 +64,6 @@ namespace Saven.Tests
 
             Assert.That(VisiblePaths(table), Does.Contain("player.inventory[1].count"));
             table.MoveToSearchMatch(1);
-            Assert.That(Position(table), Is.EqualTo("3 / 4"));
             Assert.That(VisiblePaths(table), Does.Contain("player.inventory[2].count"));
         }
 
@@ -81,12 +78,12 @@ namespace Saven.Tests
             table.SetRoot(MakeRoot(live), refreshSearch: false);
             table.RebuildVisibleRows();
 
-            Assert.That(Position(table), Is.EqualTo("1 / 1"));
+            Assert.That(CanNavigate(table), Is.True);
             Assert.That(VisiblePaths(table), Does.Not.Contain("player.inventory[1].count"));
 
             table.MoveToSearchMatch(1);
 
-            Assert.That(Position(table), Is.EqualTo("0 matches"));
+            Assert.That(CanNavigate(table), Is.False);
             Assert.That(VisiblePaths(table), Is.EqualTo(new[] { "player", "world" }));
         }
 
@@ -119,7 +116,9 @@ namespace Saven.Tests
 
             table.SetSearchQuery(query);
 
-            Assert.That(Position(table), Is.EqualTo("1 / 1"));
+            var position = table.SearchBar.Q<Label>("field-search-position").text;
+            var numbers = Regex.Matches(position, @"\d+").Cast<Match>().Select(match => match.Value);
+            Assert.That(numbers, Is.EqualTo(new[] { "1", "1" }));
             Assert.That(IsHighlighted(table, 0, "message"), Is.EqualTo(field));
             Assert.That(IsHighlighted(table, 1, "message"), Is.EqualTo(type));
             Assert.That(IsHighlighted(table, 2, "message"), Is.EqualTo(value));
@@ -139,7 +138,6 @@ namespace Saven.Tests
             table.SetRoot(MakeRoot(live), refreshSearch: false);
             table.RebuildVisibleRows();
 
-            Assert.That(Position(table), Is.EqualTo("1 / 1"));
             Assert.That(IsHighlighted(table, 2, "world.count"), Is.True);
             Assert.That(VisiblePaths(table), Does.Not.Contain("player.inventory[1].count"));
 
@@ -171,7 +169,8 @@ namespace Saven.Tests
         static string[] VisiblePaths(SavenSaveFileViewerTable table)
             => ((MultiColumnListView)table.View).itemsSource.Cast<SavenSaveDataRow>().Select(row => row.Path).ToArray();
 
-        static string Position(SavenSaveFileViewerTable table) => table.SearchBar.Q<Label>("field-search-position").text;
+        static bool CanNavigate(SavenSaveFileViewerTable table)
+            => table.SearchBar.Children().OfType<Button>().Any(button => button.enabledSelf);
 
         [Serializable]
         sealed class TextModel

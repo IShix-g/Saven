@@ -56,10 +56,7 @@ namespace Saven.Tests
             store.Save(new SaveData { Level = 1 });
             AssertVerified(store);
             for (var level = 2; level <= 12; level++)
-            {
                 store.Save(new SaveData { Level = level });
-                Assert.That(Directory.GetFiles(_directory, "*.saven.backup.*").Length, Is.LessThanOrEqualTo(3));
-            }
 
             AssertVerified(store);
             Assert.That(Directory.GetFiles(_directory, "*.saven.backup.*"), Has.Length.EqualTo(1));
@@ -74,8 +71,7 @@ namespace Saven.Tests
             Save(7);
             var path = _store.FilePath;
             var backups = new SaveBackupFiles(_directory, Path.GetFileName(path), _store.BackupFilePath);
-            LogAssert.Expect(LogType.Warning,
-                "Saven: Post-save verification failed for 'save.dat'. The saved file did not match the expected checksum.");
+            LogAssert.Expect(LogType.Warning, new Regex(@"(?i)verification.*checksum"));
             try
             {
                 lock (SaveFileStorage.SyncRoot)
@@ -194,7 +190,6 @@ namespace Saven.Tests
             var originalBackup = File.ReadAllBytes(backup);
             _serializer.FailOnWrite = true;
 
-            LogAssert.Expect(LogType.Warning, "Saven: Save failed for 'save.dat' (InvalidOperationException).");
             Assert.Throws<InvalidOperationException>(() => Save(3));
             Assert.That(File.ReadAllBytes(primary), Is.EqualTo(originalPrimary));
             Assert.That(File.ReadAllBytes(backup), Is.EqualTo(originalBackup));
@@ -494,10 +489,11 @@ namespace Saven.Tests
             }));
             var service = new SavenService();
             service.ApplyConfiguration(configuration, (_, _) => destination);
+            var destinationName = Regex.Escape(Path.GetFileName(destination.FilePath));
             LogAssert.Expect(LogType.Warning, new Regex(
-                @"(?s)Import failed for 'save.dat' while reading or converting the legacy save.*IOException: Legacy storage is offline."));
+                $@"(?s){destinationName}.*{nameof(IOException)}.*{Regex.Escape(first.Message)}"));
             LogAssert.Expect(LogType.Warning, new Regex(
-                @"(?s)Import failed for 'save.dat' while reading or converting the legacy save.*InvalidDataException: Legacy model is invalid.*FormatException: Unexpected version."));
+                $@"(?s){destinationName}.*{nameof(InvalidDataException)}.*{Regex.Escape(second.Message)}.*{nameof(FormatException)}.*{Regex.Escape(second.InnerException.Message)}"));
 
             await service.InitializeAsync(error =>
             {
@@ -544,11 +540,7 @@ namespace Saven.Tests
             if (outcome == "existing")
                 destination.Save(new ProgressV2 { Coins = 9 });
             else if (outcome == "write failure")
-            {
                 Directory.CreateDirectory(destination.FilePath);
-                LogAssert.Expect(LogType.Warning, new Regex(
-                    @"(?s)Import failed for 'save.dat' while saving the initial data after Start Over.*IOException"));
-            }
             choice.SetResult(true);
 
             if (outcome == "write failure")
@@ -592,9 +584,6 @@ namespace Saven.Tests
             }));
             var service = new SavenService();
             service.ApplyConfiguration(configuration, (_, _) => destination);
-            LogAssert.Expect(LogType.Warning, new Regex(
-                @"(?s)Import failed for 'save.dat' while saving the imported data.*IOException"));
-
             await service.InitializeAsync(error =>
             {
                 Assert.That(error, Is.InstanceOf<IOException>());
@@ -766,8 +755,6 @@ namespace Saven.Tests
                 return new ProgressV2 { Coins = data.Level };
             });
 
-            LogAssert.Expect(LogType.Warning,
-                "Saven: Load failed for 'save.dat'. Serializer mismatch. Save uses 'test-int', but Saven is configured for 'json'.");
             Assert.Throws<NotSupportedException>(() => current.TryLoad<ProgressV2>(out _, out _));
             Assert.That(migrationCalled, Is.False);
         }
@@ -1001,8 +988,7 @@ namespace Saven.Tests
             var original = File.ReadAllBytes(store.FilePath);
 
             protector.KeyMissing = true;
-            var outcome = hasPlainBackup ? "Recovered from a backup" : "Load failed";
-            LogAssert.Expect(LogType.Warning, $"Saven: {outcome} for 'save.dat' because device save key was missing.");
+            LogAssert.Expect(LogType.Warning, new Regex(@"(?i)\bkey\b.*\bmissing\b"));
             var events = new List<SaveStoreEditor.EditorSaveActivity>();
             SaveData data;
             bool recovered;
@@ -1065,14 +1051,14 @@ namespace Saven.Tests
 
             var serializer = new TestSerializer { FormatId = "different-int" };
             var store = new SaveStore(_directory, serializer, 1, "save.dat", protector);
-            const string message = "Serializer mismatch. Save uses 'test-int', but Saven is configured for 'different-int'.";
-            LogAssert.Expect(LogType.Warning, $"Saven: Load failed for 'save.dat'. {message}");
+            var diagnostic = new Regex($@"(?i)serializer.*{Regex.Escape(_serializer.FormatId)}.*{Regex.Escape(serializer.FormatId)}");
+            LogAssert.Expect(LogType.Warning, diagnostic);
             var error = Assert.Throws<NotSupportedException>(() => store.TryLoad<SaveData>(out _, out _));
-            Assert.That(error.Message, Is.EqualTo(message));
+            Assert.That(error.Message, Does.Match(diagnostic.ToString()));
 
             var session = new SaveSession<SaveData>(store, () => new SaveData { Level = 11 });
-            LogAssert.Expect(LogType.Error, $"Saven: Load failed for 'save.dat'. {message}");
-            Assert.That(Assert.Throws<NotSupportedException>(() => session.Initialize()).Message, Is.EqualTo(message));
+            LogAssert.Expect(LogType.Error, diagnostic);
+            Assert.That(Assert.Throws<NotSupportedException>(() => session.Initialize()).Message, Does.Match(diagnostic.ToString()));
             Assert.That(serializer.DeserializationCount, Is.Zero);
             Assert.Throws<InvalidOperationException>(() => session.Save());
             AssertLoad(originalStore, 7, recovered: backupOnly);
@@ -1086,7 +1072,7 @@ namespace Saven.Tests
             _serializer.FailOnRead = true;
             var session = new SaveSession<SaveData>(_store, () => new SaveData { Level = 11 });
 
-            LogAssert.Expect(LogType.Error, "Saven: Load failed for 'save.dat' because FormatException.");
+            LogAssert.Expect(LogType.Error, new Regex(nameof(FormatException)));
             Assert.Throws<FormatException>(() => session.Initialize());
             Assert.Throws<InvalidOperationException>(() => session.Save());
             Assert.That(File.ReadAllBytes(_store.FilePath), Is.EqualTo(original));

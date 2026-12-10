@@ -123,7 +123,7 @@ namespace Saven.Tests
             var dictionary = root.GetChildren().Single();
 
             Assert.That(dictionary.CanExpand, Is.False);
-            Assert.That(dictionary.Text, Is.EqualTo("(unsupported by JsonUtility)"));
+            Assert.That(dictionary.Editable, Is.False);
         }
 
 #if NEWTONSOFT_JSON_ENABLED

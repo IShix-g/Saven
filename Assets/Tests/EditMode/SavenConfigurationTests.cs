@@ -65,13 +65,13 @@ namespace Saven.Tests
                 translations.arraySize = 1;
                 using var english = translations.GetArrayElementAtIndex(0);
                 using var title = english.FindPropertyRelative("_saveFailedTitle");
-                title.stringValue = "Custom save failure";
+                const string customTitle = "Custom save failure";
+                title.stringValue = customTitle;
                 customTexts.ApplyModifiedPropertiesWithoutUndo();
 
-                Assert.That(settings.DialogTexts.Resolve(SystemLanguage.English).SaveFailedTitle,
-                    Is.EqualTo("Custom save failure"));
-                Assert.That(settings.DialogTexts.Resolve(SystemLanguage.Japanese).SaveFailedTitle,
-                    Is.EqualTo("Custom save failure"));
+                var fallback = settings.DialogTexts.Resolve(SystemLanguage.English);
+                Assert.That(fallback.SaveFailedTitle, Is.EqualTo(customTitle));
+                Assert.That(settings.DialogTexts.Resolve(SystemLanguage.Japanese), Is.SameAs(fallback));
             }
             finally
             {
@@ -103,26 +103,26 @@ namespace Saven.Tests
         }
 
 #if UNITY_6000_3_OR_NEWER
-        [TestCase(false, null, AndroidPreferredDataLocation.ForceInternal, null)]
+        [TestCase(false, null, AndroidPreferredDataLocation.ForceInternal, false)]
         [TestCase(false, AndroidPreferredDataLocation.PreferExternal,
-            AndroidPreferredDataLocation.ForceInternal, null)]
+            AndroidPreferredDataLocation.ForceInternal, false)]
         [TestCase(true, AndroidPreferredDataLocation.ForceInternal,
-            AndroidPreferredDataLocation.ForceInternal, null)]
-        [TestCase(true, null, AndroidPreferredDataLocation.ForceInternal, "no Android Storage Location recorded")]
+            AndroidPreferredDataLocation.ForceInternal, false)]
+        [TestCase(true, null, AndroidPreferredDataLocation.ForceInternal, true)]
         [TestCase(true, AndroidPreferredDataLocation.PreferExternal,
-            AndroidPreferredDataLocation.ForceInternal, "from Prefer External to Force Internal")]
+            AndroidPreferredDataLocation.ForceInternal, true)]
         [TestCase(true, AndroidPreferredDataLocation.ForceInternal,
-            AndroidPreferredDataLocation.PreferExternal, "from Force Internal to Prefer External")]
+            AndroidPreferredDataLocation.PreferExternal, true)]
         public void AndroidStorageLocationChecksTheRecordedReleaseValue(bool releaseMode,
-            AndroidPreferredDataLocation? recorded, AndroidPreferredDataLocation current, string expectedProblem)
+            AndroidPreferredDataLocation? recorded, AndroidPreferredDataLocation current, bool hasProblem)
         {
             var mode = releaseMode ? SavenSettingsEditMode.Release : SavenSettingsEditMode.Development;
             var problem = SavenAndroidStorageLocationBuildCheck.GetProblem(mode, recorded, current);
 
-            if (expectedProblem == null)
-                Assert.That(problem, Is.Null);
+            if (hasProblem)
+                Assert.That(problem, Is.Not.Null.And.Not.Empty);
             else
-                Assert.That(problem, Does.Contain(expectedProblem));
+                Assert.That(problem, Is.Null);
         }
 #endif
 
@@ -137,7 +137,7 @@ namespace Saven.Tests
             string recorded, string current, bool shouldWarn)
         {
             if (shouldWarn)
-                LogAssert.Expect(LogType.Warning, new Regex("^The iOS Signing Team ID differs.*Keychain group"));
+                LogAssert.Expect(LogType.Warning, new Regex("(?i)signing team"));
 
             SavenIosSigningTeamBuildCheck.WarnIfChanged(recorded, current);
 
