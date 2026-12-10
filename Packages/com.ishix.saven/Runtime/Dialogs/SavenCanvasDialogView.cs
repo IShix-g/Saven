@@ -24,7 +24,7 @@ namespace Saven
         Vector4 _rtlWidths;
 
         internal async Task<bool> ConfirmAsync(string title, string message, string confirmButtonText, string cancelButtonText,
-            bool rightToLeft, EventSystem eventSystem, CancellationToken cancellationToken)
+            ISavenRtlTextShaper shaper, EventSystem eventSystem, CancellationToken cancellationToken)
         {
             if (!isActiveAndEnabled || _title == null || _message == null || _confirmButton == null ||
                 _cancelButton == null || _confirmLabel == null || _cancelLabel == null)
@@ -41,19 +41,6 @@ namespace Saven
             var cancelObject = _cancelButton.gameObject;
             var showCancel = !string.IsNullOrEmpty(cancelButtonText);
             cancelObject.SetActive(showCancel);
-            if (rightToLeft)
-            {
-                _rtlFormatter ??= new SavenCanvasRtlText();
-                _rtlContent = (title, message, confirmButtonText, cancelButtonText);
-                _rtlWidths = -Vector4.one;
-                ConfigureRightToLeft(_title);
-                ConfigureRightToLeft(_message);
-                ConfigureRightToLeft(_confirmLabel);
-                ConfigureRightToLeft(_cancelLabel);
-                Canvas.ForceUpdateCanvases();
-                UpdateRightToLeft();
-                Canvas.willRenderCanvases += UpdateRightToLeft;
-            }
 
             var completion = _completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             _confirmButton.Activated += Confirm;
@@ -63,14 +50,33 @@ namespace Saven
             using var registration = cancellationToken.Register(() => completion.TrySetCanceled(cancellationToken));
             try
             {
+                if (shaper != null)
+                {
+                    _rtlFormatter = new SavenCanvasRtlText(shaper);
+                    _rtlContent = (title, message, confirmButtonText, cancelButtonText);
+                    _rtlWidths = -Vector4.one;
+                    ConfigureRightToLeft(_title);
+                    ConfigureRightToLeft(_message);
+                    ConfigureRightToLeft(_confirmLabel);
+                    ConfigureRightToLeft(_cancelLabel);
+                    Canvas.ForceUpdateCanvases();
+                    UpdateRightToLeft();
+                    Canvas.willRenderCanvases += UpdateRightToLeft;
+                }
+
                 eventSystem.SetSelectedGameObject(showCancel ? cancelObject : confirmObject);
                 return await completion.Task;
             }
             finally
             {
                 _completion = null;
-                if (rightToLeft)
+                if (_rtlFormatter != null)
+                {
                     Canvas.willRenderCanvases -= UpdateRightToLeft;
+                    _rtlFormatter.Dispose();
+                    _rtlFormatter = null;
+                    _rtlContent = default;
+                }
                 if (_confirmButton != null)
                 {
                     _confirmButton.Activated -= Confirm;
@@ -118,7 +124,5 @@ namespace Saven
             Canvas.willRenderCanvases -= UpdateRightToLeft;
             Cancel();
         }
-
-        void OnDestroy() => _rtlFormatter?.Dispose();
     }
 }

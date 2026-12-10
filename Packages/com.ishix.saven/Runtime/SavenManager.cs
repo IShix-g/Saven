@@ -78,6 +78,8 @@ namespace Saven
             if (lifecycle != null)
                 lifecycle.Stop();
 
+            if (s_settings != null && s_settings.DialogPresenter is SavenCanvasDialogPresenter canvas)
+                canvas.RtlTextShaperOverride = null;
             s_settings = null;
             s_saves = CreateRuntimeService();
             s_initializing = false;
@@ -98,6 +100,18 @@ namespace Saven
 
         public static void Register<T>(string fileName, Func<T> createDefault, int schemaVersion = 1) where T : class
             => s_saves.Register(GetSettings().CreateSaveStore(fileName, schemaVersion), createDefault);
+
+        /// <summary>Registers a text shaper for RTL translations in the configured Canvas dialog presenter.</summary>
+        /// <remarks>Register before initialization to enable RTL shaping in startup and recovery dialogs.</remarks>
+        public static void Register(ISavenRtlTextShaper shaper)
+        {
+            if (shaper == null)
+                throw new ArgumentNullException(nameof(shaper));
+            if (DialogPresenter is not SavenCanvasDialogPresenter canvas)
+                throw new InvalidOperationException("Select the Canvas dialog presenter in Saven Settings before registering an RTL text shaper.");
+
+            canvas.RtlTextShaperOverride = shaper;
+        }
 
         /// <summary>Applies the configuration and loads the registered saves.</summary>
         /// <remarks>If loading fails, call again with the same configuration to retry the load.</remarks>

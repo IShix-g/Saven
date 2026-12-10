@@ -78,6 +78,8 @@ namespace Saven
         [Tooltip("Localized text used by the save dialogs.")]
         SavenDialogTexts _dialogTexts;
 
+        [SerializeField, HideInInspector] bool _uiToolkitAdvancedTextEnabled = true;
+
 #if UNITY_EDITOR
         [SerializeReference]
         ISavenSerializer _editorSerializerOverride = null;
@@ -108,12 +110,14 @@ namespace Saven
         /// <summary>The dialog text asset referenced by these settings.</summary>
         public SavenDialogTexts DialogTexts => _dialogTexts;
 
+        internal bool UIToolkitAdvancedTextEnabled => _uiToolkitAdvancedTextEnabled;
+
         internal SavenDialogTexts.Translation ResolveDialogTexts(SystemLanguage language)
         {
             if (_dialogTexts == null)
                 throw new InvalidOperationException("Assign a Dialog Texts asset in Saven Settings before using recovery dialogs.");
 
-            return _dialogTexts.Resolve(language);
+            return _dialogTexts.Resolve(language, DialogPresenter);
         }
 
         /// <summary>Minimum free space in decimal megabytes before showing a startup warning. Zero disables the check.</summary>

@@ -484,6 +484,46 @@ DI コンテナへのセーブ登録より先に、非同期の初期化を待�
 `SaveCompleted` には保存成功なら `true`、保存失敗なら `false` が渡ります。
 失敗の例外は呼び出し側にも伝わります。通知中に同じセッションの保存を再度呼ぶと例外になります。
 
+### ダイアログの RTL 表示
+
+Unity Editor で **Window → Saven → Settings** を開き、**Dialogs** セクションで設定します。
+標準 **Dialog Texts** にはアラビア語とヘブライ語の翻訳が含まれています。
+Saven の復旧ダイアログを使う場合は、**Recovery Dialog Mode** を **Saven Default** にします。
+以下の設定で RTL 表示を有効にできます。整形器を起動コードで登録する必要はありません。
+
+#### Canvas Prefab（uGUI）
+
+1. **Dialogs → Dialog Presenter** で **Canvas Prefab** を選びます。
+2. Unity の Package Manager で **+ → Install package from git URL…** を選び、次の URL を追加します。Saven の整形器は RTLTMPro 4.0.0 以降で利用できます。[RTLTMPro のインストール手順](https://github.com/hk1ll3r/RTLTMPro#installation)
+
+   ```text
+   https://github.com/hk1ll3r/RTLTMPro.git?path=/UPMPackage
+   ```
+
+3. **Saven Settings → Dialogs** に戻り、**RTL Text Shaper** のプルダウンで **RTLTMPro** を選びます。
+
+プルダウンが **None** で、コードからの登録もない場合、標準 Canvas はアラビア語・ヘブライ語のダイアログを英語で表示します。
+
+#### UI Toolkit Prefab
+
+1. **Dialogs → Dialog Presenter** で **UI Toolkit Prefab** を選びます。
+2. Saven Settings に警告が出ている場合は、**Open UI Toolkit Project Settings** を押します。**Edit → Project Settings → UI Toolkit** からも同じ画面を開けます。
+3. **Enable Advanced Text Generator** をオンにします。[Unity マニュアル](https://docs.unity.com/en-us/engine/6000.0/manual/uitoolkits/uielements/uie-work-with-text/uie-advanced-text-generator)
+
+Saven はアラビア語・ヘブライ語のダイアログに右から左の表示方向と Advanced Text Generator を設定します。
+プロジェクトで Advanced Text Generator がオフの場合は英語で表示します。Player ではビルド時の設定が使われます。
+UI Toolkit では Unity 組み込みの整形機能を使うため、RTLTMPro の追加は不要です。
+フォントを変更する場合は、対象言語の文字を含む動的フォントアセットを使います。
+
+#### Settings の選択を確認する
+
+Package Manager の **Saven → Samples** から **Dialog Test** をインポートします。`DialogTest.unity` を開いて Play Mode に入り、言語に **Arabic** または **Hebrew** を選んで **Use Saven Settings** を押すと、設定した Presenter でプレビューできます。
+
+#### Canvas で独自の整形器を使う
+
+`ISavenRtlTextShaper` を実装したクラスは、`[Serializable]` と引数なしの public コンストラクターがあり、Player 向けにコンパイルされる場合に **RTL Text Shaper** の一覧に表示されます。
+起動コードで選択を上書きする場合は、`SavenManager.InitializeAsync()` の前に `SavenManager.Register(shaper)` を呼びます。
+
 ### 空き容量が不足したとき
 
 `SavenManager` が端末の保存容量不足を検出すると、書き込む予定だったセーブをメモリに保持し、

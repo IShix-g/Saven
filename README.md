@@ -100,6 +100,18 @@ await SavenManager.SaveAsync<PlayerProgress>();
 コンテナごとの導入と注入方法は [DI コンテナから読み込んだデータを使う](docs/unity-usage.md#di-コンテナから読み込んだデータを使う) を参照してください。
 Saven 標準の復旧画面を使う場合は、コンテナを構築する前に `await SavenManager.InitializeAsync(configuration)` を完了させます。
 
+## ダイアログの RTL 表示
+
+Unity Editor で **Window → Saven → Settings** を開き、**Dialogs → Dialog Presenter** で使用する Presenter を選びます。
+アラビア語・ヘブライ語の RTL 表示は次の設定で有効になります。起動コードへの整形器の登録は不要です。
+
+| Dialog Presenter | RTL 表示に必要な設定 |
+| --- | --- |
+| **Canvas Prefab** | RTLTMPro を UPM で追加してから、**Saven Settings → Dialogs → RTL Text Shaper** で **RTLTMPro** を選びます。整形器の指定がなければ英語で表示します。 |
+| **UI Toolkit Prefab** | Saven Settings の警告にある **Open UI Toolkit Project Settings** を押し、**Enable Advanced Text Generator** をオンにします。オフの場合は英語で表示します。RTLTMPro の追加は不要です。 |
+
+→ [Canvas と UI Toolkit の設定手順](docs/unity-usage.md#ダイアログの-rtl-表示)
+
 ## 設定
 
 **Window → Saven → Settings** で、保存先や保存するタイミングを設定できます。
@@ -124,4 +136,4 @@ Saven 標準の復旧画面を使う場合は、コンテナを構築する前�
 
 ## ライセンス
 
-Saven は MIT ライセンスです。同梱のサードパーティコードには、それぞれのライセンスが適用されます。 [MIT ライセンス](LICENSE.md) · [RTLTMPro のライセンス](Packages/com.ishix.saven/Runtime/Dialogs/RightToLeft/LICENSE-RTLTMPro.md)
+Saven は [MIT ライセンス](LICENSE.md) です。

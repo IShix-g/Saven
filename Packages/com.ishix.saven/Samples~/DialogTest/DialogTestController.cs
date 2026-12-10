@@ -46,9 +46,9 @@ namespace Saven.Samples
         };
 
         static ISavenDialogPresenter s_nativePrompt;
+        SavenCanvasDialogPresenter _canvasPresenter;
         ISavenDialogPresenter _settingsPresenter;
         SavenDialogTexts _dialogTexts;
-        SavenDialogTexts.Translation _startupStorageWarning;
         CancellationTokenSource _lifetime;
         Button _canvas;
         Button _uiToolkit;
@@ -85,6 +85,11 @@ namespace Saven.Samples
             _native.clicked += ShowNativePrompt;
             _settings.clicked += ShowSettings;
 
+            ISavenRtlTextShaper rtlTextShaper = null;
+#if RTL_TMPRO_ENABLED
+            rtlTextShaper = new SavenRtlTmProTextShaper();
+#endif
+            _canvasPresenter = _canvasPrefab != null ? new SavenCanvasDialogPresenter(_canvasPrefab, rtlTextShaper) : null;
             var settings = SavenSettings.LoadFromResources();
             _settingsPresenter = settings != null ? settings.DialogPresenter : null;
             _dialogTexts = settings != null ? settings.DialogTexts : null;
@@ -117,7 +122,7 @@ namespace Saven.Samples
             _showing = false;
         }
 
-        void ShowCanvas() => _ = ShowAsync(new SavenCanvasDialogPresenter(_canvasPrefab), "Canvas Prefab");
+        void ShowCanvas() => _ = ShowAsync(_canvasPresenter, "Canvas Prefab");
 
         void ShowUIToolkit() => _ = ShowAsync(new SavenUIToolkitDialogPresenter(_uiToolkitPrefab), "UI Toolkit Prefab");
 
@@ -188,7 +193,6 @@ namespace Saven.Samples
                 var texts = previewsStartupWarning
                     ? _dialogTexts.ResolveStartupStorageWarning(requested)
                     : _dialogTexts.Resolve(requested);
-                _startupStorageWarning = previewsStartupWarning ? texts : null;
                 if (texts == null)
                 {
                     _translationStatus.text = "Add startup storage warning text to the selected Dialog Texts asset.";
@@ -213,9 +217,10 @@ namespace Saven.Samples
                     "Start over", "Back", cancellationToken);
 
             if (scenario == DialogScenario.StartupStorageWarning)
-                return _startupStorageWarning.ShowStartupStorageWarningAsync(presenter, cancellationToken);
+                return _dialogTexts.ResolveStartupStorageWarning(Language, presenter)
+                    .ShowStartupStorageWarningAsync(presenter, cancellationToken);
 
-            var texts = _dialogTexts.Resolve(Language);
+            var texts = _dialogTexts.Resolve(Language, presenter);
             if (scenario == DialogScenario.Recovery)
                 return texts.ConfirmRecoveryAsync(presenter, cancellationToken);
 
@@ -229,11 +234,14 @@ namespace Saven.Samples
         {
             _language.SetEnabled(!_showing && Scenario != DialogScenario.Demo);
             _scenario.SetEnabled(!_showing && _dialogTexts != null);
-            var canPreview = !_showing && (Scenario != DialogScenario.StartupStorageWarning || _startupStorageWarning != null);
-            _canvas.SetEnabled(canPreview && _canvasPrefab != null);
-            _uiToolkit.SetEnabled(canPreview && _uiToolkitPrefab != null);
-            _native.SetEnabled(canPreview && s_nativePrompt != null);
-            _settings.SetEnabled(canPreview && _settingsPresenter != null);
+            _canvas.SetEnabled(_canvasPresenter != null && CanPreview(_canvasPresenter));
+            _uiToolkit.SetEnabled(_uiToolkitPrefab != null && CanPreview(null));
+            _native.SetEnabled(s_nativePrompt != null && CanPreview(s_nativePrompt));
+            _settings.SetEnabled(_settingsPresenter != null && CanPreview(_settingsPresenter));
+
+            bool CanPreview(ISavenDialogPresenter presenter) => !_showing &&
+                (Scenario != DialogScenario.StartupStorageWarning ||
+                    _dialogTexts.ResolveStartupStorageWarning(Language, presenter) != null);
         }
     }
 }

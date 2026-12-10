@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using UnityEditor;
 using UnityEditor.Compilation;
 using UnityEngine;
@@ -23,17 +22,14 @@ namespace Saven.Editor
         const string _canvasDialogPrefab = "SavenCanvasDialog.prefab";
         const string _jsonSizeGuidance = "Keep JSON save files to about 20 KB each. If your saves may grow beyond that, use a binary serializer such as MessagePack or MemoryPack.";
 
-        // Unity 6.3 exposes the setting through its internal Editor configuration.
-        static readonly Func<bool> s_isAdvancedTextEnabled = (Func<bool>)Type
-            .GetType("UnityEditor.UIElements.UIToolkitProjectSettings, UnityEditor.UIElementsModule")
-            ?.GetProperty("enableAdvancedText", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
-            ?.GetGetMethod(nonPublic: true)?.CreateDelegate(typeof(Func<bool>));
-
         static readonly GUIContent s_serializerLabel = new("Serializer");
         static readonly GUIContent s_editorOverrideLabel = new("Editor Serializer Override");
         static readonly GUIContent s_defaultSerializerLabel = new("JsonUtility");
         static readonly GUIContent s_defaultEditorOverrideLabel = new("Use Serializer");
         static readonly GUIContent s_dialogPresenterLabel = new("Dialog Presenter");
+        static readonly GUIContent s_rtlTextShaperLabel = new("RTL Text Shaper",
+            "Shapes Arabic and Hebrew text for Canvas dialogs. Select RTLTMPro after installing it, "
+            + "or choose a custom shaper. Without a shaper, these dialogs use English.");
         static readonly GUIContent s_noDialogPresenterLabel = new("None");
         static readonly GUIContent s_megabytesLabel = new("MB");
         static readonly Dictionary<Type, GUIContent> s_serializerLabels = new();
@@ -303,13 +299,21 @@ namespace Saven.Editor
 
             if (selectedType != null)
                 DrawManagedReferenceProperties(_dialogPresenter);
+            if (selectedType == typeof(SavenCanvasDialogPresenter))
+            {
+                using var shaper = _dialogPresenter.FindPropertyRelative("_rtlTextShaper");
+                DrawRtlTextShaper(shaper);
+            }
 
             if (selectedType?.FullName == "Saven.SavenNativePromptDialogPresenter")
                 EditorGUILayout.HelpBox("Native Prompt supports iOS, Android, and Play Mode in the Unity Editor.", MessageType.Info);
 
             if (ShouldShowAdvancedTextNotice(selectedType))
             {
-                EditorGUILayout.HelpBox("Enable Advanced Text Generator in UI Toolkit Project Settings to display Arabic and Hebrew correctly.", MessageType.Info);
+                EditorGUILayout.HelpBox(
+                    "Enable Advanced Text Generator in UI Toolkit Project Settings to display Arabic and Hebrew. "
+                    + "These dialogs use English while the setting is disabled.",
+                    MessageType.Warning);
                 if (GUILayout.Button("Open UI Toolkit Project Settings"))
                     SettingsService.OpenProjectSettings(_uiToolkitSettingsPath);
             }
@@ -319,11 +323,7 @@ namespace Saven.Editor
 
             var menu = new GenericMenu();
             AddPresenterOption(null);
-            var playerAssemblies = CompilationPipeline.GetAssemblies(AssembliesType.Player)
-                .Select(assembly => assembly.name).ToHashSet();
-            foreach (var type in TypeCache.GetTypesDerivedFrom<ISavenDialogPresenter>()
-                .Where(type => CanCreateManagedReference(type) && playerAssemblies.Contains(type.Assembly.GetName().Name))
-                .OrderBy(type => type.FullName, StringComparer.Ordinal))
+            foreach (var type in GetPlayerManagedReferenceTypes<ISavenDialogPresenter>())
             {
                 AddPresenterOption(type);
             }
@@ -342,8 +342,46 @@ namespace Saven.Editor
             }
         }
 
+        void DrawRtlTextShaper(SerializedProperty property)
+        {
+            var selectedType = property.managedReferenceValue?.GetType();
+            var rect = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(), s_rtlTextShaperLabel);
+            var openMenu = EditorGUI.DropdownButton(rect, GetRtlTextShaperLabel(selectedType), FocusType.Keyboard);
+            if (selectedType != null)
+            {
+                DrawScriptReference(selectedType);
+                DrawManagedReferenceProperties(property);
+            }
+
+            if (!openMenu)
+                return;
+
+            var menu = new GenericMenu();
+            var propertyPath = property.propertyPath;
+            AddOption(null);
+            foreach (var type in GetPlayerManagedReferenceTypes<ISavenRtlTextShaper>())
+            {
+                AddOption(type);
+            }
+            menu.DropDown(rect);
+
+            void AddOption(Type type)
+                => menu.AddItem(GetRtlTextShaperLabel(type), selectedType == type, () =>
+                {
+                    if (selectedType != type)
+                        ApplyManagedReferenceSelection(propertyPath, type);
+                });
+        }
+
+        static GUIContent GetRtlTextShaperLabel(Type type) => type?.FullName switch
+        {
+            null => s_noDialogPresenterLabel,
+            "Saven.SavenRtlTmProTextShaper" => new GUIContent("RTLTMPro"),
+            _ => new GUIContent(ObjectNames.NicifyVariableName(type.Name), type.FullName)
+        };
+
         internal static bool ShouldShowAdvancedTextNotice(Type presenterType)
-            => presenterType == typeof(SavenUIToolkitDialogPresenter) && s_isAdvancedTextEnabled?.Invoke() == false;
+            => presenterType == typeof(SavenUIToolkitDialogPresenter) && SavenUIToolkitRtlBuildSettings.GetAdvancedTextEnabled() == false;
 
         internal static void InitializeDialogs(SavenSettings settings)
         {
@@ -487,6 +525,15 @@ namespace Saven.Editor
             return s_serializerOptions;
         }
 
+        static IEnumerable<Type> GetPlayerManagedReferenceTypes<T>()
+        {
+            var playerAssemblies = CompilationPipeline.GetAssemblies(AssembliesType.Player)
+                .Select(assembly => assembly.name).ToHashSet();
+            return TypeCache.GetTypesDerivedFrom<T>()
+                .Where(type => CanCreateManagedReference(type) && playerAssemblies.Contains(type.Assembly.GetName().Name))
+                .OrderBy(type => type.FullName, StringComparer.Ordinal);
+        }
+
         static bool CanCreateManagedReference(Type type)
             => type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters
                 && !typeof(UnityEngine.Object).IsAssignableFrom(type)
@@ -556,7 +603,8 @@ namespace Saven.Editor
                 var script = LoadScript(s_scriptGuids[s_nextScriptIndex++]);
                 var scriptType = script != null ? script.GetClass() : null;
                 if (scriptType == null || !(typeof(ISavenSerializer).IsAssignableFrom(scriptType) ||
-                    typeof(ISavenDialogPresenter).IsAssignableFrom(scriptType)))
+                    typeof(ISavenDialogPresenter).IsAssignableFrom(scriptType) ||
+                    typeof(ISavenRtlTextShaper).IsAssignableFrom(scriptType)))
                     continue;
 
                 s_fallbackScripts.TryAdd(scriptType, script);

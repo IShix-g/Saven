@@ -12,6 +12,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.nosuchstudio.rtltmpro",
+            "expression": "4.0.0",
+            "define": "RTL_TMPRO_ENABLED"
+        }
+    ],
     "noEngineReferences": false
 }

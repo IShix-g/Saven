@@ -45,6 +45,58 @@ namespace Saven.Tests
             Assert.That(bundled.Resolve(SystemLanguage.Unknown).Language, Is.EqualTo(SystemLanguage.English));
         }
 
+        [TestCase(SystemLanguage.Arabic, SystemLanguage.English)]
+        [TestCase(SystemLanguage.Hebrew, SystemLanguage.English)]
+        [TestCase(SystemLanguage.Japanese, SystemLanguage.Japanese)]
+        public void CanvasDialogTextsUseRtlLanguagesOnlyWithAShaper(SystemLanguage language, SystemLanguage fallback)
+        {
+            var texts = SavenSettings.LoadFromResources().DialogTexts;
+            var canvas = new SavenCanvasDialogPresenter();
+            Assert.That(texts.Resolve(language, canvas).Language, Is.EqualTo(fallback));
+            Assert.That(texts.ResolveStartupStorageWarning(language, canvas)?.Language, Is.EqualTo(fallback));
+
+            var configuredShaper = new TestRtlTextShaper();
+            canvas = new SavenCanvasDialogPresenter(null, configuredShaper);
+            Assert.That(texts.Resolve(language, canvas).Language, Is.EqualTo(language));
+            Assert.That(texts.ResolveStartupStorageWarning(language, canvas)?.Language, Is.EqualTo(language));
+
+            var overrideShaper = new TestRtlTextShaper();
+            canvas.RtlTextShaperOverride = overrideShaper;
+            Assert.That(canvas.RtlTextShaper, Is.SameAs(overrideShaper));
+            canvas.RtlTextShaperOverride = null;
+            Assert.That(canvas.RtlTextShaper, Is.SameAs(configuredShaper));
+        }
+
+        [TestCase(SystemLanguage.Arabic, SystemLanguage.English)]
+        [TestCase(SystemLanguage.Hebrew, SystemLanguage.English)]
+        [TestCase(SystemLanguage.Japanese, SystemLanguage.Japanese)]
+        public void UIToolkitDialogTextsFallBackForRtlWhenAdvancedTextIsDisabled(SystemLanguage language,
+            SystemLanguage fallback)
+        {
+            var texts = SavenSettings.LoadFromResources().DialogTexts;
+            var uiToolkit = new SavenUIToolkitDialogPresenter();
+            var previous = SavenUIToolkitDialogPresenter.GetAdvancedTextEnabledInEditor;
+            try
+            {
+                SavenUIToolkitDialogPresenter.GetAdvancedTextEnabledInEditor = () => false;
+                Assert.That(texts.Resolve(language, uiToolkit).Language, Is.EqualTo(fallback));
+                Assert.That(texts.ResolveStartupStorageWarning(language, uiToolkit)?.Language, Is.EqualTo(fallback));
+
+                SavenUIToolkitDialogPresenter.GetAdvancedTextEnabledInEditor = () => true;
+                Assert.That(texts.Resolve(language, uiToolkit).Language, Is.EqualTo(language));
+                Assert.That(texts.ResolveStartupStorageWarning(language, uiToolkit)?.Language, Is.EqualTo(language));
+            }
+            finally
+            {
+                SavenUIToolkitDialogPresenter.GetAdvancedTextEnabledInEditor = previous;
+            }
+        }
+
+        sealed class TestRtlTextShaper : ISavenRtlTextShaper
+        {
+            public string Shape(string logicalText) => logicalText;
+        }
+
         [Test]
         public void SettingsUseCustomDialogTextsAndFallBackForMissingTranslations()
         {

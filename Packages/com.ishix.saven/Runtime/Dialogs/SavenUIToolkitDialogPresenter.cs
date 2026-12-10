@@ -11,6 +11,23 @@ namespace Saven
     {
         [SerializeField] SavenUIToolkitDialogView _prefab;
 
+#if UNITY_EDITOR
+        internal static Func<bool?> GetAdvancedTextEnabledInEditor { get; set; }
+#endif
+
+        internal bool SupportsRightToLeft
+        {
+            get
+            {
+#if UNITY_EDITOR
+                if (GetAdvancedTextEnabledInEditor?.Invoke() is bool enabled)
+                    return enabled;
+#endif
+                var settings = SavenSettings.LoadFromResources();
+                return settings == null || settings.UIToolkitAdvancedTextEnabled;
+            }
+        }
+
         public SavenUIToolkitDialogPresenter() { }
 
         public SavenUIToolkitDialogPresenter(SavenUIToolkitDialogView prefab) => _prefab = prefab;

@@ -6,10 +6,13 @@ Open `DialogTest.unity` and enter Play Mode. Select a **Dialog** and **Language*
 
 Select **Startup storage warning** to check the localized low-storage notice and its single OK button. The preview opens regardless of available storage and the warning threshold in Saven Settings.
 
-For a long title and button label, select **French** and try **Load recovery** and **Continue without saving**. For right-to-left text, select **Arabic** or **Hebrew** and use the **Canvas Prefab** or **UI Toolkit Prefab**. A **Basic demo** is available before you assign **Dialog Texts** in Saven Settings. The sample reports the response and leaves save files untouched.
+For a long title and button label, select **French** and try **Load recovery** and **Continue without saving**. A **Basic demo** is available before you assign **Dialog Texts** in Saven Settings. The sample reports the response and leaves save files untouched.
 
-To test the project's selection, choose a **Dialog Presenter** in **Window → Saven → Settings**, then use **Use Saven Settings**. Assign the corresponding prefab when choosing a prefab presenter.
+To preview the project's RTL settings, open **Window → Saven → Settings → Dialogs** and choose a **Dialog Presenter**.
 
-In a project that imports the sample, enable **Edit → Project Settings → UI Toolkit → Enable Advanced Text Generator** to render Arabic and Hebrew with the Saven UI Toolkit presenter.
+- **Canvas Prefab** supports RTLTMPro 4.0.0 or later. To use it, install the package and select **RTLTMPro** under **RTL Text Shaper** in Saven Settings. With no shaper configured or registered, the preview uses English. [RTLTMPro installation](https://github.com/hk1ll3r/RTLTMPro#installation)
+- **UI Toolkit Prefab** uses Unity's text generator. Use **Open UI Toolkit Project Settings** in the Saven Settings warning, or open **Edit → Project Settings → UI Toolkit**. Turn on **Enable Advanced Text Generator**. With it off, the preview uses English.
+
+In Play Mode, select **Arabic** or **Hebrew**, then press **Use Saven Settings**. The separate **Canvas Prefab** preview uses RTLTMPro automatically when installed.
 
 The Native Prompt button is available in the Unity Editor and on iOS and Android when `com.ishix.nativeprompt` is installed. The other buttons also work without Native Prompt.

@@ -12,9 +12,20 @@ namespace Saven
     {
         [SerializeField] SavenCanvasDialogView _prefab;
 
+        [SerializeReference, HideInInspector] ISavenRtlTextShaper _rtlTextShaper;
+
+        [field: NonSerialized] internal ISavenRtlTextShaper RtlTextShaperOverride { get; set; }
+
+        internal ISavenRtlTextShaper RtlTextShaper => RtlTextShaperOverride ?? _rtlTextShaper;
+
+        internal bool SupportsRightToLeft => RtlTextShaper != null;
+
         public SavenCanvasDialogPresenter() { }
 
         public SavenCanvasDialogPresenter(SavenCanvasDialogView prefab) => _prefab = prefab;
+
+        public SavenCanvasDialogPresenter(SavenCanvasDialogView prefab, ISavenRtlTextShaper rtlTextShaper)
+            : this(prefab) => _rtlTextShaper = rtlTextShaper;
 
         public Task<bool> ConfirmAsync(string title, string message, string confirmButtonText, string cancelButtonText,
             CancellationToken cancellationToken = default)
@@ -34,7 +45,8 @@ namespace Saven
             var view = Object.Instantiate(_prefab);
             try
             {
-                return await view.ConfirmAsync(title, message, confirmButtonText, cancelButtonText, rightToLeft, eventSystem, cancellationToken);
+                return await view.ConfirmAsync(title, message, confirmButtonText, cancelButtonText,
+                    rightToLeft ? RtlTextShaper : null, eventSystem, cancellationToken);
             }
             finally
             {

@@ -2,7 +2,6 @@ using System;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using Saven.Internal.Rtl;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -13,8 +12,10 @@ namespace Saven
     sealed class SavenCanvasRtlText : IDisposable
     {
         static readonly Regex s_wrapSpaces = new("[ \t]+", RegexOptions.CultureInvariant);
-        readonly FastStringBuilder _shaped = new(RTLSupport.DefaultBufferSize);
+        readonly ISavenRtlTextShaper _shaper;
         readonly TextGenerator _measure = new();
+
+        public SavenCanvasRtlText(ISavenRtlTextShaper shaper) => _shaper = shaper;
 
         public string Format(Text label, string text)
         {
@@ -83,11 +84,6 @@ namespace Saven
 
         public void Dispose() => ((IDisposable)_measure).Dispose();
 
-        string Shape(string logical)
-        {
-            _shaped.Clear();
-            RTLSupport.FixRTL(logical, _shaped, farsi: false, fixTextTags: false, preserveNumbers: true);
-            return _shaped.ToString();
-        }
+        string Shape(string logical) => logical.Length == 0 ? logical : _shaper.Shape(logical);
     }
 }

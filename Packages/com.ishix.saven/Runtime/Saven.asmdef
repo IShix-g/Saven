@@ -4,7 +4,8 @@
     "references": [
         "VContainer",
         "Reflex",
-        "NativePrompt"
+        "NativePrompt",
+        "RTLTMPro"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
@@ -43,6 +44,11 @@
             "name": "com.ishix.nativeprompt",
             "expression": "",
             "define": "NATIVE_PROMPT_ENABLED"
+        },
+        {
+            "name": "com.nosuchstudio.rtltmpro",
+            "expression": "4.0.0",
+            "define": "RTL_TMPRO_ENABLED"
         }
     ],
     "noEngineReferences": false

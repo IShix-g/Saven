@@ -70,7 +70,7 @@ namespace Saven
             Task<bool> ConfirmAsync(ISavenDialogPresenter presenter, string title, string message, string confirm,
                 string cancel, CancellationToken cancellationToken)
             {
-                if (_language is SystemLanguage.Arabic or SystemLanguage.Hebrew)
+                if (IsRightToLeft(_language))
                 {
                     if (presenter is SavenUIToolkitDialogPresenter uiToolkit)
                         return uiToolkit.ConfirmAsync(title, message, confirm, cancel, rightToLeft: true, cancellationToken);
@@ -82,18 +82,31 @@ namespace Saven
             }
         }
 
-        internal Translation Resolve(SystemLanguage language)
+        internal Translation Resolve(SystemLanguage language, ISavenDialogPresenter presenter = null)
         {
-            return Find(NormalizeLanguage(language)) ?? Find(SystemLanguage.English)
+            return Find(ResolveLanguage(language, presenter)) ?? Find(SystemLanguage.English)
                 ?? throw new InvalidOperationException("Saven Dialog Texts need a complete translation for the current language or English.");
         }
 
-        internal Translation ResolveStartupStorageWarning(SystemLanguage language)
-            => Find(NormalizeLanguage(language), requireStartupWarning: true)
+        internal Translation ResolveStartupStorageWarning(SystemLanguage language, ISavenDialogPresenter presenter = null)
+            => Find(ResolveLanguage(language, presenter), requireStartupWarning: true)
                 ?? Find(SystemLanguage.English, requireStartupWarning: true);
 
-        static SystemLanguage NormalizeLanguage(SystemLanguage language)
-            => language == SystemLanguage.Chinese ? SystemLanguage.ChineseSimplified : language;
+        static SystemLanguage ResolveLanguage(SystemLanguage language, ISavenDialogPresenter presenter)
+        {
+            if (IsRightToLeft(language) && (presenter switch
+                {
+                    SavenCanvasDialogPresenter canvas => !canvas.SupportsRightToLeft,
+                    SavenUIToolkitDialogPresenter uiToolkit => !uiToolkit.SupportsRightToLeft,
+                    _ => false
+                }))
+                return SystemLanguage.English;
+
+            return language == SystemLanguage.Chinese ? SystemLanguage.ChineseSimplified : language;
+        }
+
+        static bool IsRightToLeft(SystemLanguage language)
+            => language is SystemLanguage.Arabic or SystemLanguage.Hebrew;
 
         Translation Find(SystemLanguage language, bool requireStartupWarning = false)
         {

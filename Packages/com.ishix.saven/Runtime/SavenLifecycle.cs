@@ -267,7 +267,7 @@ namespace Saven
                 if (availableBytes.Value >= minimumBytes)
                     return;
 
-                var texts = settings.DialogTexts.ResolveStartupStorageWarning(Application.systemLanguage);
+                var texts = settings.DialogTexts.ResolveStartupStorageWarning(Application.systemLanguage, presenter);
                 if (texts == null)
                     return;
 
