@@ -82,9 +82,9 @@ var progress = SavenManager.Get<PlayerProgress>();
 | API | 特徴 |
 | --- | --- |
 | `Initialize()`（標準） | その場で読み込みを終えます。DI の登録処理の中からも呼べます |
-| `InitializeAsync()`（任意） | 非同期の Importer を初期化中に実行できます。JSON 系はワーカースレッドで読み込み、フレーム落ちを抑えます |
+| `InitializeAsync()` | 非同期の Importer を登録した場合は必須です。JSON 系はワーカースレッドで読み込み、フレーム落ちを抑えます |
 
-どちらも、復旧ダイアログは初期化の後に表示します。初期化は 1 回だけです。同じ構成で 2 回目を呼んでも何も起きません。
+どちらも、復旧ダイアログは初期化の後に表示します。同じ構成での読み込みは 1 回だけです。非同期の Importer を登録していると、初期化後も同期の `Initialize()` は例外を投げます。
 
 ワーカースレッドでの読み込みは **Settings → Save Settings → Allow Worker Deserialization** で切り替えられます（既定はオン）。問題が出た場合はオフにしてください。
 

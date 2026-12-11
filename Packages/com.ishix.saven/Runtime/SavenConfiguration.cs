@@ -11,6 +11,8 @@ namespace Saven
         readonly List<Registration> _registrations = new();
         bool _applied;
 
+        internal bool RequiresAsyncInitialization { get; private set; }
+
         /// <summary>Optional root directory under which Saven Settings' save folder is created.</summary>
         public string SaveDirectoryRoot { get; }
 
@@ -116,11 +118,12 @@ namespace Saven
 
             internal SaveRegistration(SavenConfiguration configuration) => _configuration = configuration;
 
-            /// <summary>Sets the source to import when there is no Saven save for this registration.</summary>
+            /// <summary>Sets the asynchronous source to import when there is no Saven save. Requires InitializeAsync().</summary>
             public SaveRegistration<T> WithImporter(ISavenImporter<T> importer)
             {
                 ValidateImporter(importer);
                 Importer = importer;
+                _configuration.RequiresAsyncInitialization = true;
                 return this;
             }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -53,10 +54,13 @@ namespace Saven
             _entries.Add(typeof(T), new Entry<T>(store, createDefault, importer, syncImporter, NotifySaveCompleted));
         }
 
-        internal void ApplyConfiguration(SavenConfiguration configuration, Func<string, int, SaveStore> createStore)
+        internal void ApplyConfiguration(SavenConfiguration configuration, Func<string, int, SaveStore> createStore,
+            bool synchronous = false)
         {
             if (configuration == null)
                 throw new ArgumentNullException(nameof(configuration));
+            if (synchronous)
+                ValidateSynchronousInitialization(configuration);
             if (_configuration == configuration)
                 return;
 
@@ -78,6 +82,12 @@ namespace Saven
             }
         }
 
+        internal void ValidateSynchronousInitialization(SavenConfiguration configuration = null)
+        {
+            if (configuration?.RequiresAsyncInitialization == true || _entries.Values.Any(entry => entry.HasAsyncImporter))
+                throw new InvalidOperationException("An asynchronous importer is registered. Use ISavenSyncImporter<T> with Initialize() or call InitializeAsync().");
+        }
+
         /// <summary>Loads registered saves. Unreadable saves expose defaults while awaiting recovery.</summary>
         public void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
 
@@ -93,6 +103,8 @@ namespace Saven
 
         async Task InitializeCoreAsync(bool useAsync)
         {
+            if (!useAsync)
+                ValidateSynchronousInitialization();
             if (IsInitialized)
                 return;
 
@@ -105,7 +117,7 @@ namespace Saven
             try
             {
                 foreach (var entry in _entries.Values)
-                    await entry.InitializeAsync(allowWorker, useAsync);
+                    await entry.InitializeAsync(allowWorker);
 
                 IsInitialized = true;
             }
@@ -407,9 +419,10 @@ namespace Saven
 
         abstract class Entry
         {
+            public abstract bool HasAsyncImporter { get; }
             public abstract object UntypedState { get; }
             public abstract SaveStore Store { get; }
-            public abstract Task InitializeAsync(bool allowWorker, bool allowImport);
+            public abstract Task InitializeAsync(bool allowWorker);
             public abstract Exception PendingLoadError { get; }
             public abstract Task RecoverAsync(bool startOver);
             public abstract Task SaveAsync(SavenSaveTrigger trigger);
@@ -430,6 +443,7 @@ namespace Saven
             readonly ISavenSyncImporter<T> _syncImporter;
             bool _recovering;
 
+            public override bool HasAsyncImporter => _importer != null;
             public override Exception PendingLoadError => _session.PendingLoadError;
 
             public SaveState<T> State { get; }
@@ -450,15 +464,15 @@ namespace Saven
                 State = new SaveState<T>(_session);
             }
 
-            public override Task InitializeAsync(bool allowWorker, bool allowImport) => State.Model == null
-                ? ReadAsync(allowWorker, allowImport)
+            public override Task InitializeAsync(bool allowWorker) => State.Model == null
+                ? ReadAsync(allowWorker)
                 : Task.CompletedTask;
 
-            async Task ReadAsync(bool allowWorker, bool allowImport)
+            async Task ReadAsync(bool allowWorker)
             {
                 var (status, model) = await _session.InitializeAsync(PrepareModel,
                     useWorker: allowWorker && _session.PreferWorkerDeserialization, importer: _importer,
-                    allowImport: allowImport, syncImporter: _syncImporter, deferRecovery: true);
+                    syncImporter: _syncImporter, deferRecovery: true);
                 if (_recovering && status != SavenLoadStatus.RecoveryPending)
                     State.ApplyReload(status, model);
                 else
@@ -478,7 +492,7 @@ namespace Saven
                     if (startOver && _session.StartOver(() => PrepareModel(null), out var model))
                         State.ApplyReload(SavenLoadStatus.DefaultedAfterInvalidData, model);
                     else
-                        await ReadAsync(allowWorker: false, allowImport: true);
+                        await ReadAsync(allowWorker: false);
                 }
                 finally
                 {

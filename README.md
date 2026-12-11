@@ -271,7 +271,9 @@ configuration.Register<Progress>("progress.dat")
 | Importer | `Initialize()` | `InitializeAsync()` |
 | --- | --- | --- |
 | 同期 `ISavenSyncImporter<T>` | ○ | ○ |
-| 非同期 `ISavenImporter<T>` | 初期化後の「もう一度読み込む」で実行 | ○ |
+| 非同期 `ISavenImporter<T>` | `InvalidOperationException` | ○ |
+
+非同期 Importer を登録している場合は、`InitializeAsync()` を使ってください。同期の `Initialize()` は、Saven のセーブの有無にかかわらず、読み込み前に例外を投げます。
 
 旧ファイルは変更・削除されません。
 

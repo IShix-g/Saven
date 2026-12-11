@@ -171,6 +171,37 @@ namespace Saven.Tests
             }
         }
 
+        [Test]
+        public async Task ManagerRejectsAsyncImporterWithoutPublishingOrStartingRecovery()
+        {
+            var directory = Path.Combine(Path.GetTempPath(), $"saven-import-{Guid.NewGuid():N}");
+            var configuration = new SavenConfiguration(directory);
+            var importer = new ControlledImporter();
+            configuration.Register<NewData>("progress.dat").WithImporter(importer);
+            var waiter = SavenManager.WhenInitializedAsync();
+
+            try
+            {
+                var error = Assert.Throws<InvalidOperationException>(() => SavenManager.Initialize(configuration));
+                Assert.That(waiter.Exception?.GetBaseException(), Is.SameAs(error));
+                Assert.That(importer.Requested.Task.IsCompleted, Is.False);
+                Assert.That(SavenManager.HasPendingLoadRecovery, Is.False);
+                Assert.Throws<InvalidOperationException>(() => SavenManager.Get<NewData>());
+
+                importer.Response.SetResult(null);
+                await SavenManager.InitializeAsync(configuration);
+                Assert.That(SavenManager.WhenInitializedAsync().IsCompletedSuccessfully, Is.True);
+                Assert.That(SavenManager.GetState<NewData>().LoadStatus, Is.EqualTo(SavenLoadStatus.NoSave));
+                Assert.Throws<InvalidOperationException>(() => SavenManager.Initialize());
+                Assert.Throws<InvalidOperationException>(() => SavenManager.Initialize(configuration));
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
         [TestCase(null)]
         [TestCase("read")]
         [TestCase("write")]

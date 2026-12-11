@@ -105,7 +105,7 @@ namespace Saven
         bool _failedImport;
 
         internal async Task<(SavenLoadStatus Status, T Data)> InitializeAsync(Func<T, T> prepareModel, bool useWorker,
-            Func<Exception, Task<bool>> startOver = null, ISavenImporter<T> importer = null, bool allowImport = false,
+            Func<Exception, Task<bool>> startOver = null, ISavenImporter<T> importer = null,
             ISavenSyncImporter<T> syncImporter = null, bool deferRecovery = false)
         {
             BeginOperation();
@@ -116,8 +116,7 @@ namespace Saven
 
                 while (true)
                 {
-                    var (status, data, error, importFailed) = await ReadAsync(prepareModel, useWorker, importer,
-                        allowImport, syncImporter);
+                    var (status, data, error, importFailed) = await ReadAsync(prepareModel, useWorker, importer, syncImporter);
                     if (status.HasValue)
                     {
                         _store.LogLoadResult(status, error);
@@ -157,7 +156,7 @@ namespace Saven
         }
 
         async Task<(SavenLoadStatus? Status, T Data, Exception Error, bool ImportFailed)> ReadAsync(
-            Func<T, T> prepareModel, bool useWorker, ISavenImporter<T> importer, bool allowImport,
+            Func<T, T> prepareModel, bool useWorker, ISavenImporter<T> importer,
             ISavenSyncImporter<T> syncImporter)
         {
             var hasImporter = syncImporter != null || importer != null;
@@ -169,8 +168,6 @@ namespace Saven
                     : Load(hasImporter);
                 if (status != SavenLoadStatus.NoSave || !hasImporter)
                     return (status, data, error, false);
-                if (syncImporter == null && !allowImport)
-                    return (null, null, new InvalidOperationException("Retry after initialization or use InitializeAsync() to run the asynchronous importer."), true);
 
                 (status, data, error) = await ImportAsync(importer, syncImporter, prepareModel, importAttempted);
                 if (status.HasValue || error != null)

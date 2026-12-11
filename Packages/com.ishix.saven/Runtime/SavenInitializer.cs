@@ -24,7 +24,7 @@ namespace Saven
             var service = new SavenService();
             _initialize = async useAsync =>
             {
-                service.ApplyConfiguration(configuration, createStore);
+                service.ApplyConfiguration(configuration, createStore, synchronous: !useAsync);
                 if (useAsync)
                     await service.InitializeAsync();
                 else

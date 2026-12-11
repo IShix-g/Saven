@@ -116,14 +116,14 @@ namespace Saven
         /// <summary>Applies the configuration and loads the registered saves.</summary>
         /// <remarks>Unrecoverable saves expose initial data and remain protected until recovery.</remarks>
         public static void Initialize(SavenConfiguration configuration)
-            => InitializeCoreAsync(useAsync: false, () => ApplyConfiguration(configuration)).GetAwaiter().GetResult();
+            => InitializeCoreAsync(useAsync: false, () => ApplyConfiguration(configuration, synchronous: true)).GetAwaiter().GetResult();
 
         /// <summary>Applies the configuration and asynchronously loads registered saves on startup.</summary>
         public static Task InitializeAsync(SavenConfiguration configuration)
             => InitializeCoreAsync(useAsync: true, () => ApplyConfiguration(configuration));
 
-        static void ApplyConfiguration(SavenConfiguration configuration) => s_saves.ApplyConfiguration(configuration,
-            (fileName, schemaVersion) => GetSettings().CreateSaveStore(fileName, schemaVersion, configuration.SaveDirectoryRoot));
+        static void ApplyConfiguration(SavenConfiguration configuration, bool synchronous = false) => s_saves.ApplyConfiguration(configuration,
+            (fileName, schemaVersion) => GetSettings().CreateSaveStore(fileName, schemaVersion, configuration.SaveDirectoryRoot), synchronous);
 
         /// <summary>Synchronously loads registered saves and makes their states available for DI.</summary>
         public static void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
@@ -197,6 +197,8 @@ namespace Saven
             if (s_initialization.Task.IsCompletedSuccessfully)
             {
                 applyConfiguration?.Invoke();
+                if (!useAsync)
+                    s_saves.ValidateSynchronousInitialization();
                 return;
             }
 

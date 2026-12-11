@@ -9,7 +9,7 @@ Importer を使うと、Saven のセーブがないときに、PlayerPrefs や�
 | Importer | `Initialize()` | `InitializeAsync()` |
 | --- | --- | --- |
 | 同期 `ISavenSyncImporter<T>` | 初期化中に実行 | 初期化中に実行 |
-| 非同期 `ISavenImporter<T>` | 初期データで始め、初期化後の「もう一度読み込む」で実行 | 初期化中に実行 |
+| 非同期 `ISavenImporter<T>` | 読み込み前に `InvalidOperationException` | 初期化中に実行 |
 
 PlayerPrefs やローカルファイルのように、その場で読めるなら同期版を使ってください。通信など待ちが必要な場合だけ非同期版を使います。
 
@@ -44,7 +44,7 @@ configuration.Register<PlayerProgress>("progress.dat")
 SavenManager.Initialize(configuration);
 ```
 
-どちらの Importer も `WithImporter` で登録します。非同期版の場合、初期化中に取り込むなら `await SavenManager.InitializeAsync(configuration)` を使います。
+どちらの Importer も `WithImporter` で登録します。非同期版を登録した場合は `await SavenManager.InitializeAsync(configuration)` を使ってください。Saven のセーブがすでにあっても、同期の `Initialize()` は読み込み前に例外を投げます。同期で初期化する場合は `ISavenSyncImporter<T>` を登録してください。
 
 ### 動き
 

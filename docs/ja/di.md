@@ -133,9 +133,9 @@ public sealed class ProgressView : MonoBehaviour
 }
 ```
 
-## 非同期 Importer を初期化中に動かしたい場合
+## 非同期 Importer を登録する場合
 
-`ISavenImporter<T>`（非同期）で旧セーブを取り込むと、同期の `Initialize()` では初期化中に実行できません。初期データで始まり、初期化後の「もう一度読み込む」で取り込みます。初期化中に取り込みたい場合は、コンテナを作る前に `await SavenManager.InitializeAsync(configuration)` を完了させてください（VContainer なら `Awake` で待ってから `base.Awake()`、Reflex なら起動シーンで待ってからゲームシーンを読み込む）。同期の `ISavenSyncImporter<T>` なら、この手順は不要です。[Importer の詳細](importer.md)
+`ISavenImporter<T>`（非同期）を登録した場合は、コンテナを作る前に `await SavenManager.InitializeAsync(GameSaves.Configuration)` を完了させてください（VContainer なら `Awake` で待ってから `base.Awake()`、Reflex なら起動シーンで待ってからゲームシーンを読み込む）。初期化後も同期の `Initialize()` は例外を投げるため、上の登録例では `GameSaves.Initialize()` を `SavenManager.GetInitializedService()` に置き換えます。[Importer の詳細](importer.md)
 
 ## 注入される値
 

@@ -251,21 +251,42 @@ namespace Saven.Tests
             Assert.That(destination.HasSave(), Is.False);
         }
 
-        [Test]
-        public void SynchronousInitializationDefersAnAsyncOnlyImportUntilRetry()
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task SynchronousInitializationRejectsAsyncImporterBeforeOpeningAnyStore(bool hasSave)
         {
             var destination = new SaveStore(_directory, new JsonSavenSerializer());
-            var importer = new ProgressImporter(() => throw new AssertionException("Importer must not run."));
-            var configuration = new SavenConfiguration();
-            configuration.Register<ProgressV2>("save.dat").WithImporter(importer);
-            var initializer = new SavenInitializer(configuration, (_, _) => destination);
+            if (hasSave)
+                destination.Save(new ProgressV2 { Coins = 9 });
 
-            var service = initializer.Initialize();
-            Assert.That(service.GetState<ProgressV2>().PendingLoadError.Message, Does.Contain("InitializeAsync"));
-            Assert.That(service.SaveAsync<ProgressV2>().IsFaulted, Is.True);
-            destination.Save(new ProgressV2 { Coins = 9 });
-            Assert.That(service.RecoverLoadAsync<ProgressV2>(SavenLoadRecoveryAction.Retry).Result, Is.True);
-            Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(9));
+            var importCalls = 0;
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV1>("first.dat");
+            configuration.Register<ProgressV2>("save.dat").WithImporter(new ProgressImporter(() =>
+            {
+                importCalls++;
+                return Task.FromResult(new ProgressV2 { Coins = 42 });
+            }));
+            var openedStores = 0;
+            var initializer = new SavenInitializer(configuration, (file, version) =>
+            {
+                openedStores++;
+                return new SaveStore(_directory, new JsonSavenSerializer(), version, file);
+            });
+
+            var error = Assert.Throws<InvalidOperationException>(() => initializer.Initialize());
+            Assert.That(error.Message, Does.Contain("ISavenSyncImporter").And.Contain("InitializeAsync()"));
+            Assert.That(openedStores, Is.Zero);
+            Assert.That(importCalls, Is.Zero);
+            Assert.That(destination.HasSave(), Is.EqualTo(hasSave));
+
+            var service = await initializer.InitializeAsync();
+            Assert.That(service.HasPendingLoadRecovery, Is.False);
+            Assert.That(service.GetState<ProgressV2>().LoadStatus,
+                Is.EqualTo(hasSave ? SavenLoadStatus.Loaded : SavenLoadStatus.Imported));
+            Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(hasSave ? 9 : 42));
+            Assert.That(importCalls, Is.EqualTo(hasSave ? 0 : 1));
+            Assert.Throws<InvalidOperationException>(() => service.Initialize());
         }
 
         [TestCase(false)]
