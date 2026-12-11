@@ -361,8 +361,6 @@ Package Manager の **Saven → Samples** から、次のサンプルをイン�
 | [読み込み・保存の流れ（図解）](docs/ja/save-recovery.md) | [セーブを壊さない仕組み](docs/ja/data-safety.md) |
 | | [低レベル API](docs/ja/advanced-api.md) |
 
-開発者向け：[テストとリリース](docs/ja/unity-release.md)
-
 ## ライセンス
 
 Saven は [MIT ライセンス](LICENSE.md) です。
