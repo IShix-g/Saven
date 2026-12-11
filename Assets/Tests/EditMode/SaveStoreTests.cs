@@ -594,7 +594,7 @@ namespace Saven.Tests
         {
             var store = new SaveStore(_directory, new JsonSavenSerializer());
             var configuration = new SavenConfiguration();
-            configuration.Register<ProgressV2>("save.dat").WithSyncImporter(new SyncProgressImporter());
+            configuration.Register<ProgressV2>("save.dat").WithImporter(new SyncProgressImporter());
             var initializer = new SavenInitializer(configuration, (_, _) => store);
             var service = useAsync ? await initializer.InitializeAsync() : initializer.Initialize();
             Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.Imported));

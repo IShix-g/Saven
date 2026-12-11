@@ -125,7 +125,7 @@ namespace Saven
             }
 
             /// <summary>Sets a synchronous importer for both initialization paths.</summary>
-            public SaveRegistration<T> WithSyncImporter(ISavenSyncImporter<T> importer)
+            public SaveRegistration<T> WithImporter(ISavenSyncImporter<T> importer)
             {
                 ValidateImporter(importer);
                 SyncImporter = importer;
