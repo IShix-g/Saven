@@ -64,7 +64,6 @@ public sealed class GameLifetimeScope : LifetimeScope
 ### 2. 注入を受け取る
 
 ```csharp
-using System.Threading.Tasks;
 using Saven;
 using UnityEngine;
 using VContainer;
@@ -81,10 +80,10 @@ public sealed class ProgressView : MonoBehaviour
         _saves = saves;
     }
 
-    public Task SaveLevelAsync(int level)
+    public void SaveLevel(int level)
     {
         _state.Model.level = level;
-        return _saves.SaveAsync<PlayerProgress>();
+        _saves.Save<PlayerProgress>();
     }
 }
 ```
@@ -142,7 +141,7 @@ public sealed class ProgressView : MonoBehaviour
 | 型 | 内容 |
 | --- | --- |
 | `SaveState<T>` | `Model` に読み込み済みのデータ、`LoadStatus` に読み込み結果 |
-| `SavenService` | `SaveAsync<T>()` などの保存 API（`RegisterInstance` / `RegisterValue` で登録した場合） |
+| `SavenService` | `Save<T>()` / `SaveAsync<T>()` などの保存 API（`RegisterInstance` / `RegisterValue` で登録した場合） |
 
 - 型ごとに登録する場合は `RegisterSaveState<T>(saves)`、登録済みの全モデルなら `builder.RegisterAllSaveStates(saves)` を使います。
 - 注入された `SaveState<T>` は、`SavenManager.GetState<T>()` と同じインスタンスです。

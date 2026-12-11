@@ -8,7 +8,7 @@
 2. 起動時に、保存するモデルを `Register<T>(fileName)` で登録します。
 3. Unity のメインスレッドで `SavenManager.Initialize()` を呼びます。その場で読み込みが終わります。
 4. 初期化が終わったら `SavenManager.Get<T>()` でモデルを取得します。
-5. 値を変えたら `await SavenManager.SaveAsync<T>()` で保存します。
+5. 値を変えたら `SavenManager.Save<T>()` で保存します。
 
 ```csharp
 SavenManager.Register<PlayerProgress>("progress.dat");
@@ -17,7 +17,7 @@ SavenManager.Initialize();
 
 var progress = SavenManager.Get<PlayerProgress>();
 progress.level++;
-await SavenManager.SaveAsync<PlayerProgress>();
+SavenManager.Save<PlayerProgress>();
 ```
 
 - 初回起動でセーブがなければ、既定のモデルが返ります。`Register` に初期値を作る関数を渡すこともできます。
@@ -37,8 +37,9 @@ SavenManager.Initialize(configuration);
 
 | API | 動作 |
 | --- | --- |
-| `SaveAsync<T>()` | 1 つのモデルを保存 |
-| `SaveAllAsync()` | 登録済みのモデルをまとめて保存 |
+| `Save<T>()` | 1 つのモデルを保存（完了を待たない） |
+| `SaveAll()` | 登録済みのモデルをまとめて保存（完了を待たない） |
+| `SaveAsync<T>()` / `SaveAllAsync()` | 上と同じ保存を、`await` で完了まで待てる形で行う |
 | `BeforeSaveAll` | 一括保存の直前に 1 回呼ばれるイベント。ゲーム状態をモデルに書き戻すのに使います |
 | `SaveCompleted` | 保存が終わったときのイベント。成功なら `true` |
 
@@ -46,7 +47,7 @@ SavenManager.Initialize(configuration);
 
 ## 保存の流れ
 
-`SaveAsync<T>()` を呼ぶと、Saven は次の順に処理します。
+`Save<T>()` / `SaveAsync<T>()` を呼ぶと、Saven は次の順に処理します。
 
 1. `BeforeSave` / `BeforeSaveAll` を呼び、モデルを取り出します。
 2. シリアライズします。暗号化を有効にしていれば、ここで暗号化します。
@@ -59,19 +60,39 @@ SavenManager.Initialize(configuration);
 
 スナップショットはメインスレッドで取り出し、再生中の手動保存はファイルをバックグラウンドで書き込みます。WebGL、再生していない Editor、Pause 時には同期で書き込みます。保存中に呼んだ場合は順番待ちになり、前の保存が終わってから書き込みます。続けて何度呼んでも、待っている間の要求は 1 回の書き込みにまとめます。
 
-## SaveAsync の使い方
+## 保存の使い方
 
-### 完了や失敗を知りたいときは await する
+### 基本は Save で保存する
+
+ふだんの保存は `Save<T>()` を、全モデルをまとめて保存するには `SaveAll()` を使います。DI で受け取った `SavenService` でも同じように呼べます。
+
+```csharp
+SavenManager.Save<PlayerProgress>();
+SavenManager.SaveAll();
+```
+
+- 完了を待たずに戻ります。呼び出しから戻った時点で、書き込みが終わっているとは限りません。
+- 失敗は `Debug.LogException` に記録されます。結果は `SaveCompleted` イベントでも受け取れます。
+
+```csharp
+SavenManager.SaveCompleted += (type, succeeded) =>
+{
+    if (!succeeded)
+        Debug.LogWarning($"{type.Name} を保存できませんでした");
+};
+```
+
+### SaveAsync で完了を待つ
+
+次のような場面では、`SaveAsync<T>()` / `SaveAllAsync()` を `await` してください。
+
+- 保存してからシーン遷移やアプリ終了をするなど、順番が大事なとき
+- 失敗したときに、ゲーム側で何かしたいとき
 
 ```csharp
 await SavenManager.SaveAsync<PlayerProgress>();
 SceneManager.LoadScene("Title"); // 保存が終わってから遷移する
 ```
-
-次のような場面では `await` してください。
-
-- 保存してからシーン遷移やアプリ終了をするなど、順番が大事なとき
-- 失敗したときに、ゲーム側で何かしたいとき
 
 失敗は `await` で例外として返ります。
 
@@ -86,28 +107,7 @@ catch (Exception error)
 }
 ```
 
-### 待たずに呼ぶ
-
-完了を待たずに保存を依頼するには `Save<T>()` を、全モデルを対象にするには `SaveAll()` を使います。DI で受け取った `SavenService` でも同じように呼べます。
-
-```csharp
-SavenManager.Save<PlayerProgress>();
-```
-
-待たずに呼ぶ場合は、次の点に注意してください。
-
-- 呼び出しから戻った時点で、書き込みが終わっているとは限りません。
-- 失敗は `Debug.LogException` に記録されます。結果は `SaveCompleted` イベントで受け取れます。
-
-```csharp
-SavenManager.SaveCompleted += (type, succeeded) =>
-{
-    if (!succeeded)
-        Debug.LogWarning($"{type.Name} を保存できませんでした");
-};
-```
-
-容量不足などで書き込めなかったときは、`await` したかどうかにかかわらず [保存できないときのダイアログ](dialogs.md) が表示されます。ただし、次の 2 つを両方満たす場合に限ります。
+容量不足などで書き込めなかったときは、`Save` と `SaveAsync` のどちらでも [保存できないときのダイアログ](dialogs.md) が表示されます。ただし、次の 2 つを両方満たす場合に限ります。
 
 - Dialog Presenter を設定している
 - Recovery Dialog Mode が Game Managed ではない

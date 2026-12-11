@@ -15,7 +15,7 @@ C# のクラスを登録するだけで、読み込み・保存・自動保存�
 
 *Save File Viewer で、セーブデータの中身を検索して、その場で値を修正できます。*
 
-- **数行で導入** — モデルを登録して `Initialize()` と `SaveAsync()` を呼ぶだけ
+- **数行で導入** — モデルを登録して `Initialize()` と `Save()` を呼ぶだけ
 - **中身が見える** — Save File Viewer でセーブを表示・検索・編集、スナップショットも保存
 - **壊れにくい** — 保存後の検証、バックアップからの自動復旧、容量不足時の再試行ダイアログ（32 言語に翻訳済み）
 - **自動保存** — 一定間隔、アプリのバックグラウンド移行時
@@ -55,7 +55,6 @@ https://github.com/IShix-g/Saven.git?path=/Packages/com.ishix.saven#v1
 
 ```csharp
 using System;
-using System.Threading.Tasks;
 using Saven;
 using UnityEngine;
 
@@ -87,7 +86,7 @@ public static class ProgressSave
     public static PlayerProgress Progress => SavenManager.Get<PlayerProgress>();
 
     // 保存したいタイミングで呼びます
-    public static Task SaveAsync() => SavenManager.SaveAsync<PlayerProgress>();
+    public static void Save() => SavenManager.Save<PlayerProgress>();
 
     // Domain Reload を無効にしても、Play のたびにフラグを戻します
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -103,17 +102,18 @@ ProgressSave.Initialize();
 ProgressSave.Progress.level = 5;
 
 // 区切りのよいタイミングで保存します
-await ProgressSave.SaveAsync();
+ProgressSave.Save();
 ```
 
-- 複数のモデルはファイル名を変えて登録できます。保存の際は、`SaveAllAsync()` でまとめて保存できます。
-- 再生中の手動保存はファイルをバックグラウンドで書き込みます（WebGL を除く）。シーン遷移や終了の前には `await SaveAsync<T>()` / `await SaveAllAsync()` で完了を待ってください。
-- 完了を待たずに保存するには、`SavenManager` または DI で受け取った `SavenService` の `Save<T>()` / `SaveAll()` を使います。失敗は例外ログに記録されます。
+- どんな値を保存できるかは、選んだシリアライザによって決まります。既定の JsonUtility は `public` フィールドを保存し、プロパティや `Dictionary` は保存しません（[保存できる値](docs/ja/serializers.md#保存できる値)）。
+- 複数のモデルはファイル名を変えて登録できます。保存の際は、`SavenManager.SaveAll()` でまとめて保存できます。
+- `Save<T>()` / `SaveAll()` は完了を待たずに戻り、ファイルはバックグラウンドで書き込みます（WebGL を除く）。失敗は例外ログに記録されます。
+- 保存してからシーン遷移・終了するなど順番が大事な場合は、`await SavenManager.SaveAsync<T>()` / `await SavenManager.SaveAllAsync()` で完了を待ってください（[SaveAsync で完了を待つ](docs/ja/getting-started.md#saveasync-で完了を待つ)）。
 - セーブが壊れて読み込めなくても、初期化は止まりません。そのモデルはいったん初期データで始まり、初期化の後に「もう一度読み込む」か「はじめから遊ぶ」かを選んでもらいます（[復旧ダイアログ](docs/ja/dialogs.md#起動時に読み込めなかったとき)）。
-- どちらかが選ばれるまで、そのモデルの `SaveAsync()` は例外になります。壊れたセーブを初期データで上書きしないためです。
+- どちらかが選ばれるまで、そのモデルの保存は失敗します（`Save()` は例外ログ、`SaveAsync()` は例外）。壊れたセーブを初期データで上書きしないためです。
 - リセット・復旧・クラウド復元ではモデルが差し替わります。`SavenManager.Get<PlayerProgress>()` から常に取得するのが安全です。
 
-→ [SavenManager の詳しい使い方](docs/ja/getting-started.md) · [Initialize と InitializeAsync の使い分け](docs/ja/getting-started.md#どちらを使うか) · [保存の流れ](docs/ja/getting-started.md#保存の流れ) · [SaveAsync の使い方](docs/ja/getting-started.md#saveasync-の使い方)
+→ [SavenManager の詳しい使い方](docs/ja/getting-started.md) · [Initialize と InitializeAsync の使い分け](docs/ja/getting-started.md#どちらを使うか) · [保存の流れ](docs/ja/getting-started.md#保存の流れ) · [保存の使い方](docs/ja/getting-started.md#保存の使い方)
 
 ## Save File Viewer
 
@@ -224,7 +224,7 @@ Unity Editor で **Window → Saven → Settings** を開き、**Dialogs → Dia
 | [MemoryPack](https://github.com/Cysharp/MemoryPack) | `com.cysharp.memorypack` 1.22.0 以降 | 高速・小サイズ |
 | [MessagePack v3](https://github.com/Cysharp/MessagePack-CSharp) | `com.github.messagepack-csharp` 3.1.12 以降 (※3系のみ対応) | 小サイズ |
 
-パッケージを入れると **Serializer** で選べるようになります。JSON 系の読み込みは、非同期初期化のときワーカースレッドで実行され、フレーム落ちを抑えます。
+パッケージを入れると **Serializer** で選べるようになります。保存できる型やメンバーは形式ごとに異なります（[保存できる値](docs/ja/serializers.md#保存できる値)）。JSON 系の読み込みは、非同期初期化のときワーカースレッドで実行され、フレーム落ちを抑えます。
 
 Pixel 3a 実機での計測（所持品 10,000 件のデシリアライズ、中央値）：
 
