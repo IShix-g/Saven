@@ -133,6 +133,10 @@ namespace Saven
 
         long? ReadCount(string path, ref ExceptionDispatchInfo readFailure)
         {
+            // A directory has no save header. Let the write handle the destination conflict.
+            if (Directory.Exists(path))
+                return null;
+
             try
             {
                 using var stream = File.OpenRead(path);
