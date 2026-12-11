@@ -1,6 +1,6 @@
 # 自動セーブの実機テスト結果
 
-Google Pixel 3a（Android 12、ARM64／IL2CPP）で、レベル・所持金・チェックポイント・所持品を含む合成データの自動セーブを測定した。Unity は 6000.3.29f1。通常時は約30 fpsで、暗号化はオフ。所持品は250件、2,500件、10,000件の3段階とし、各条件でウォームアップ3回の後に30回測定した。全5回の実機 PlayMode テストで、保存と最新データの再ロードに成功した。[計測コード](../Assets/Tests/PlayMode/AutoSavePerformanceTests.cs)
+Google Pixel 3a（Android 12、ARM64／IL2CPP）で、レベル・所持金・チェックポイント・所持品を含む合成データの自動セーブを測定した。Unity は 6000.3.29f1。通常時は約30 fpsで、暗号化はオフ。所持品は250件、2,500件、10,000件の3段階とし、各条件でウォームアップ3回の後に30回測定した。全5回の実機 PlayMode テストで、保存と最新データの再ロードに成功した。[計測コード](../../Assets/Tests/PlayMode/AutoSavePerformanceTests.cs)
 
 ## テスト条件
 

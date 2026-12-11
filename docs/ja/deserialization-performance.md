@@ -1,6 +1,6 @@
 # デシリアライズの実機性能テスト
 
-同じ保存データをメインスレッドとワーカースレッドで復元し、デシリアライズ時間とフレーム時間を比較する。[計測コード](../Assets/Tests/PlayMode/AutoSavePerformanceTests.cs)
+同じ保存データをメインスレッドとワーカースレッドで復元し、デシリアライズ時間とフレーム時間を比較する。[計測コード](../../Assets/Tests/PlayMode/AutoSavePerformanceTests.cs)
 
 ## 測定条件
 

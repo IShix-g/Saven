@@ -1,0 +1,135 @@
+# 保存できないときのダイアログ
+
+セーブを読めない・書けないときに、Saven がプレイヤーへ案内を表示し、選んだ操作で復旧します。流れは [読み込み・保存フロー（図解）](save-recovery.md) にまとめています。
+
+## 使えるようにする
+
+1. **Window → Saven → Settings → Dialogs** を開きます。
+2. **Recovery Dialog Mode** を **Saven Default**（既定）にします。
+3. **Dialog Presenter** で **Canvas Prefab** か **UI Toolkit Prefab** を選びます。
+
+同期の `Initialize()`・非同期の `InitializeAsync()` のどちらでも、起動時の復旧ダイアログは**初期化の後**に表示します。初期化は待たされません。Dialog Presenter を設定していない場合は、ダイアログは出ず、ゲーム側で復旧するまで壊れたセーブを保護します。
+
+## 表示される場面
+
+| 場面 | 表示 | プレイヤーの操作 |
+| --- | --- | --- |
+| 起動時に空き容量が少ない | 端末の空き容量が少なくなっています | OK |
+| 保存中に容量が足りない | 空き容量が足りず、セーブできませんでした | もう一度セーブ |
+| どこにも書き込めない | セーブできませんでした | もう一度セーブ |
+| 再試行にも失敗した | 同じダイアログに選択肢を追加 | もう一度セーブ / セーブせずに続ける |
+| セーブを読めず、復旧もできない | セーブデータを読み込めませんでした | もう一度読み込む / はじめから遊ぶ |
+
+<img src="../images/dialog-recovery.webp" alt="復旧できなかったときのダイアログ" width="500">
+
+*セーブを読み込めなかったときは、「もう一度読み込む」か「はじめから遊ぶ」をプレイヤーが選べます。*
+
+## 起動時に読み込めなかったとき
+
+初期化は初期データで完了し、`LoadStatus` が `RecoveryPending` になります。壊れたファイルは上書きされず、そのモデルの保存・リセット・一括保存は、プレイヤーが選ぶまで止まります。
+
+- **もう一度読み込む**：その場で読み込みをやり直します。
+- **はじめから遊ぶ**：元のファイルを `CorruptSaves/<ID>/` に移してから、初期データで新しいセーブを作ります。結果は `GetState<T>().LoadStatus` が `DefaultedAfterInvalidData` になります。
+- 退避や書き込みに失敗した場合も、保護したまま再びダイアログを出します。
+- 復旧で `Model` が差し替わると `SaveState<T>.Reloaded` が呼ばれます。
+
+## プレイ中に保存できなかったとき
+
+保存できなかった進行はメモリに保持され、既定ではゲーム内時間が止まります（`Time.timeScale = 0`）。
+
+<img src="../images/dialog-storage-full.webp" alt="容量不足のダイアログ" width="500">
+
+*空き容量が足りないときは、ゲームを止めて保存を待ちます。再試行に失敗すると、「セーブせずに続ける」も選べます。*
+
+- **もう一度セーブ**：保持していた進行をもう一度保存します。成功すると時間が元に戻ります。
+- **容量不足の場合**：アプリを閉じずに容量を空けて戻るだけで、自動で再試行します。
+- **セーブせずに続ける**：再試行に一度失敗すると選べます。プレイを再開し、次の保存で最新の進行を書き込みます。
+
+時間の影響を受けない入力や処理は、`SavenManager.IsStorageSaveBlocked` が `true` の間、ゲーム側で止めてください。保存に成功する前にアプリが終了すると、未保存の進行は失われます。
+
+通常の保存先に書けなかった場合、Saven はまず `Recovery/` への退避を試みます。退避に成功した場合、ダイアログは出ません。[セーブを壊さない仕組み](data-safety.md)
+
+## 設定
+
+| 設定 | 初期値 | 内容 |
+| --- | --- | --- |
+| Dialogs → Recovery Dialog Mode | Saven Default | Saven の画面を使うか、ゲーム独自の画面を使うか |
+| Dialogs → Dialog Presenter | なし | Canvas Prefab / UI Toolkit Prefab |
+| Dialogs → Startup Space Warning | オン | 起動時の空き容量の案内 |
+| Save Settings → Startup Space | 50 MB | 案内を出す空き容量の基準。`0` で無効 |
+| Save Settings → Pause on Save Error | オン | 保存できないときにゲーム内時間を止める |
+
+## ゲーム独自の画面を出す
+
+**Recovery Dialog Mode** を **Game Managed** にすると、Saven はダイアログを出さず、ゲーム側の画面で復旧できます。
+
+**起動時**は、初期化の後にモデルごとの状態を調べ、プレイヤーの選択を渡します。
+
+```csharp
+SavenManager.Initialize(configuration);
+
+var state = SavenManager.GetState<PlayerProgress>();
+while (state.PendingLoadError is { } error)
+{
+    var startOver = await myDialog.AskStartOverAsync(error);
+    var action = startOver ? SavenLoadRecoveryAction.StartOver : SavenLoadRecoveryAction.Retry;
+    await SavenManager.RecoverLoadAsync<PlayerProgress>(action);
+}
+```
+
+| API | 用途 |
+| --- | --- |
+| `HasPendingLoadRecovery` | 復旧待ちのモデルが 1 つでもあれば `true` |
+| `GetState<T>().PendingLoadError` | 読み込めなかった理由。`null` なら復旧済み |
+| `RecoverLoadAsync<T>(action)` | `Retry` で読み込み（または引っ越し）をやり直し、`StartOver` で元のファイルを退避して初期データを保存。復旧できれば `true` |
+
+`StartOver` で退避や書き込みに失敗すると例外が返ります。保護は続くので、もう一度選択を渡せます。
+
+従来の `InitializeAsyncWithRecovery(callback)` も使えます。初期化を終えてから、復旧待ちのモデルごとにコールバックを呼びます。
+
+**プレイ中**は、メインスレッドで次の状態と API を使います。
+
+| API | 用途 |
+| --- | --- |
+| `IsStorageSaveBlocked` | `true` の間は復旧画面を表示する |
+| `PendingStorageSaveError` | 失敗の理由。容量不足は `SavenStorageFullException` |
+| `RetryPendingStorageSavesAsync()` | 再試行 |
+| `CanContinueWithoutSaving` | `true` なら「セーブせずに続ける」を表示できる |
+| `TryContinueWithoutSaving()` | 保存せずに続ける |
+
+アプリ復帰時の自動再試行も動くため、`IsStorageSaveBlocked` が `false` になったら画面を閉じてください。
+
+## 文言と対応言語
+
+標準の文言（**Dialogs → Dialog Texts** の `DefaultDialogTexts`）は、次の 32 言語に翻訳済みです。端末の言語（`Application.systemLanguage`）に合わせて表示し、対応していない言語では英語で表示します。
+
+英語、日本語、韓国語、中国語（簡体字）、中国語（繁体字）、フランス語、ドイツ語、イタリア語、スペイン語、ポルトガル語、ロシア語、ウクライナ語、ポーランド語、オランダ語、スウェーデン語、ノルウェー語、デンマーク語、フィンランド語、チェコ語、スロバキア語、スロベニア語、ハンガリー語、ルーマニア語、ギリシャ語、トルコ語、カタルーニャ語、インドネシア語、ベトナム語、タイ語、ヒンディー語、アラビア語、ヘブライ語
+
+文言を変えたい場合は、Dialog Texts のアセットを複製して編集し、**Dialog Texts** に設定します。
+
+## RTL（右から左へ書く言語）の表示
+
+標準の **Dialog Texts** にはアラビア語とヘブライ語が含まれています。表示には Presenter ごとに次の設定が必要です。設定がない場合は英語で表示します。
+
+### Canvas Prefab（uGUI）
+
+1. Package Manager の **+ → Install package from git URL…** で RTLTMPro（4.0.0 以降）を追加します。
+
+   ```text
+   https://github.com/hk1ll3r/RTLTMPro.git?path=/UPMPackage
+   ```
+
+2. **Saven Settings → Dialogs → RTL Text Shaper** で **RTLTMPro** を選びます。
+
+独自の整形器を使う場合は `ISavenRtlTextShaper` を実装します。`[Serializable]` と引数なしの public コンストラクターがあれば、**RTL Text Shaper** の一覧に表示されます。コードで指定する場合は、初期化の前に `SavenManager.Register(shaper)` を呼びます。
+
+### UI Toolkit Prefab
+
+1. Saven Settings の警告にある **Open UI Toolkit Project Settings** を押します（**Edit → Project Settings → UI Toolkit** と同じ画面です）。
+2. **Enable Advanced Text Generator** をオンにします。[Unity マニュアル](https://docs.unity.com/en-us/engine/6000.0/manual/uitoolkits/uielements/uie-work-with-text/uie-advanced-text-generator)
+
+RTLTMPro は不要です。フォントを変える場合は、対象の言語の文字を含む動的フォントアセットを使ってください。
+
+## 表示を確認する
+
+**Saven → Samples → Dialog Test** をインポートし、`DialogTest.unity` を Play します。言語とダイアログの種類を選ぶと、セーブを壊さずにプレビューできます。[Dialog Test の使い方](../../Packages/com.ishix.saven/Samples~/DialogTest/README.md)

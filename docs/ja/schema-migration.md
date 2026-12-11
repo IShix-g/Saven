@@ -1,0 +1,70 @@
+# スキーマの移行
+
+アップデートで保存モデルの形が変わっても、旧バージョンのセーブを読み込めるようにする仕組みです。
+
+## 例：`Gold` を `Coins` に変える
+
+スキーマ 1 のモデルと、スキーマ 2 のモデルを用意します。
+
+```csharp
+[System.Serializable]
+public sealed class ProgressV1
+{
+    public int Gold;
+}
+
+[System.Serializable]
+public sealed class ProgressV2
+{
+    public int Coins;
+}
+```
+
+現行のモデルを新しいスキーマ番号で登録し、旧モデルからの変換を `RegisterMigration` で登録します。
+
+```csharp
+var configuration = new SavenConfiguration();
+configuration.Register<ProgressV2>("progress.dat", schemaVersion: 2);
+configuration.RegisterMigration<ProgressV1, ProgressV2>(
+    old => new ProgressV2 { Coins = old.Gold });
+SavenManager.Initialize(configuration);
+```
+
+スキーマ 1 のセーブを持つプレイヤーは、起動時に自動で `ProgressV2` に変換されます。
+
+## ルール
+
+- `RegisterMigration` は、現行モデルの `Register` の後に呼びます。
+- ファイル名とシリアライザは、旧バージョンと同じものを使います。
+- 移行元を省略すると、直前のスキーマ（現行が 2 なら 1）から移行します。
+
+## 何世代も前から移行する
+
+変換は自動でつながらないため、旧スキーマごとに「現行モデルへの変換」を登録します。移行元は `fromSchemaVersion` で指定します。
+
+```csharp
+configuration.Register<ProgressV3>("progress.dat", schemaVersion: 3);
+configuration.RegisterMigration<ProgressV2, ProgressV3>(MigrateV2);                       // 2 → 3
+configuration.RegisterMigration<ProgressV1, ProgressV3>(MigrateV1, fromSchemaVersion: 1); // 1 → 3
+```
+
+## 型を変えずに値だけ直す
+
+2 つの型引数に同じ型を指定できます。
+
+```csharp
+configuration.Register<Progress>("progress.dat", schemaVersion: 2);
+configuration.RegisterMigration<Progress, Progress>(old =>
+{
+    old.volume = Mathf.Clamp01(old.volume);
+    return old;
+});
+```
+
+## 移行のタイミングと失敗
+
+- 読み込んだ時点では、旧ファイルはそのまま残ります。次に保存したときに、新しいスキーマで書き換わります。
+- 変換が例外を投げるか `null` を返しても、初期化は初期データで完了します。`LoadStatus` は `RecoveryPending` になり、元のセーブとバックアップは上書きされません。初期化の後に[復旧ダイアログ](dialogs.md#起動時に読み込めなかったとき)で「もう一度読み込む」か「はじめから遊ぶ」を選べます。
+- 移行を登録したセーブは、ワーカースレッドではなく、初期化を呼んだスレッドで読み込みます。
+
+`SaveStore` を直接使う場合は、読み込みの前に `store.RegisterMigration<ProgressV1, ProgressV2>(1, migrate)` を呼びます。
