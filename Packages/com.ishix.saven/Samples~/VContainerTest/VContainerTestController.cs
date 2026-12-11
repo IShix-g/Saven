@@ -84,6 +84,7 @@ namespace Saven.Samples.VContainerTest
                 _state.BeforeSave -= OnBeforeSave;
                 _state.SaveCompleted -= OnSaveCompleted;
                 _state.ResetCompleted -= OnResetCompleted;
+                _state.Reloaded -= OnReloaded;
                 _bound = false;
             }
         }
@@ -106,16 +107,18 @@ namespace Saven.Samples.VContainerTest
             _state.BeforeSave += OnBeforeSave;
             _state.SaveCompleted += OnSaveCompleted;
             _state.ResetCompleted += OnResetCompleted;
+            _state.Reloaded += OnReloaded;
             var message = _state.LoadStatus switch
             {
                 SavenLoadStatus.Loaded => "Loaded from primary save.",
+                SavenLoadStatus.RecoveryPending => "Using initial data until load recovery completes.",
                 SavenLoadStatus.RecoveredFromBackup => "Recovered from backup.",
                 SavenLoadStatus.RecoveredFromTemporary => "Recovered from temporary save.",
                 _ => "No test save found."
             };
             ShowValue("Startup", _state.Model.value, message);
             _autoSaveToggle.SetEnabled(true);
-            _saveButton.SetEnabled(true);
+            _saveButton.SetEnabled(_state.PendingLoadError == null);
         }
 
         void ShowValue(string reason, string value, string message)
@@ -199,6 +202,12 @@ namespace Saven.Samples.VContainerTest
                     _result.text = $"Reset failed. {error.Message}";
                 Debug.LogException(error, this);
             }
+        }
+
+        void OnReloaded()
+        {
+            ShowValue("Recovery", _state.Model.value, "Save reloaded.");
+            _saveButton.SetEnabled(true);
         }
 
         void OnResetCompleted()

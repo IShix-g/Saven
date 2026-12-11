@@ -16,7 +16,8 @@ namespace Saven
         Quit,
         NamedSnapshot,
         ViewerEdit,
-        SnapshotRestore
+        SnapshotRestore,
+        CloudRestore
     }
 
     public sealed class SaveStore
@@ -240,7 +241,7 @@ namespace Saven
             }
         }
 
-        internal void ArchiveAndSave<T>(T data) where T : class
+        internal void ArchiveAndSave<T>(T data, SavenSaveTrigger trigger = SavenSaveTrigger.Manual) where T : class
         {
             if (data == null)
                 throw new ArgumentNullException(nameof(data));
@@ -250,14 +251,16 @@ namespace Saven
                 var active = ActiveStore;
                 if (active != this)
                 {
-                    active.ArchiveAndSave(data);
+                    active.ArchiveAndSave(data, trigger);
+                    _file.LoadFailureBlockingSave = null;
                     return;
                 }
 
                 _file.ArchiveAndWrite(PrepareSnapshot(data));
 #if UNITY_EDITOR
-                SaveStoreEditor.ObserveWrite<T>(_file, SavenSaveTrigger.Manual);
-                SaveStoreEditor.ObserveLoadOutcome(_file, SaveStoreEditor.EditorLoadOutcome.StartedWithDefaults);
+                SaveStoreEditor.ObserveWrite<T>(_file, trigger);
+                if (trigger != SavenSaveTrigger.CloudRestore)
+                    SaveStoreEditor.ObserveLoadOutcome(_file, SaveStoreEditor.EditorLoadOutcome.StartedWithDefaults);
 #endif
             }
         }

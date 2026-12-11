@@ -15,7 +15,9 @@ namespace Saven
         RecoveredFromBackup,
         RecoveredFromTemporary,
         DefaultedAfterInvalidData,
-        Imported
+        Imported,
+        RecoveryPending,
+        RestoredFromCloud
     }
 
     internal readonly struct PreparedBatchSave
@@ -99,8 +101,12 @@ namespace Saven
             return InitializeAsync(data => data ?? createDefault(), useWorker: false, startOver);
         }
 
+        internal Exception PendingLoadError { get; private set; }
+        bool _failedImport;
+
         internal async Task<(SavenLoadStatus Status, T Data)> InitializeAsync(Func<T, T> prepareModel, bool useWorker,
-            Func<Exception, Task<bool>> startOver = null, ISavenImporter<T> importer = null, bool allowImport = false)
+            Func<Exception, Task<bool>> startOver = null, ISavenImporter<T> importer = null, bool allowImport = false,
+            ISavenSyncImporter<T> syncImporter = null, bool deferRecovery = false)
         {
             BeginOperation();
             try
@@ -108,92 +114,127 @@ namespace Saven
                 if (_initialLoad.HasValue)
                     return _initialLoad.Value;
 
-                var retrying = false;
-                var importAttempted = false;
-                var recoverOrphanedTemporary = allowImport && importer != null;
                 while (true)
                 {
-                    var (status, data, loadError) = useWorker
-                        ? await Task.Run(() => Load(recoverOrphanedTemporary))
-                        : Load(recoverOrphanedTemporary);
-                    var importFailed = false;
-                    if (status == SavenLoadStatus.NoSave && importer != null)
-                    {
-                        if (!allowImport)
-                            throw new InvalidOperationException("Use InitializeAsync() to import a legacy save.");
-
-                        (status, data, loadError) = await ImportAsync(importer, prepareModel, importAttempted);
-                        importAttempted = true;
-                        if (status == SavenLoadStatus.Imported)
-                        {
-                            _initialLoad = (status.Value, data);
-                            return _initialLoad.Value;
-                        }
-
-                        // A destination appeared during import. Read it through normal recovery.
-                        if (!status.HasValue && loadError == null)
-                            continue;
-
-                        importFailed = loadError != null;
-                    }
-
+                    var (status, data, error, importFailed) = await ReadAsync(prepareModel, useWorker, importer,
+                        allowImport, syncImporter);
                     if (status.HasValue)
                     {
-                        _store.LogLoadResult(status, loadError);
-                        _initialLoad = (status.Value, prepareModel == null ? data : prepareModel(data));
-                        if (retrying && status is SavenLoadStatus.Loaded or SavenLoadStatus.NoSave)
-                            Debug.Log($"Saven: Load retry for '{Path.GetFileName(_store.FilePath)}' completed with {status}.");
+                        _store.LogLoadResult(status, error);
+                        if (status != SavenLoadStatus.Imported && prepareModel != null)
+                            data = prepareModel(data);
+                        PendingLoadError = null;
+                        _initialLoad = (status.Value, data);
                         return _initialLoad.Value;
                     }
 
-                    if (!retrying && !importFailed)
-                        _store.LogLoadResult(status, loadError, recoveryAvailable: startOver != null && loadError is not SaveFileFormat.SchemaMigrationException);
-                    if (startOver == null || (!importFailed && loadError is SaveFileFormat.SchemaMigrationException))
-                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(loadError).Throw();
-                    if (!await startOver(loadError))
+                    if (!importFailed)
+                        _store.LogLoadResult(null, error, recoveryAvailable: deferRecovery || startOver != null);
+
+                    if (deferRecovery)
                     {
-                        importAttempted = false;
-                        retrying = true;
-                        await Task.Yield();
-                        continue;
+                        // Leave the session uninitialized for writes until recovery publishes a model.
+                        _failedImport = importFailed;
+                        PendingLoadError = error;
+                        return (SavenLoadStatus.RecoveryPending, null);
                     }
 
-                    T initialData;
-                    try
+                    if (startOver == null || error is SaveFileFormat.SchemaMigrationException)
+                        ExceptionDispatchInfo.Capture(error).Throw();
+                    if (await startOver(error))
                     {
-                        if (importFailed && _store.HasImportDestination())
-                            continue;
-
-                        initialData = prepareModel(null);
-                        if (importFailed)
-                        {
-                            if (!_store.TryCreateImportDestination(initialData))
-                                continue;
-                        }
-                        else
-                            _store.ArchiveAndSave(initialData);
+                        var model = prepareModel(null);
+                        if (TryStartOver(model, importFailed, error))
+                            return _initialLoad.Value;
                     }
-                    catch (Exception error)
-                    {
-                        if (importFailed)
-                            _store.LogImportFailure("saving the initial data after Start Over", error);
-                        else
-                            Debug.LogWarning($"Saven: Could not start with default data for '{Path.GetFileName(_store.FilePath)}' ({error.GetType().Name}).");
-                        throw;
-                    }
-                    _initialLoad = (SavenLoadStatus.DefaultedAfterInvalidData, initialData);
-                    _store.LogLoadResult(_initialLoad.Value.Status, loadError);
-                    return _initialLoad.Value;
+                    await Task.Yield();
                 }
             }
             finally
             {
-                Volatile.Write(ref _operationInProgress, 0);
+                FinishOperation();
             }
         }
 
+        async Task<(SavenLoadStatus? Status, T Data, Exception Error, bool ImportFailed)> ReadAsync(
+            Func<T, T> prepareModel, bool useWorker, ISavenImporter<T> importer, bool allowImport,
+            ISavenSyncImporter<T> syncImporter)
+        {
+            var hasImporter = syncImporter != null || importer != null;
+            var importAttempted = false;
+            while (true)
+            {
+                var (status, data, error) = useWorker
+                    ? await Task.Run(() => Load(hasImporter))
+                    : Load(hasImporter);
+                if (status != SavenLoadStatus.NoSave || !hasImporter)
+                    return (status, data, error, false);
+                if (syncImporter == null && !allowImport)
+                    return (null, null, new InvalidOperationException("Retry after initialization or use InitializeAsync() to run the asynchronous importer."), true);
+
+                (status, data, error) = await ImportAsync(importer, syncImporter, prepareModel, importAttempted);
+                if (status.HasValue || error != null)
+                    return (status, data, error, error != null);
+                // A destination appeared during import. Read it through normal recovery.
+                importAttempted = true;
+            }
+        }
+
+        internal bool StartOver(Func<T> createDefault, out T model)
+        {
+            BeginOperation();
+            try
+            {
+                if (_failedImport && _store.HasImportDestination())
+                {
+                    model = null;
+                    return false;
+                }
+                model = createDefault();
+                return TryStartOver(model, _failedImport, PendingLoadError);
+            }
+            finally
+            {
+                FinishOperation();
+            }
+        }
+
+        bool TryStartOver(T model, bool importFailed, Exception error)
+        {
+            if (importFailed)
+            {
+                if (!_store.TryCreateImportDestination(model))
+                    return false;
+            }
+            else
+                _store.ArchiveAndSave(model);
+
+            _initialLoad = (SavenLoadStatus.DefaultedAfterInvalidData, model);
+            PendingLoadError = null;
+            _store.LogLoadResult(SavenLoadStatus.DefaultedAfterInvalidData, error);
+            return true;
+        }
+
+        internal Task RestoreFromCloudAsync(T model, Func<T, T> prepareModel, Action<T> publish)
+        {
+            _lastQueuedSave = null;
+            return EnqueueRequest(() =>
+            {
+                if (HasPendingStorageSave)
+                    throw new InvalidOperationException("Finish the pending storage save before restoring from cloud.");
+                var restored = prepareModel(model);
+                if (PendingLoadError != null)
+                    _store.ArchiveAndSave(restored, SavenSaveTrigger.CloudRestore);
+                else
+                    _store.Save(restored, SavenSaveTrigger.CloudRestore);
+                _initialLoad = (SavenLoadStatus.RestoredFromCloud, restored);
+                PendingLoadError = null;
+                publish(restored);
+            }, new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+        }
+
         async Task<(SavenLoadStatus? Status, T Data, Exception Error)> ImportAsync(ISavenImporter<T> importer,
-            Func<T, T> prepareModel, bool importAttempted)
+            ISavenSyncImporter<T> syncImporter, Func<T, T> prepareModel, bool importAttempted)
         {
             if (importAttempted)
             {
@@ -205,7 +246,7 @@ namespace Saven
             var operation = "reading or converting the legacy save";
             try
             {
-                var data = await importer.TryImportAsync();
+                var data = syncImporter != null ? syncImporter.TryImport() : await importer.TryImportAsync();
                 if (_store.HasImportDestination())
                     return default;
                 if (data == null)
@@ -298,7 +339,7 @@ namespace Saven
         internal Task RequestSaveAsync(SavenSaveTrigger trigger, bool retryPending = false)
         {
             if (!_initialLoad.HasValue)
-                return Task.FromException(new InvalidOperationException("Initialize the save session before saving."));
+                return Task.FromException(SaveUnavailableError());
 
             if (_lastQueuedSave is { } queued && queued.RetryPending == retryPending)
                 return queued.Completion.Task;
@@ -366,7 +407,7 @@ namespace Saven
         internal Task RequestNamedSnapshotAsync(string title)
         {
             if (!_initialLoad.HasValue)
-                return Task.FromException(new InvalidOperationException("Initialize the save session before saving."));
+                return Task.FromException(SaveUnavailableError());
 
             title = NamedSaveSnapshots.NormalizeTitle(title);
             // Save requests on either side of a named snapshot must keep their queue order.
@@ -553,6 +594,10 @@ namespace Saven
             var version = _changeVersion;
             return (_store.PrepareSnapshot(_captureSnapshot()), version, null);
         }
+
+        InvalidOperationException SaveUnavailableError() => PendingLoadError != null
+            ? new InvalidOperationException("Resolve load recovery before saving this model.", PendingLoadError)
+            : new InvalidOperationException("Initialize the save session before saving.");
 
         void BeginOperation()
         {

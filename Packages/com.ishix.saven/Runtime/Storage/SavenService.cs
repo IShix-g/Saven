@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Saven
@@ -31,7 +32,8 @@ namespace Saven
         public void Register<T>(SaveStore store, Func<T> createDefault) where T : class
             => Register(store, createDefault, importer: null);
 
-        internal void Register<T>(SaveStore store, Func<T> createDefault, ISavenImporter<T> importer) where T : class
+        internal void Register<T>(SaveStore store, Func<T> createDefault, ISavenImporter<T> importer,
+            ISavenSyncImporter<T> syncImporter = null) where T : class
         {
             if (_registrationClosed)
                 throw new InvalidOperationException("Register saves before calling Initialize.");
@@ -48,7 +50,7 @@ namespace Saven
                     throw new InvalidOperationException($"A registered save already uses {path}.");
             }
 
-            _entries.Add(typeof(T), new Entry<T>(store, createDefault, importer, NotifySaveCompleted));
+            _entries.Add(typeof(T), new Entry<T>(store, createDefault, importer, syncImporter, NotifySaveCompleted));
         }
 
         internal void ApplyConfiguration(SavenConfiguration configuration, Func<string, int, SaveStore> createStore)
@@ -76,21 +78,20 @@ namespace Saven
             }
         }
 
-        /// <summary>Loads registered saves and reports any failed read to the caller.</summary>
-        public void Initialize() => InitializeAsync(useAsync: false, startOver: null).GetAwaiter().GetResult();
+        /// <summary>Loads registered saves. Unreadable saves expose defaults while awaiting recovery.</summary>
+        public void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
 
-        /// <summary>Loads registered saves. Call and await from the Unity main thread.</summary>
-        public Task InitializeAsync()
-            => InitializeAsync(startOver: null);
+        public Task InitializeAsync() => InitializeCoreAsync(useAsync: true);
 
-        /// <summary>
-        /// Loads registered saves. On a failed read or import, return true to start over
-        /// or false to retry. Call from the Unity main thread.
-        /// </summary>
-        public Task InitializeAsync(Func<Exception, Task<bool>> startOver)
-            => InitializeAsync(useAsync: true, startOver);
+        /// <summary>Initializes, then handles pending reads. Models are accessible during the callback.</summary>
+        public async Task InitializeAsync(Func<Exception, Task<bool>> startOver)
+        {
+            await InitializeAsync();
+            if (startOver != null)
+                await ResolvePendingLoadsAsync(startOver);
+        }
 
-        async Task InitializeAsync(bool useAsync, Func<Exception, Task<bool>> startOver)
+        async Task InitializeCoreAsync(bool useAsync)
         {
             if (IsInitialized)
                 return;
@@ -104,7 +105,7 @@ namespace Saven
             try
             {
                 foreach (var entry in _entries.Values)
-                    await entry.InitializeAsync(allowWorker, useAsync, startOver);
+                    await entry.InitializeAsync(allowWorker, useAsync);
 
                 IsInitialized = true;
             }
@@ -112,6 +113,60 @@ namespace Saven
             {
                 _initializing = false;
             }
+        }
+
+        /// <summary>True while any registered save awaits a load recovery choice.</summary>
+        public bool HasPendingLoadRecovery
+        {
+            get
+            {
+                if (!IsInitialized)
+                    return false;
+                foreach (var entry in _entries.Values)
+                    if (entry.PendingLoadError != null)
+                        return true;
+                return false;
+            }
+        }
+
+        internal async Task ResolvePendingLoadsAsync(Func<Exception, Task<bool>> chooseStartOver,
+            CancellationToken cancellationToken = default)
+        {
+            foreach (var entry in _entries.Values)
+            {
+                while (entry.PendingLoadError is { } error)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var startOver = await chooseStartOver(error);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (entry.PendingLoadError == error)
+                        await entry.RecoverAsync(startOver);
+                    if (entry.PendingLoadError != null)
+                        await Task.Yield();
+                }
+            }
+        }
+
+        /// <summary>Retries the read or archives the failed save and writes fresh defaults.</summary>
+        /// <returns>True once recovery is complete. Inspect the state's PendingLoadError after a failed retry.</returns>
+        public async Task<bool> RecoverLoadAsync<T>(SavenLoadRecoveryAction action) where T : class
+        {
+            var entry = GetEntry<T>();
+            if (action != SavenLoadRecoveryAction.Retry && action != SavenLoadRecoveryAction.StartOver)
+                throw new ArgumentOutOfRangeException(nameof(action));
+            if (entry.PendingLoadError != null)
+                await entry.RecoverAsync(action == SavenLoadRecoveryAction.StartOver);
+            return entry.PendingLoadError == null;
+        }
+
+        /// <summary>Persists a downloaded model and publishes it to the existing state after the write succeeds.</summary>
+        public Task RestoreFromCloudAsync<T>(T model) where T : class
+        {
+            if (model == null)
+                throw new ArgumentNullException(nameof(model));
+            if (_afterBatchPreparation != null)
+                return DeferUntilBatchPrepared(() => RestoreFromCloudAsync(model));
+            return GetEntry<T>().RestoreFromCloudAsync(model);
         }
 
         public T Get<T>() where T : class => GetState<T>().Model;
@@ -153,6 +208,8 @@ namespace Saven
         internal Task SaveAllAsync(SavenSaveTrigger trigger)
         {
             EnsureInitialized();
+            if (HasPendingLoadRecovery)
+                return Task.FromException(new InvalidOperationException("Resolve pending load recovery before saving all models."));
             if (_capturingBatch)
                 throw new InvalidOperationException("A batch save cannot start from a callback preparing another batch save.");
 
@@ -352,7 +409,9 @@ namespace Saven
         {
             public abstract object UntypedState { get; }
             public abstract SaveStore Store { get; }
-            public abstract Task InitializeAsync(bool allowWorker, bool allowImport, Func<Exception, Task<bool>> startOver);
+            public abstract Task InitializeAsync(bool allowWorker, bool allowImport);
+            public abstract Exception PendingLoadError { get; }
+            public abstract Task RecoverAsync(bool startOver);
             public abstract Task SaveAsync(SavenSaveTrigger trigger);
             public abstract void RunWhenIdle(Action continuation);
             public abstract Exception InvokeBeforeBatchSave();
@@ -368,6 +427,10 @@ namespace Saven
             readonly SaveSession<T> _session;
             readonly Func<T> _createDefault;
             readonly ISavenImporter<T> _importer;
+            readonly ISavenSyncImporter<T> _syncImporter;
+            bool _recovering;
+
+            public override Exception PendingLoadError => _session.PendingLoadError;
 
             public SaveState<T> State { get; }
             public override object UntypedState => State;
@@ -375,25 +438,60 @@ namespace Saven
             public override Exception PendingStorageSaveError => _session.PendingStorageSaveError;
             public override SaveStore Store { get; }
 
-            public Entry(SaveStore store, Func<T> createDefault, ISavenImporter<T> importer, Action<Type, bool, bool> onCompleted)
+            public Entry(SaveStore store, Func<T> createDefault, ISavenImporter<T> importer,
+                ISavenSyncImporter<T> syncImporter, Action<Type, bool, bool> onCompleted)
             {
                 _createDefault = createDefault;
                 _importer = importer;
+                _syncImporter = syncImporter;
                 Store = store;
                 _session = new SaveSession<T>(store, CaptureModel);
                 _session.SaveCompleted += succeeded => onCompleted(typeof(T), succeeded, _session.HasPendingStorageSave);
                 State = new SaveState<T>(_session);
             }
 
-            public override async Task InitializeAsync(bool allowWorker, bool allowImport, Func<Exception, Task<bool>> startOver)
-            {
-                if (State.Model != null)
-                    return;
+            public override Task InitializeAsync(bool allowWorker, bool allowImport) => State.Model == null
+                ? ReadAsync(allowWorker, allowImport)
+                : Task.CompletedTask;
 
+            async Task ReadAsync(bool allowWorker, bool allowImport)
+            {
                 var (status, model) = await _session.InitializeAsync(PrepareModel,
-                    useWorker: allowWorker && _session.PreferWorkerDeserialization, startOver, _importer, allowImport);
-                State.Model = model;
-                State.LoadStatus = status;
+                    useWorker: allowWorker && _session.PreferWorkerDeserialization, importer: _importer,
+                    allowImport: allowImport, syncImporter: _syncImporter, deferRecovery: true);
+                if (_recovering && status != SavenLoadStatus.RecoveryPending)
+                    State.ApplyReload(status, model);
+                else
+                {
+                    State.Model = status == SavenLoadStatus.RecoveryPending ? State.Model ?? PrepareModel(null) : model;
+                    State.LoadStatus = status;
+                }
+            }
+
+            public override async Task RecoverAsync(bool startOver)
+            {
+                if (_recovering)
+                    throw new InvalidOperationException("Load recovery is already in progress.");
+                _recovering = true;
+                try
+                {
+                    if (startOver && _session.StartOver(() => PrepareModel(null), out var model))
+                        State.ApplyReload(SavenLoadStatus.DefaultedAfterInvalidData, model);
+                    else
+                        await ReadAsync(allowWorker: false, allowImport: true);
+                }
+                finally
+                {
+                    _recovering = false;
+                }
+            }
+
+            public Task RestoreFromCloudAsync(T model)
+            {
+                if (_recovering)
+                    return Task.FromException(new InvalidOperationException("Load recovery is already in progress."));
+                return _session.RestoreFromCloudAsync(model, PrepareModel,
+                    restored => State.ApplyReload(SavenLoadStatus.RestoredFromCloud, restored));
             }
 
             public override Task SaveAsync(SavenSaveTrigger trigger) => _session.RequestSaveAsync(trigger);
@@ -409,7 +507,9 @@ namespace Saven
 #endif
 
             public Task ResetAsync(Func<Exception> getResetBlockError)
-                => _session.RequestResetAsync(() => PrepareModel(null), State.ApplyReset, getResetBlockError);
+                => PendingLoadError != null
+                    ? Task.FromException(new InvalidOperationException("Resolve load recovery before deleting save files."))
+                    : _session.RequestResetAsync(() => PrepareModel(null), State.ApplyReset, getResetBlockError);
 
             T PrepareModel(T model)
             {

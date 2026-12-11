@@ -44,11 +44,11 @@ public sealed class PlayerProgress
 
 public static class ProgressSave
 {
-    // Unity のメインスレッドで起動時に一度呼び出し、完了を await します。
-    public static async Task<PlayerProgress> InitializeAsync()
+    // Unity のメインスレッドで起動時に一度呼び出します。
+    public static PlayerProgress Initialize()
     {
         SavenManager.Register<PlayerProgress>("progress.dat");
-        await SavenManager.InitializeAsync();
+        SavenManager.Initialize();
         return SavenManager.Get<PlayerProgress>();
     }
 
@@ -61,13 +61,13 @@ public static class ProgressSave
 }
 ```
 
-`await ProgressSave.InitializeAsync()` で既存のセーブを読み込みます。初回起動でファイルがなければ、`level` が `1` のモデルを取得できます。既定の保存先は `Application.persistentDataPath/Saven/progress.dat` です。
+`ProgressSave.Initialize()` で既存のセーブを読み込みます。初回起動でファイルがなければ、`level` が `1` のモデルを取得できます。既定の保存先は `Application.persistentDataPath/Saven/progress.dat` です。
 
-復旧できなかった場合に「再試行」と「最初から始める」を表示するには、Saven Settings で Dialog Presenter を設定します。「最初から始める」を選ぶと、元のファイルを退避し、初期データを保存してから初期化が完了します。[復旧時の動作](docs/unity-usage.md#保存セッション)
+復旧できなかった場合に「再試行」と「最初から始める」を表示するには、Saven Settings で Dialog Presenter を設定します。初期化は初期データで完了し、復旧を選ぶまで対象のセーブを保護します。「最初から始める」を選ぶと、元のファイルを退避して初期データを保存します。[復旧時の動作](docs/unity-usage.md#保存セッション)
 
 ### クラウドへのバックアップと復元
 
-ゲーム側で `SavenManager.SaveCompleted` の成功通知を受け取り、利用中のクラウド SDK で保存データをアップロードできます。復元先にローカルセーブがない場合は、`ISavenImporter<T>` でクラウドから取得したデータを保存モデルとして返すと、Saven が初期化時にローカルへ保存します。[Importer の登録方法](docs/unity-usage.md#旧セーブをsavenへ引っ越す)
+ゲーム側で `SavenManager.SaveCompleted` の成功通知を受け取り、利用中のクラウド SDK で保存データをアップロードできます。初期化後、ゲームが選んだタイミングでモデルをダウンロードし、`await SavenManager.RestoreFromCloudAsync(model)` でローカルへ保存します。注入済みの `SaveState<T>.Model` にも復元結果が反映されます。[クラウドから復元する](docs/unity-usage.md#クラウドから復元する)
 
 端末暗号化を使う場合は、別端末で読み込める形式でクラウドに保存してください。[ローカルセーブの暗号化](docs/unity-usage.md#ローカルセーブの暗号化)
 
@@ -98,7 +98,7 @@ await SavenManager.SaveAsync<PlayerProgress>();
 ```
 
 コンテナごとの導入と注入方法は [DI コンテナから読み込んだデータを使う](docs/unity-usage.md#di-コンテナから読み込んだデータを使う) を参照してください。
-Saven 標準の復旧画面を使う場合は、コンテナを構築する前に `await SavenManager.InitializeAsync(configuration)` を完了させます。
+Saven 標準の復旧画面は同期初期化後に開くため、どちらのコンテナでも登録処理の中で初期化できます。
 
 ## ダイアログの RTL 表示
 

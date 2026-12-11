@@ -8,7 +8,7 @@
 
 ## 起動時の読み込み
 
-セーブを読み込めたら、その進行で始めます。セーブがなければ、初期データを用意します。読み込めないセーブを自動で復旧できなかったときは、プレイヤーが操作を選ぶまでゲームの開始を待ちます。
+セーブを読み込めたら、その進行で始めます。セーブがなければ、初期データを用意します。読み込めないセーブを自動で復旧できなかったときは、初期データで初期化を完了し、プレイヤーが操作を選ぶまで対象の保存を止めます。
 
 ```mermaid
 flowchart LR
@@ -16,14 +16,15 @@ flowchart LR
     load -->|読めた| ready["読み込んだ進行で開始"]
     load -->|セーブがない| prepare["初期データを用意する"]
     prepare -->|成功| first_run["初期データで開始"]
-    prepare -->|失敗| failed
-    load -->|復旧できない| dialog["ダイアログを表示<br/>セーブデータを復旧できませんでした"]
+    prepare -->|失敗| failed["初期データの作成失敗をゲーム側へ通知"]
+    load -->|復旧できない| protected["初期データで初期化完了・保存を保護"]
+    protected --> dialog["ダイアログを表示<br/>セーブデータを復旧できませんでした"]
     dialog --> reset_button[/"ユーザー操作<br/>「最初から始める」を押す"/]
     dialog --> retry_button[/"ユーザー操作<br/>「再試行」を押す"/]
     retry_button --> start
     reset_button --> reset_save["セーブデータを初期化する"]
     reset_save -->|成功| new_game["初期データで開始"]
-    reset_save -->|失敗| failed["初期化の失敗をゲーム側へ通知"]
+    reset_save -->|失敗| protected
 ```
 
 - **再試行**を押すと、その場で読み込みをやり直します。
@@ -81,7 +82,7 @@ Android・iOS では、起動時に空き容量を一度確認します。空き
 ### Unity での設定
 
 - **Window → Saven → Settings → Dialogs** の **Recovery Dialog Mode** は、読み込み・保存に失敗したときに、誰が復旧画面を出してプレイヤーの選択を受け取るかを決めます。
-  - **Saven Default（既定）** では、設定した **Dialog Presenter** を使って Saven が復旧画面を表示します。起動時にこの画面を使う場合は、すべてのモデルを登録してから `await SavenManager.InitializeAsync()` を呼びます。同期初期化や Presenter 未設定の場合は、自動復旧できなければ例外が返ります。
+  - **Saven Default（既定）** では、設定した **Dialog Presenter** を使って Saven が復旧画面を表示します。同期・非同期のどちらも、ダイアログは初期化後に表示します。Presenter 未設定の場合も、ゲーム側で復旧するまで保護を維持します。
   - **Game Managed** では、ゲーム側で独自の復旧画面を表示し、選ばれた操作を Saven の API に渡します。[ゲーム側で復旧画面を出す](unity-usage.md#ゲーム側で復旧画面を出す)
 - **Save Settings → Pause on Save Error** でゲーム内時間の停止をオン・オフできます。図は既定のオンの動作です。オフでもダイアログと再試行は動作します。
 - **Dialogs → Startup Space Warning** で起動時の案内をオン・オフできます。既定はオンで、表示には **Dialog Presenter** が必要です。**Save Settings → Startup Space** の既定値は 50 MB です。`0` でも案内を無効にできます。既存セーブの書き直しに設定値より多くの容量が必要と見込まれる場合は、その容量を基準にします。案内中もゲーム内時間と保存処理は動作します。

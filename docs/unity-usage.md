@@ -11,7 +11,7 @@ README の Git URL はリポジトリの既定ブランチを参照します。�
 ## SavenManager で保存と読み込みを行う
 
 1. Unity の **Window → Saven → Settings** で設定アセットを作成します。
-2. アプリの起動処理で `SavenManager.Register<T>(fileName)` をモデルごとに呼び、すべて登録してから Unity のメインスレッドで `await SavenManager.InitializeAsync()` を呼びます。設定をひとまとめにする場合は `SavenConfiguration.Register<T>()` で登録し、`await SavenManager.InitializeAsync(configuration)` に渡せます。
+2. アプリの起動処理で `SavenManager.Register<T>(fileName)` をモデルごとに呼び、すべて登録してから Unity のメインスレッドで `SavenManager.Initialize()` を呼びます。設定をひとまとめにする場合は `SavenConfiguration.Register<T>()` で登録し、`SavenManager.Initialize(configuration)` に渡せます。
 3. 初期化が完了したら `SavenManager.Get<T>()` でモデルを取得し、ゲーム状態に反映します。セーブが存在しない初回起動では既定のモデルを取得できます。`Register` の引数に初期値を作る関数を渡すこともできます。
 4. モデルを更新したら `await SavenManager.SaveAsync<T>()` を呼びます。登録済みのモデルをまとめて保存する場合は `await SavenManager.SaveAllAsync()` を使います。
 
@@ -49,7 +49,7 @@ var configuration = new SavenConfiguration();
 configuration.Register<ProgressV2>("progress.dat", schemaVersion: 2);
 configuration.RegisterMigration<ProgressV1, ProgressV2>(
     old => new ProgressV2 { Coins = old.Gold });
-await SavenManager.InitializeAsync(configuration);
+SavenManager.Initialize(configuration);
 ```
 
 `RegisterMigration` は現行モデル型の `Register` の後に呼びます。移行元を省略すると、登録したスキーマの直前のバージョンを使います。
@@ -57,34 +57,35 @@ await SavenManager.InitializeAsync(configuration);
 同じモデル型のまま値を補正する場合は、2つの型引数に同じ型を指定できます。
 
 旧ファイルは変換に成功しても読み込み時点ではそのまま残ります。次の通常の保存で現行スキーマを書き込みます。
-変換処理が例外を投げるか `null` を返した場合は、初期化が失敗し、元のセーブやバックアップが残ります。
+変換処理が例外を投げるか `null` を返した場合は、初期データで初期化が完了し、元のセーブやバックアップを保護します。
 移行を登録したセーブは初期化を呼び出したスレッドで読み込みます。
 `SaveStore` を直接使う場合は、読み込みの前に `RegisterMigration<ProgressV1, ProgressV2>(1, migrate)` を呼びます。
 
 ## 旧セーブをSavenへ引っ越す
 
-旧ストレージから読み込み、現在の保存モデルを返すクラスに `ISavenImporter<T>` を実装します。
-旧セーブのパスやクラウドクライアント、旧形式からの変換処理はImporter側で管理します。
+同期の引っ越しには `ISavenSyncImporter<T>.TryImport()` を実装し、`WithSyncImporter` で登録します。非同期の引っ越しには既存の `ISavenImporter<T>.TryImportAsync()` と `WithImporter` を使います。
 
 ```csharp
 var configuration = new SavenConfiguration();
 configuration.Register<Progress>("progress.dat")
-    .WithImporter(new ImportLegacy());
-await SavenManager.InitializeAsync(configuration);
+    .WithSyncImporter(new ImportLegacy());
+SavenManager.Initialize(configuration);
 ```
 
-Savenは通常の読み込みとバックアップ復旧を試し、セーブがなかった場合だけ `TryImportAsync()` を待ちます。
-中断した初回保存の一時ファイルだけが残っている場合は、読み込めるファイルを先に復旧します。書き込みが途中で終わった一時ファイルは `CorruptSaves` に退避してから引越しを続けます。
-モデルが返れば現行形式で保存し、`Imported` の状態で初期化を完了します。旧セーブが存在しない場合は `null` を返すと、通常の新規作成に進みます。
-同期の `Initialize()` で引越しが必要になった場合は、`InitializeAsync()` を使うよう例外を返します。
+同期 Importer はどちらの初期化でも動作します。非同期 Importer を初期化中に実行するには `await SavenManager.InitializeAsync(configuration)` を使います。同期初期化で非同期 Importer が必要になった場合は初期データで完了し、保存を止めます。初期化後の「再試行」で非同期 Importer を実行できます。
 
-通信、読み込み、変換、保存に失敗した場合は、対象ファイル名、処理段階、例外の詳細を Unity Console に記録します。
-**Saven Default** で Dialog Presenter を設定していれば、通常の読み込みと同じ「再試行」「最初から始める」を表示します。
-再試行では旧データの取得からやり直します。最初から始める場合は旧データを保持し、初期データの保存が成功してから初期化を完了します。
-復旧画面を設定していない場合、または初期データの保存に失敗した場合は、例外を呼び出し元へ返します。
-旧ファイルはSavenの保存先とは別にし、Importerから変更や削除を行わないでください。
-Importerの中で引越し先の `SavenManager.WhenInitializedAsync()` を待たないでください。
-引越し先の現行セーブをクラウドから同期するアプリでは、同期を済ませてからSavenを初期化します。
+Saven は本体、バックアップ、復旧可能な一時ファイルを先に読み込み、復元先がない場合だけ Importer を呼びます。Importer が返したモデルを保存すると、状態は `Imported` になります。旧データがなければ `null` を返してください。旧データの読み込みや保存が失敗した場合は、初期化後に再試行できます。旧データを変更・削除せず、Importer の中で初期化完了を待たないでください。
+
+## クラウドから復元する
+
+初期化後、クラウドのアカウントや進行をプレイヤーが選んだ時点で、ゲーム側の SDK を使ってモデルを取得します。Unity のメインスレッドで復元を呼びます。
+
+```csharp
+var restored = await cloud.LoadProgressAsync();
+await SavenManager.RestoreFromCloudAsync(restored);
+```
+
+保存が成功すると、既存の `SaveState<T>` の `Model` が差し替わり、`LoadStatus` が `RestoredFromCloud` になります。復旧待ちの破損ファイルは先に退避します。復元の書き込みに失敗した場合は例外を処理し、保存先の問題を解消してから再試行します。モデルを保持する画面は `SaveState<T>.Reloaded` で復旧・復元後の値を再取得できます。
 
 ## Editor の Play 中に名前付きスナップショットを作る
 
@@ -140,7 +141,7 @@ Reflex 14.5.0 以降を導入します。独自の asmdef を使う場合は `Re
 
 ### ランタイムと Edit Mode で同じ DI 登録を使う
 
-実ゲームでは DI の有無に関係なく `SavenManager` で初期化します。保存先とシリアライザーは Saven Settings から取得します。起動時に Saven 標準の復旧画面を使う場合は、コンテナを組み立てる前に `await SavenManager.InitializeAsync(configuration)` を完了させます。
+実ゲームでは DI の有無に関係なく `SavenManager` で初期化します。保存先とシリアライザーは Saven Settings から取得します。VContainer の `Configure()`、Reflex の `InstallBindings()` の中で同期初期化し、その場で状態を登録できます。
 
 ```csharp
 SavenManager.Initialize(configuration);
@@ -466,19 +467,7 @@ session.Save();
 同じインスタンスで再度呼ぶとその結果を返します。読み込みに失敗した場合は例外が伝わり、
 初期化に成功するまで保存できません。
 
-起動時にセーブを読み込めず、自動復旧もできない場合、**Saven Default** で Dialog Presenter を設定して
-`await SavenManager.InitializeAsync()` を呼ぶと、「再試行」と「最初から始める」を表示します。
-再試行はアプリ内で同じセーブの読み込みをやり直します。最初から始める場合は、元のファイルを
-保存先の `CorruptSaves/<ID>/` に退避し、対象モデルの初期データを保存してから初期化を完了します。
-その結果は `GetState<T>().LoadStatus` の `DefaultedAfterInvalidData` で確認できます。
-退避や初期データの保存に失敗した場合は、初期化を失敗として呼び出し側に伝えます。
-
-同期の `Initialize()`、または Dialog Presenter を設定せずに呼ぶ `SavenManager.InitializeAsync()` は、
-読み込みに失敗すると例外を返します。起動時に選択画面を出す場合は、ゲーム画面の有効化や
-DI コンテナへのセーブ登録より先に、非同期の初期化を待ってください。
-独自の画面を使う場合は `SavenService.InitializeAsync(startOver)`、または直接使う
-`SaveSession<T>` の `InitializeWithRecoveryAsync(createDefault, startOver)` で選択を渡せます。
-`startOver` は「最初から始める」で `true`、「再試行」で `false` を返します。
+一方、`SavenManager` と `SavenService` は、自動復旧できなかった場合にも初期データで初期化を完了します。`SaveState<T>.LoadStatus` は `RecoveryPending`、`PendingLoadError` は失敗理由です。対象の保存、リセット、一括保存を止めます。**Saven Default** で Dialog Presenter を設定していれば、初期化後に「再試行」と「最初から始める」を表示します。後者は元のファイルを `CorruptSaves/<ID>/` に退避し、新しい初期データを書き込みます。退避や保存の失敗時も保護を維持します。Presenter を設定しない場合は、ゲームから復旧 API を呼べます。
 
 `Save()` は `BeforeSave` の後にスナップショットを1回取得します。
 `SaveCompleted` には保存成功なら `true`、保存失敗なら `false` が渡ります。
@@ -560,15 +549,19 @@ Saven の画面で操作するには、**Saven Default** で Dialog Presenter �
 **Window → Saven → Settings → Dialogs → Recovery Dialog Mode** を **Game Managed** にすると、
 読み込み・書き込みの復旧画面をゲーム側で表示できます。起動時の空き容量案内は **Startup Space Warning** で個別に切り替えます。
 
-**起動時の読み込み**では、モデル登録後に `InitializeAsyncWithRecovery` を使います。
-自動復旧できないと、コールバックに読み込みエラーが渡ります。ゲームの選択画面から
-`SavenLoadRecoveryAction.Retry` または `SavenLoadRecoveryAction.StartOver` を返します。
-後者は元のセーブを別の場所に残したうえで、初期データを保存します。
+**起動時の読み込み**では、同期初期化後にモデルごとのエラーを調べ、選択を適用します。
 
 ```csharp
-// ShowLoadRecoveryAsync は独自の画面を表示し、プレイヤーの選択を返す関数。
-await SavenManager.InitializeAsyncWithRecovery(ShowLoadRecoveryAsync);
+SavenManager.Initialize(configuration);
+var state = SavenManager.GetState<PlayerProgress>();
+while (state.PendingLoadError is { } error)
+{
+    var action = await ShowLoadRecoveryAsync(error);
+    await SavenManager.RecoverLoadAsync<PlayerProgress>(action);
+}
 ```
+
+`Retry` はファイルの読み込みまたは引っ越しを再試行し、再び失敗した場合は `false` を返します。`StartOver` は元のファイルを退避してから初期データを保存します。退避や書き込みに失敗した場合は例外が返り、再試行できます。既存の `InitializeAsyncWithRecovery` は初期化完了を通知してからコールバックを呼び、戻り値のタスクは復旧まで待ちます。
 
 **プレイ中の書き込み**では、Unity のメインスレッドで次の状態と操作を使います。
 

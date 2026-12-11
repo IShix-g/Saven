@@ -95,6 +95,7 @@ namespace Saven.Editor
             SavenSaveTrigger.Quit => "Application quit",
             SavenSaveTrigger.NamedSnapshot => "Snapshot save",
             SavenSaveTrigger.ViewerEdit => "Saved from Viewer",
+            SavenSaveTrigger.CloudRestore => "Cloud save restored",
             SavenSaveTrigger.SnapshotRestore => "Snapshot restored",
             _ => "Manual save"
         };

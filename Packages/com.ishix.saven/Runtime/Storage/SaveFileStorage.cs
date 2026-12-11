@@ -183,7 +183,17 @@ namespace Saven
                 if (archivedBackups != null)
                 {
                     foreach (var path in archivedBackups)
-                        File.Delete(path);
+                    {
+                        try
+                        {
+                            File.Delete(path);
+                        }
+                        catch (Exception error) when (SaveStore.IsWriteFailure(error))
+                        {
+                            // The new primary is already committed and the original was archived.
+                            Debug.LogWarning($"Saven: Could not remove archived backup '{Path.GetFileName(path)}' ({error.GetType().Name}).");
+                        }
+                    }
                 }
 
                 s_recoveredBackupPaths.Remove(FilePath);

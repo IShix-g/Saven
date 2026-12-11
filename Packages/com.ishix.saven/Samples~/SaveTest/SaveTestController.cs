@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -13,17 +12,14 @@ namespace Saven.Samples.SaveTest
         const string _encryptedFileName = "save-test-encrypted.dat";
 
         static bool s_registered;
-        static Task s_initialization;
 
         SaveStore _store;
         SaveState<SaveTestData> _state;
-        int _enableVersion;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetRegistration()
         {
             s_registered = false;
-            s_initialization = null;
         }
 
         TextField _valueField;
@@ -73,13 +69,12 @@ namespace Saven.Samples.SaveTest
                     s_registered = true;
                 }
 
-                _ = InitializeManagerAsync("Startup", "Startup load");
+                InitializeManager("Startup", "Startup load");
             });
         }
 
         void OnDisable()
         {
-            _enableVersion++;
             _valueField?.UnregisterValueChangedCallback(OnValueChanged);
             _autoSaveToggle?.UnregisterValueChangedCallback(OnSaveOnPauseChanged);
             if (_saveButton != null)
@@ -95,6 +90,7 @@ namespace Saven.Samples.SaveTest
             {
                 _state.BeforeSave -= OnBeforeSave;
                 _state.SaveCompleted -= OnSaveCompleted;
+                _state.Reloaded -= OnReloaded;
                 _state = null;
             }
             _store = null;
@@ -111,23 +107,18 @@ namespace Saven.Samples.SaveTest
             SavenManager.SaveOnPause = change.newValue;
         }
 
-        async Task InitializeManagerAsync(string reason, string operation)
+        void InitializeManager(string reason, string operation)
         {
-            var enableVersion = _enableVersion;
             SetControlsEnabled(initialized: false, canDelete: false);
             _result.text = $"{reason}: Loading save…";
             try
             {
-                if (s_initialization == null || s_initialization.IsFaulted || s_initialization.IsCanceled)
-                    s_initialization = SavenManager.InitializeAsync();
-                await s_initialization;
-                if (enableVersion != _enableVersion)
-                    return;
-
+                SavenManager.Initialize();
                 _state = SavenManager.GetState<SaveTestData>();
                 var message = _state.LoadStatus switch
                 {
                     SavenLoadStatus.Loaded => "Loaded from primary save.",
+                    SavenLoadStatus.RecoveryPending => "Using initial data until load recovery completes.",
                     SavenLoadStatus.RecoveredFromBackup => "Recovered from backup.",
                     SavenLoadStatus.RecoveredFromTemporary => "Recovered from temporary save.",
                     _ => "No test save found."
@@ -135,17 +126,21 @@ namespace Saven.Samples.SaveTest
                 ShowValue(reason, _state.Model.value, message);
                 _state.BeforeSave += OnBeforeSave;
                 _state.SaveCompleted += OnSaveCompleted;
-                SetControlsEnabled(initialized: true, canDelete: true);
+                _state.Reloaded += OnReloaded;
+                SetControlsEnabled(initialized: _state.PendingLoadError == null, canDelete: _state.PendingLoadError == null);
             }
             catch (Exception error)
             {
-                if (enableVersion != _enableVersion)
-                    return;
-
                 _result.text = $"{operation} failed. {error.Message}";
                 Debug.LogException(error, this);
                 SetControlsEnabled(initialized: false, canDelete: true);
             }
+        }
+
+        void OnReloaded()
+        {
+            ShowValue("Recovery", _state.Model.value, "Save reloaded.");
+            SetControlsEnabled(initialized: true, canDelete: true);
         }
 
         void SetControlsEnabled(bool initialized, bool canDelete)
@@ -232,7 +227,7 @@ namespace Saven.Samples.SaveTest
                 File.Delete(_store.BackupFilePath);
                 File.Delete(_store.FilePath);
                 if (_state == null)
-                    _ = InitializeManagerAsync("After deletion", "Delete test saves");
+                    InitializeManager("After deletion", "Delete test saves");
                 else
                     ShowValue("After deletion", null, "No test save found.");
             });

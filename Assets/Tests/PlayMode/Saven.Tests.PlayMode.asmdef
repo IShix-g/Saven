@@ -22,6 +22,16 @@
     ],
     "versionDefines": [
         {
+            "name": "jp.hadashikick.vcontainer",
+            "expression": "",
+            "define": "VCONTAINER_ENABLED"
+        },
+        {
+            "name": "com.gustavopsantos.reflex",
+            "expression": "14.5.0",
+            "define": "REFLEX_ENABLED"
+        },
+        {
             "name": "com.github.messagepack-csharp",
             "expression": "3.1.12",
             "define": "MESSAGE_PACK_ENABLED"

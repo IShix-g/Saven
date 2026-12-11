@@ -252,7 +252,7 @@ namespace Saven.Tests
         }
 
         [Test]
-        public void SynchronousInitializationRequiresAsyncOnlyWhenAnImportWouldRun()
+        public void SynchronousInitializationDefersAnAsyncOnlyImportUntilRetry()
         {
             var destination = new SaveStore(_directory, new JsonSavenSerializer());
             var importer = new ProgressImporter(() => throw new AssertionException("Importer must not run."));
@@ -260,10 +260,12 @@ namespace Saven.Tests
             configuration.Register<ProgressV2>("save.dat").WithImporter(importer);
             var initializer = new SavenInitializer(configuration, (_, _) => destination);
 
-            Assert.That(Assert.Throws<InvalidOperationException>(() => initializer.Initialize()).Message,
-                Does.Contain(nameof(SavenInitializer.InitializeAsync)));
+            var service = initializer.Initialize();
+            Assert.That(service.GetState<ProgressV2>().PendingLoadError.Message, Does.Contain("InitializeAsync"));
+            Assert.That(service.SaveAsync<ProgressV2>().IsFaulted, Is.True);
             destination.Save(new ProgressV2 { Coins = 9 });
-            Assert.That(initializer.Initialize().Get<ProgressV2>().Coins, Is.EqualTo(9));
+            Assert.That(service.RecoverLoadAsync<ProgressV2>(SavenLoadRecoveryAction.Retry).Result, Is.True);
+            Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(9));
         }
 
         [TestCase(false)]
@@ -330,15 +332,9 @@ namespace Saven.Tests
             configuration.Register<ProgressV2>("save.dat")
                 .WithImporter(new ProgressImporter(() => throw new AssertionException("Importer must not run.")));
 
-            try
-            {
-                await SavenInitializer.InitializeAsync(configuration, (_, _) => destination);
-                Assert.Fail("Invalid destination data should cause initialization to fail.");
-            }
-            catch (InvalidDataException)
-            {
-                Assert.That(File.ReadAllBytes(destination.FilePath), Is.EqualTo(original));
-            }
+            var service = await SavenInitializer.InitializeAsync(configuration, (_, _) => destination);
+            Assert.That(service.GetState<ProgressV2>().PendingLoadError, Is.InstanceOf<InvalidDataException>());
+            Assert.That(File.ReadAllBytes(destination.FilePath), Is.EqualTo(original));
         }
 
         [TestCase(0)]
@@ -448,21 +444,15 @@ namespace Saven.Tests
             }));
             var initializer = new SavenInitializer(configuration, (_, _) => destination);
 
-            try
-            {
-                await initializer.InitializeAsync();
-                Assert.Fail("The destination is a directory, so the import should fail.");
-            }
-            catch (IOException)
-            {
-            }
+            var service = await initializer.InitializeAsync();
+            Assert.That(service.GetState<ProgressV2>().PendingLoadError, Is.InstanceOf<IOException>());
 
             Assert.That(File.ReadAllText(legacyPath), Is.EqualTo("42"));
             Assert.That(File.Exists(destination.FilePath), Is.False);
             Assert.That(File.Exists(destination.TemporaryFilePath), Is.False);
             Directory.Delete(destination.FilePath);
             blockWrite = false;
-            var service = await initializer.InitializeAsync();
+            Assert.That(await service.RecoverLoadAsync<ProgressV2>(SavenLoadRecoveryAction.Retry), Is.True);
             Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.Imported));
             Assert.That(destination.TryLoad<ProgressV2>(out var imported, out _), Is.True);
             Assert.That(imported.Coins, Is.EqualTo(42));
@@ -552,7 +542,8 @@ namespace Saven.Tests
                 }
                 catch (IOException)
                 {
-                    Assert.That(service.IsInitialized, Is.False);
+                    Assert.That(service.IsInitialized, Is.True);
+                    Assert.That(service.HasPendingLoadRecovery, Is.True);
                     Assert.That(destination.HasSave(), Is.False);
                 }
             }
@@ -595,6 +586,25 @@ namespace Saven.Tests
             Assert.That(attempts, Is.EqualTo(2));
             Assert.That(destination.TryLoad<ProgressV2>(out var saved, out _), Is.True);
             Assert.That(saved.Coins, Is.EqualTo(42));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task SyncImporterPersistsBeforePublishingFromEitherInitializer(bool useAsync)
+        {
+            var store = new SaveStore(_directory, new JsonSavenSerializer());
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat").WithSyncImporter(new SyncProgressImporter());
+            var initializer = new SavenInitializer(configuration, (_, _) => store);
+            var service = useAsync ? await initializer.InitializeAsync() : initializer.Initialize();
+            Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.Imported));
+            Assert.That(store.TryLoad<ProgressV2>(out var saved, out _), Is.True);
+            Assert.That(saved.Coins, Is.EqualTo(42));
+        }
+
+        sealed class SyncProgressImporter : ISavenSyncImporter<ProgressV2>
+        {
+            public ProgressV2 TryImport() => new() { Coins = 42 };
         }
 
         sealed class ProgressImporter : ISavenImporter<ProgressV2>
@@ -683,21 +693,17 @@ namespace Saven.Tests
             var service = new SavenService();
             service.ApplyConfiguration(configuration, (_, _) => current);
 
-            var recoveryCalled = false;
-            var error = Assert.ThrowsAsync<SaveFileFormat.SchemaMigrationException>(() => service.InitializeAsync(_ =>
-            {
-                recoveryCalled = true;
-                return Task.FromResult(true);
-            }));
+            await service.InitializeAsync();
+            var error = service.GetState<ProgressV2>().PendingLoadError;
+            Assert.That(error, Is.TypeOf<SaveFileFormat.SchemaMigrationException>());
             Assert.That(error.InnerException, Is.TypeOf(returnsNull ? typeof(InvalidDataException) : typeof(InvalidOperationException)));
-            Assert.That(recoveryCalled, Is.False);
-            Assert.That(service.IsInitialized, Is.False);
+            Assert.That(service.IsInitialized, Is.True);
             Assert.Throws<SaveFileFormat.SchemaMigrationException>(() => current.Save(new ProgressV2()));
             Assert.That(File.ReadAllBytes(current.FilePath), Is.EqualTo(original));
             Assert.That(File.ReadAllBytes(current.BackupFilePath), Is.EqualTo(backup));
 
             canMigrate = true;
-            await service.InitializeAsync();
+            Assert.That(await service.RecoverLoadAsync<ProgressV2>(SavenLoadRecoveryAction.Retry), Is.True);
             Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(42));
         }
 

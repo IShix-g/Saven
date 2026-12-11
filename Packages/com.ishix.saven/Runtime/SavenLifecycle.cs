@@ -15,6 +15,12 @@ namespace Saven
         Action _beforePauseSave;
         Action<bool> _pauseSaveCompleted;
 
+        readonly CancellationTokenSource _loadRecoveryCancellation = new();
+        bool _checkLoadRecovery;
+        bool _loadDialogActive;
+
+        internal CancellationToken LoadRecoveryCancellation => _loadRecoveryCancellation.Token;
+
         float _elapsed;
         bool _paused;
         bool _storageBlocked;
@@ -80,6 +86,7 @@ namespace Saven
             host.SetActive(false);
             var lifecycle = host.AddComponent<SavenLifecycle>();
             lifecycle._saves = saves;
+            lifecycle._checkLoadRecovery = saves.HasPendingLoadRecovery;
             lifecycle._settings = settings;
             lifecycle._getSaveOnPause = getSaveOnPause;
             lifecycle._beforePauseSave = beforePauseSave;
@@ -120,6 +127,8 @@ namespace Saven
 
             _saves.StorageSavePending -= PauseForStorage;
             _saves = null;
+            _loadRecoveryCancellation.Cancel();
+            _loadRecoveryCancellation.Dispose();
             _storageDialogCancellation?.Cancel();
             _startupStorageCancellation?.Cancel();
             ResumeAfterStorageSave();
@@ -136,6 +145,19 @@ namespace Saven
                     UpdateStorageRecovery();
                 return;
             }
+
+            if (_checkLoadRecovery && _saves.HasPendingLoadRecovery)
+            {
+                if (!_loadDialogActive && _settings != null && !_settings.UsesGameManagedRecovery &&
+                    _settings.DialogPresenter is { } presenter)
+                {
+                    _loadDialogActive = true;
+                    _ = ShowLoadRecoveryAsync(presenter);
+                }
+                return;
+            }
+
+            _checkLoadRecovery = false;
 
             if (!_checkedStartupStorage && Application.isFocused)
                 CheckStartupStorageOnce(SavenStorageCapacity.GetAvailableBytes);
@@ -163,6 +185,27 @@ namespace Saven
             _elapsed += Time.unscaledDeltaTime;
             if (_elapsed >= interval)
                 SaveFromLifecycle(SavenSaveTrigger.AutoSave);
+        }
+
+        async Task ShowLoadRecoveryAsync(ISavenDialogPresenter presenter)
+        {
+            var token = LoadRecoveryCancellation;
+            try
+            {
+                await _saves.ResolvePendingLoadsAsync(_ => _settings.ResolveDialogTexts(Application.systemLanguage)
+                    .ConfirmRecoveryAsync(presenter, token), token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error, this);
+            }
+            finally
+            {
+                _loadDialogActive = false;
+            }
         }
 
         void OnApplicationPause(bool paused)
@@ -204,6 +247,9 @@ namespace Saven
 
         async void SaveFromLifecycle(SavenSaveTrigger trigger)
         {
+            if (_saves.HasPendingLoadRecovery)
+                return;
+
             _elapsed = 0;
             var saves = _saves;
             try

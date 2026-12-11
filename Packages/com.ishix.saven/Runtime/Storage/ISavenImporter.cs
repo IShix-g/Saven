@@ -2,6 +2,12 @@ using System.Threading.Tasks;
 
 namespace Saven
 {
+    /// <summary>Reads a legacy model on the calling thread. Return null when the source does not exist.</summary>
+    public interface ISavenSyncImporter<T> where T : class
+    {
+        T TryImport();
+    }
+
     /// <summary>Reads legacy data and converts it into the current save model.</summary>
     public interface ISavenImporter<T> where T : class
     {

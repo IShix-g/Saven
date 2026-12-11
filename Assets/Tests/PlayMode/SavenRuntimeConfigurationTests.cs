@@ -58,8 +58,9 @@ namespace Saven.Tests
             Assert.That(attempts, Is.EqualTo(2));
         }
 
-        [Test]
-        public void InvalidSaveLeavesManagerUninitializedUntilReadingSucceeds()
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task UnreadableSaveExposesDefaultsAndBlocksWritesUntilRetry(bool useAsync)
         {
             var fileName = $"saven-invalid-{Guid.NewGuid():N}.dat";
             var store = SavenSettings.LoadFromResources().CreateSaveStore(fileName);
@@ -71,13 +72,22 @@ namespace Saven.Tests
             try
             {
                 File.WriteAllBytes(store.FilePath, invalid);
-                Assert.Throws<InvalidDataException>(() => SavenManager.Initialize(configuration));
-                Assert.That(SavenManager.WhenInitializedAsync().IsFaulted, Is.True);
-                Assert.Throws<InvalidOperationException>(() => SavenManager.Get<NewData>());
+                if (useAsync)
+                    await SavenManager.InitializeAsync(configuration);
+                else
+                    SavenManager.Initialize(configuration);
+                var state = SavenManager.GetState<NewData>();
+                Assert.That(state.Model, Is.SameAs(model));
+                Assert.That(state.LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveryPending));
+                Assert.That(SavenManager.WhenInitializedAsync().IsCompletedSuccessfully, Is.True);
+                Assert.That(await ObserveFailure(SavenManager.SaveAsync<NewData>()), Is.InstanceOf<InvalidOperationException>());
+                Assert.That(await ObserveFailure(SavenManager.SaveAllAsync()), Is.InstanceOf<InvalidOperationException>());
+                Assert.That(await ObserveFailure(SavenManager.ResetAsync<NewData>()), Is.InstanceOf<InvalidOperationException>());
                 Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(invalid));
 
                 File.Delete(store.FilePath);
-                SavenManager.Initialize(configuration);
+                Assert.That(await SavenManager.RecoverLoadAsync<NewData>(SavenLoadRecoveryAction.Retry), Is.True);
+                Assert.That(state.PendingLoadError, Is.Null);
                 Assert.That(SavenManager.Get<NewData>(), Is.SameAs(model));
             }
             finally
@@ -86,9 +96,11 @@ namespace Saven.Tests
             }
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public async Task AsyncInitializationWaitsForStartOverAndSavesBeforeReleasingModels(bool importFails)
+        [TestCase(false, false, false)]
+        [TestCase(false, false, true)]
+        [TestCase(true, false, false)]
+        [TestCase(true, true, false)]
+        public async Task DefaultPresenterRunsAfterInitialization(bool useAsync, bool importFails, bool retry)
         {
             const BindingFlags instanceFields = BindingFlags.Instance | BindingFlags.NonPublic;
             var presenter = new RecoveryPresenter();
@@ -117,23 +129,31 @@ namespace Saven.Tests
                 if (importFails)
                     registration.WithImporter(new FailingImporter());
                 var waiter = SavenManager.WhenInitializedAsync();
-                var initialize = SavenManager.InitializeAsync(configuration);
-
+                if (useAsync)
+                    await SavenManager.InitializeAsync(configuration);
+                else
+                    SavenManager.Initialize(configuration);
+                Assert.That(waiter.IsCompletedSuccessfully, Is.True);
+                var state = SavenManager.GetState<NewData>();
+                Assert.That(state.Model.Coins, Is.EqualTo(3));
+                Assert.That(presenter.Calls, Is.Zero);
+                UnityEngine.Object.FindFirstObjectByType<SavenLifecycle>().SendMessage("Update");
                 Assert.That(presenter.Calls, Is.EqualTo(1));
-                Assert.That(initialize.IsCompleted, Is.False);
-                Assert.That(waiter.IsCompleted, Is.False);
-                Assert.Throws<InvalidOperationException>(() => SavenManager.Get<NewData>());
-                Assert.Throws<InvalidOperationException>(() => { _ = SavenManager.SaveAllAsync(); });
                 Assert.That(File.ReadAllBytes(sourcePath), Is.EqualTo(original));
-
-                presenter.Choice.SetResult(true);
-                await waiter;
+                var reloaded = new TaskCompletionSource<bool>();
+                state.Reloaded += () => reloaded.TrySetResult(true);
+                if (retry)
+                {
+                    File.Delete(store.FilePath);
+                    store.Save(new NewData { Coins = 42 });
+                }
+                presenter.Choice.SetResult(!retry);
+                Assert.That(await Task.WhenAny(reloaded.Task, Task.Delay(5000)), Is.SameAs(reloaded.Task));
+                Assert.That(state.LoadStatus, Is.EqualTo(retry ? SavenLoadStatus.Loaded : SavenLoadStatus.DefaultedAfterInvalidData));
                 Assert.That(store.TryLoad<NewData>(out var saved, out _), Is.True);
-                Assert.That(saved.Coins, Is.EqualTo(3));
-                await initialize;
-
-                Assert.That(SavenManager.GetState<NewData>().LoadStatus,
-                    Is.EqualTo(SavenLoadStatus.DefaultedAfterInvalidData));
+                Assert.That(saved.Coins, Is.EqualTo(retry ? 42 : 3));
+                if (retry)
+                    return;
                 if (importFails)
                     Assert.That(File.ReadAllBytes(sourcePath), Is.EqualTo(original));
                 else
@@ -154,7 +174,7 @@ namespace Saven.Tests
         [TestCase(null)]
         [TestCase("read")]
         [TestCase("write")]
-        public async Task ManagerImportWaitsForDataAndSaveAndReportsFailureToBothWaiters(string failFirst)
+        public async Task ManagerImportPublishesDataOrAllowsPostInitializationRetry(string failFirst)
         {
             var settings = UnityEngine.Object.Instantiate(SavenSettings.LoadFromResources());
             typeof(SavenSettings).GetField("_dialogPresenter", BindingFlags.Instance | BindingFlags.NonPublic)
@@ -193,24 +213,27 @@ namespace Saven.Tests
                         importer.Response.SetResult(model);
                     }
 
-                    var failure = await ObserveFailure(initialize);
-                    Assert.That(failure, Is.InstanceOf<IOException>());
-                    Assert.That(await ObserveFailure(waiter), Is.SameAs(failure));
+                    await initialize;
+                    await waiter;
+                    Assert.That(SavenManager.GetState<NewData>().PendingLoadError, Is.InstanceOf<IOException>());
                     Assert.That(store.HasSave(), Is.False);
                     Assert.That(File.ReadAllText(legacyPath), Is.EqualTo("42"));
 
                     if (failFirst == "write")
                         Directory.Delete(store.FilePath);
                     importer.Response = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                    initialize = SavenManager.InitializeAsync(configuration);
-                    waiter = SavenManager.WhenInitializedAsync();
+                    initialize = SavenManager.RecoverLoadAsync<NewData>(SavenLoadRecoveryAction.Retry);
+                    Assert.That(initialize.IsCompleted, Is.False);
+                    Assert.That(await ObserveFailure(SavenManager.RecoverLoadAsync<NewData>(SavenLoadRecoveryAction.StartOver)),
+                        Is.InstanceOf<InvalidOperationException>());
+                    Assert.That(await ObserveFailure(SavenManager.RestoreFromCloudAsync(model)), Is.InstanceOf<InvalidOperationException>());
                 }
 
                 importer.Response.SetResult(model);
+                await initialize;
                 await waiter;
                 Assert.That(store.TryLoad<NewData>(out var imported, out _), Is.True);
                 Assert.That(imported.Coins, Is.EqualTo(42));
-                await initialize;
                 Assert.That(SavenManager.Get<NewData>().Coins, Is.EqualTo(42));
                 Assert.That(SavenManager.GetState<NewData>().LoadStatus, Is.EqualTo(SavenLoadStatus.Imported));
                 Assert.That(File.ReadAllText(legacyPath), Is.EqualTo("42"));
@@ -221,6 +244,51 @@ namespace Saven.Tests
             finally
             {
                 UnityEngine.Object.DestroyImmediate(settings);
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task CloudRestorePublishesOnlyAfterSuccessfulWrite(bool damaged)
+        {
+            var directory = Path.Combine(Path.GetTempPath(), $"saven-cloud-{Guid.NewGuid():N}");
+            var configuration = new SavenConfiguration(directory);
+            configuration.Register<NewData>("progress.dat");
+            var store = SavenSettings.LoadFromResources().CreateSaveStore("progress.dat", 1, directory);
+            Directory.CreateDirectory(Path.GetDirectoryName(store.FilePath));
+            try
+            {
+                if (damaged)
+                    File.WriteAllBytes(store.FilePath, new byte[] { 0 });
+                else
+                    store.Save(new NewData { Coins = 7 });
+                SavenManager.Initialize(configuration);
+                var state = SavenManager.GetState<NewData>();
+                var previous = state.Model;
+                var original = File.ReadAllBytes(store.FilePath);
+                var cloud = new NewData { Coins = 42 };
+                var alternate = Path.Combine(Path.GetDirectoryName(store.FilePath), "Recovery",
+                    Path.GetFileName(store.TemporaryFilePath));
+                Directory.CreateDirectory(store.TemporaryFilePath);
+                Directory.CreateDirectory(alternate);
+                Assert.That(await ObserveFailure(SavenManager.RestoreFromCloudAsync(cloud)), Is.Not.Null);
+                Assert.That(state.Model, Is.SameAs(previous));
+                Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(original));
+                Directory.Delete(store.TemporaryFilePath);
+                Directory.Delete(alternate);
+
+                await SavenManager.RestoreFromCloudAsync(cloud);
+                Assert.That(state.Model, Is.SameAs(cloud));
+                Assert.That(state.LoadStatus, Is.EqualTo(SavenLoadStatus.RestoredFromCloud));
+                Assert.That(state.PendingLoadError, Is.Null);
+                Assert.That(store.TryLoad<NewData>(out var restored, out _), Is.True);
+                Assert.That(restored.Coins, Is.EqualTo(42));
+                if (state.LatestVerification != null)
+                    Assert.That(await state.LatestVerification, Is.True);
+            }
+            finally
+            {
                 Directory.Delete(directory, recursive: true);
             }
         }

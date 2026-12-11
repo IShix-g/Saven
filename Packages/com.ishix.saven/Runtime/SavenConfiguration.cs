@@ -38,7 +38,7 @@ namespace Saven
 
             var saveRegistration = new SaveRegistration<T>(this);
             var registration = new Registration(fileName, schemaVersion,
-                (service, store) => service.Register(store, createDefault, saveRegistration.Importer));
+                (service, store) => service.Register(store, createDefault, saveRegistration.Importer, saveRegistration.SyncImporter));
             if (!_registrationsByType.TryAdd(typeof(T), registration))
                 throw new InvalidOperationException($"A save for {typeof(T)} is already registered.");
 
@@ -112,20 +112,34 @@ namespace Saven
 
             internal ISavenImporter<T> Importer { get; private set; }
 
+            internal ISavenSyncImporter<T> SyncImporter { get; private set; }
+
             internal SaveRegistration(SavenConfiguration configuration) => _configuration = configuration;
 
             /// <summary>Sets the source to import when there is no Saven save for this registration.</summary>
             public SaveRegistration<T> WithImporter(ISavenImporter<T> importer)
             {
+                ValidateImporter(importer);
+                Importer = importer;
+                return this;
+            }
+
+            /// <summary>Sets a synchronous importer for both initialization paths.</summary>
+            public SaveRegistration<T> WithSyncImporter(ISavenSyncImporter<T> importer)
+            {
+                ValidateImporter(importer);
+                SyncImporter = importer;
+                return this;
+            }
+
+            void ValidateImporter(object importer)
+            {
                 if (importer == null)
                     throw new ArgumentNullException(nameof(importer));
                 if (_configuration._applied)
                     throw new InvalidOperationException("Set the importer before initializing Saven.");
-                if (Importer != null)
+                if (Importer != null || SyncImporter != null)
                     throw new InvalidOperationException("An importer is already registered for this save.");
-
-                Importer = importer;
-                return this;
             }
         }
 

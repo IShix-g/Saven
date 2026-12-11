@@ -114,7 +114,7 @@ namespace Saven
         }
 
         /// <summary>Applies the configuration and loads the registered saves.</summary>
-        /// <remarks>If loading fails, call again with the same configuration to retry the load.</remarks>
+        /// <remarks>Unrecoverable saves expose initial data and remain protected until recovery.</remarks>
         public static void Initialize(SavenConfiguration configuration)
             => InitializeCoreAsync(useAsync: false, () => ApplyConfiguration(configuration)).GetAwaiter().GetResult();
 
@@ -125,28 +125,45 @@ namespace Saven
         static void ApplyConfiguration(SavenConfiguration configuration) => s_saves.ApplyConfiguration(configuration,
             (fileName, schemaVersion) => GetSettings().CreateSaveStore(fileName, schemaVersion, configuration.SaveDirectoryRoot));
 
-        /// <summary>Loads registered saves and reports any failed read to the caller.</summary>
+        /// <summary>Synchronously loads registered saves and makes their states available for DI.</summary>
         public static void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
 
         /// <summary>Loads registered saves. Call and await from the Unity main thread before accessing models.</summary>
         public static Task InitializeAsync() => InitializeCoreAsync(useAsync: true);
 
-        /// <summary>Loads saves in Game Managed mode. The callback receives read and import failures and chooses to retry or start over.</summary>
-        /// <remarks>Call from the Unity main thread. Starting over preserves existing files and writes the initial data before initialization completes.</remarks>
-        public static Task InitializeAsyncWithRecovery(Func<Exception, Task<SavenLoadRecoveryAction>> onLoadFailure,
+        /// <summary>Initializes, then handles recovery choices in Game Managed mode.
+        /// WhenInitializedAsync and model access are available before the first choice.</summary>
+        public static async Task InitializeAsyncWithRecovery(Func<Exception, Task<SavenLoadRecoveryAction>> onLoadFailure,
             SavenConfiguration configuration = null)
         {
             if (onLoadFailure == null)
                 throw new ArgumentNullException(nameof(onLoadFailure));
 
-            return InitializeCoreAsync(useAsync: true, configuration == null ? null : () => ApplyConfiguration(configuration),
-                async error => (await onLoadFailure(error)) switch
+            var saves = s_saves;
+            await InitializeCoreAsync(useAsync: true, () =>
+            {
+                if (configuration != null)
+                    ApplyConfiguration(configuration);
+                if (!GetSettings().UsesGameManagedRecovery)
+                    throw new InvalidOperationException("Select Game Managed recovery in Saven Settings before supplying a recovery callback.");
+            });
+            if (ReferenceEquals(saves, s_saves))
+                await saves.ResolvePendingLoadsAsync(async error => (await onLoadFailure(error)) switch
                 {
                     SavenLoadRecoveryAction.Retry => false,
                     SavenLoadRecoveryAction.StartOver => true,
                     _ => throw new InvalidOperationException("Choose Retry or StartOver to recover the save.")
-                });
+                }, s_lifecycle.LoadRecoveryCancellation);
         }
+
+        public static bool HasPendingLoadRecovery => s_saves.HasPendingLoadRecovery;
+
+        /// <inheritdoc cref="SavenService.RecoverLoadAsync{T}"/>
+        public static Task<bool> RecoverLoadAsync<T>(SavenLoadRecoveryAction action) where T : class
+            => s_saves.RecoverLoadAsync<T>(action);
+
+        /// <inheritdoc cref="SavenService.RestoreFromCloudAsync{T}"/>
+        public static Task RestoreFromCloudAsync<T>(T model) where T : class => s_saves.RestoreFromCloudAsync(model);
 
         /// <summary>Waits for initialization without starting it. Call from the Unity main thread.</summary>
         /// <remarks>If initialization fails, the task reports the failure. A retry starts a new completion task.</remarks>
@@ -167,8 +184,7 @@ namespace Saven
             return subscription;
         }
 
-        static async Task InitializeCoreAsync(bool useAsync, Action applyConfiguration = null,
-            Func<Exception, Task<bool>> onLoadFailure = null)
+        static async Task InitializeCoreAsync(bool useAsync, Action applyConfiguration = null)
         {
 #if UNITY_EDITOR
             if (!Application.isPlaying)
@@ -194,17 +210,7 @@ namespace Saven
             {
                 applyConfiguration?.Invoke();
                 if (useAsync)
-                {
-                    var settings = s_settings;
-                    var gameManagedRecovery = settings != null && settings.UsesGameManagedRecovery;
-                    if (onLoadFailure != null && !gameManagedRecovery)
-                        throw new InvalidOperationException("Select Game Managed recovery in Saven Settings before supplying a recovery callback.");
-
-                    if (!gameManagedRecovery && settings != null && settings.DialogPresenter is { } presenter)
-                        onLoadFailure = _ => settings.ResolveDialogTexts(Application.systemLanguage).ConfirmRecoveryAsync(presenter);
-
-                    await saves.InitializeAsync(onLoadFailure);
-                }
+                    await saves.InitializeAsync();
                 else
                     saves.Initialize();
 

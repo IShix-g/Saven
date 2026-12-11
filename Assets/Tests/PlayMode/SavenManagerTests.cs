@@ -510,6 +510,53 @@ namespace Saven.Tests
         }
 
 #if UNITY_EDITOR
+#if VCONTAINER_ENABLED
+        [UnityTest]
+        public IEnumerator VContainerSceneInjectsSynchronouslyInitializedState()
+            => LoadContainerSample("VContainerTest", "vcontainer-test");
+#endif
+
+#if REFLEX_ENABLED
+        [UnityTest]
+        public IEnumerator ReflexSceneInjectsSynchronouslyInitializedState()
+            => LoadContainerSample("ReflexTest", "reflex-test");
+#endif
+
+        IEnumerator LoadContainerSample(string sample, string fileStem)
+        {
+            var settings = UseRecoverySettings(null, SavenRecoveryDialogMode.GameManaged);
+            var fileName = fileStem + (SavenSettings.LoadFromResources().EncryptLocalSaves ? "-encrypted.dat" : ".dat");
+            var store = settings.CreateSaveStore(fileName);
+            var directory = Path.GetDirectoryName(store.FilePath);
+            var corrupt = new byte[] { 0 };
+            _originalScene = SceneManager.GetActiveScene();
+            try
+            {
+                Directory.CreateDirectory(directory);
+                File.WriteAllBytes(store.FilePath, corrupt);
+                var path = $"Assets/Samples/{sample}/{sample}.unity";
+                yield return UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode(path,
+                    new LoadSceneParameters(LoadSceneMode.Additive));
+                _testScene = SceneManager.GetSceneByPath(path);
+                var controller = _testScene.GetRootGameObjects()
+                    .SelectMany(root => root.GetComponentsInChildren<MonoBehaviour>())
+                    .Single(component => component != null && component.GetType().Name == sample + "Controller");
+                var injected = controller.GetType().GetField("_state", BindingFlags.NonPublic | BindingFlags.Instance)
+                    .GetValue(controller);
+                Assert.That(SavenManager.WhenInitializedAsync().IsCompletedSuccessfully, Is.True);
+                Assert.That(injected, Is.SameAs(SavenManager.GetStates().Single()));
+                Assert.That(SavenManager.HasPendingLoadRecovery, Is.True);
+                Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(corrupt));
+            }
+            finally
+            {
+                ResetManager();
+                Object.DestroyImmediate(settings);
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
         [UnityTest]
         public IEnumerator GameManagedLoadRecoveryCanRetryAndStartOver()
         {
@@ -527,6 +574,8 @@ namespace Saven.Tests
                 var failures = 0;
                 var initialization = SavenManager.InitializeAsyncWithRecovery(error =>
                 {
+                    Assert.That(SavenManager.WhenInitializedAsync().IsCompletedSuccessfully, Is.True);
+                    Assert.That(SavenManager.Get<Model>().Level, Is.EqualTo(5));
                     Assert.That(error, Is.Not.Null);
                     Assert.That(File.ReadAllBytes(_store.FilePath), Is.EqualTo(corruptData));
                     return Task.FromResult(++failures == 1 ? SavenLoadRecoveryAction.Retry : SavenLoadRecoveryAction.StartOver);
@@ -544,6 +593,50 @@ namespace Saven.Tests
             }
             finally
             {
+                Object.DestroyImmediate(settings);
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Test]
+        public async Task GameManagedChoiceKeepsOriginalWhenArchivingFails()
+        {
+            var presenter = new StartupNoticePresenter();
+            var settings = UseRecoverySettings(presenter, SavenRecoveryDialogMode.GameManaged);
+            var directory = Path.Combine(Application.persistentDataPath, settings.SaveFolderName);
+            var store = settings.CreateSaveStore("progress.dat");
+            var original = new byte[] { 0 };
+            try
+            {
+                Directory.CreateDirectory(directory);
+                File.WriteAllBytes(store.FilePath, original);
+                SavenManager.Register<Model>("progress.dat", () => new Model { Level = 5 });
+                SavenManager.Initialize();
+                Object.FindFirstObjectByType<SavenLifecycle>().SendMessage("Update");
+                var state = SavenManager.GetState<Model>();
+                Assert.That(state.Model.Level, Is.EqualTo(5));
+                Assert.That(await SavenManager.RecoverLoadAsync<Model>(SavenLoadRecoveryAction.Retry), Is.False);
+                var archiveRoot = Path.Combine(directory, "CorruptSaves");
+                File.WriteAllText(archiveRoot, "archive unavailable");
+                var failed = SavenManager.RecoverLoadAsync<Model>(SavenLoadRecoveryAction.StartOver);
+                Assert.CatchAsync<IOException>(async () => await failed);
+                Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(original));
+                Assert.That(state.PendingLoadError, Is.Not.Null);
+                Assert.That(SavenManager.SaveAsync<Model>().IsFaulted, Is.True);
+                File.Delete(archiveRoot);
+                state.Model.Level = 99;
+                Assert.That(await SavenManager.RecoverLoadAsync<Model>(SavenLoadRecoveryAction.StartOver), Is.True);
+                Assert.That(state.Model.Level, Is.EqualTo(5));
+                Assert.That(store.TryLoad<Model>(out var saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(5));
+                Assert.That(presenter.Calls, Is.Zero);
+                if (state.LatestVerification != null)
+                    Assert.That(await state.LatestVerification, Is.True);
+            }
+            finally
+            {
+                ResetManager();
                 Object.DestroyImmediate(settings);
                 if (Directory.Exists(directory))
                     Directory.Delete(directory, recursive: true);

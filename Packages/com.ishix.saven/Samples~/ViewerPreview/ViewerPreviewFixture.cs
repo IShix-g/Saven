@@ -12,9 +12,8 @@ namespace Saven.Tests
     {
         public const string FileName = "viewer-play-preview-test.dat";
 
-        static Model s_model;
+        SaveState<Model> _state;
         static bool s_registered;
-        static Task s_initialization;
         SaveStore _store;
         IntegerField _turns;
         TextField _playerName;
@@ -26,14 +25,11 @@ namespace Saven.Tests
         Button _delete;
         Label _status;
         bool _saving;
-        int _enableVersion;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetModel()
         {
-            s_model = null;
             s_registered = false;
-            s_initialization = null;
         }
 
         void OnEnable()
@@ -51,10 +47,10 @@ namespace Saven.Tests
 
             root.SetEnabled(false);
             _status.text = "Loading save…";
-            _ = InitializeAsync(root, _enableVersion);
+            Initialize(root);
         }
 
-        async Task InitializeAsync(VisualElement root, int enableVersion)
+        void Initialize(VisualElement root)
         {
             try
             {
@@ -66,18 +62,10 @@ namespace Saven.Tests
                     s_registered = true;
                 }
 
-                if (s_initialization == null || s_initialization.IsFaulted || s_initialization.IsCanceled)
-                    s_initialization = SavenManager.InitializeAsync();
-                await s_initialization;
-                if (enableVersion != _enableVersion)
-                    return;
-
-                s_model = SavenManager.Get<Model>();
-                _turns.SetValueWithoutNotify(s_model.turns);
-                _playerName.SetValueWithoutNotify(s_model.playerName);
-                _stamina.SetValueWithoutNotify(s_model.stamina);
-                _ready.SetValueWithoutNotify(s_model.ready);
-                _weather.Init(s_model.weather);
+                SavenManager.Initialize();
+                _state = SavenManager.GetState<Model>();
+                _state.Reloaded += RefreshFields;
+                RefreshFields();
                 _turns.RegisterValueChangedCallback(OnTurnsChanged);
                 _playerName.RegisterValueChangedCallback(OnNameChanged);
                 _stamina.RegisterValueChangedCallback(OnStaminaChanged);
@@ -94,14 +82,14 @@ namespace Saven.Tests
             }
             catch (Exception error)
             {
-                if (enableVersion == _enableVersion)
-                    _status.text = error.Message;
+                _status.text = error.Message;
             }
         }
 
         void OnDisable()
         {
-            _enableVersion++;
+            if (_state != null)
+                _state.Reloaded -= RefreshFields;
             _turns?.UnregisterValueChangedCallback(OnTurnsChanged);
             _playerName?.UnregisterValueChangedCallback(OnNameChanged);
             _stamina?.UnregisterValueChangedCallback(OnStaminaChanged);
@@ -115,15 +103,25 @@ namespace Saven.Tests
                 _delete.clicked -= DeleteTestFile;
         }
 
-        void OnTurnsChanged(ChangeEvent<int> change) => s_model.turns = change.newValue;
-        void OnNameChanged(ChangeEvent<string> change) => s_model.playerName = change.newValue;
-        void OnStaminaChanged(ChangeEvent<float> change) => s_model.stamina = change.newValue;
-        void OnReadyChanged(ChangeEvent<bool> change) => s_model.ready = change.newValue;
-        void OnWeatherChanged(ChangeEvent<Enum> change) => s_model.weather = (Weather)change.newValue;
+        void RefreshFields()
+        {
+            _turns.SetValueWithoutNotify(_state.Model.turns);
+            _playerName.SetValueWithoutNotify(_state.Model.playerName);
+            _stamina.SetValueWithoutNotify(_state.Model.stamina);
+            _ready.SetValueWithoutNotify(_state.Model.ready);
+            _weather.Init(_state.Model.weather);
+            SetFileActionsEnabled(_state.PendingLoadError == null);
+        }
+
+        void OnTurnsChanged(ChangeEvent<int> change) => _state.Model.turns = change.newValue;
+        void OnNameChanged(ChangeEvent<string> change) => _state.Model.playerName = change.newValue;
+        void OnStaminaChanged(ChangeEvent<float> change) => _state.Model.stamina = change.newValue;
+        void OnReadyChanged(ChangeEvent<bool> change) => _state.Model.ready = change.newValue;
+        void OnWeatherChanged(ChangeEvent<Enum> change) => _state.Model.weather = (Weather)change.newValue;
 
         void SaveRuntimeValue() => _ = SaveCurrentValuesAsync();
 
-        void SaveRuntimeSnapshot() => _ = SaveCurrentValuesAsync($"Play Snapshot · Turns {s_model.turns}");
+        void SaveRuntimeSnapshot() => _ = SaveCurrentValuesAsync($"Play Snapshot · Turns {_state.Model.turns}");
 
         async Task SaveCurrentValuesAsync(string snapshotTitle = null)
         {

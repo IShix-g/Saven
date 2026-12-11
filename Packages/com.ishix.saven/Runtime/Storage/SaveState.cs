@@ -8,6 +8,9 @@ namespace Saven
         public T Model { get; internal set; }
         public SavenLoadStatus LoadStatus { get; internal set; }
 
+        /// <summary>The read or import failure awaiting a recovery choice for this state.</summary>
+        public Exception PendingLoadError => _session.PendingLoadError;
+
         /// <inheritdoc cref="SaveStore.HasSave"/>
         public bool HasSave() => _session.HasSave();
 
@@ -28,6 +31,16 @@ namespace Saven
 
         /// <summary>Raised after the save files are deleted and the default model is installed.</summary>
         public event Action ResetCompleted;
+
+        /// <summary>Raised after recovery or cloud restoration publishes a replacement model on the game thread.</summary>
+        public event Action Reloaded;
+
+        internal void ApplyReload(SavenLoadStatus status, T model)
+        {
+            Model = model;
+            LoadStatus = status;
+            Reloaded?.Invoke();
+        }
 
         readonly SaveSession<T> _session;
 
