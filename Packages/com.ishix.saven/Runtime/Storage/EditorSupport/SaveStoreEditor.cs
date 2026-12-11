@@ -93,22 +93,22 @@ namespace Saven
 
         internal static void RestoreSnapshot<T>(SaveFileStorage file, byte[] bytes, byte[] fingerprint) where T : class
         {
-            ReadUnchangedFile(file, fingerprint);
-            ReadSnapshot<T>(file, bytes);
-            file.Write(bytes, file.FilePath + ".before-restore.bak", completeFile: true);
+            using var current = new MemoryStream(ReadUnchangedFile(file, fingerprint), writable: false);
+            using var snapshot = new MemoryStream(bytes, writable: false);
+            var model = file.Format.Read<T>(snapshot, out _, out var snapshotCount);
+            var count = checked(Math.Max(file.Format.ReadMetadata(current).Count, snapshotCount) + 1);
+            var restored = file.Format.Encode(file.Format.PrepareSnapshot(model), count);
+            file.Write(restored, count, file.FilePath + ".before-restore.bak");
             ObserveWrite<T>(file, SavenSaveTrigger.SnapshotRestore);
         }
 
         internal static void Save<T>(SaveFileStorage file, T model, byte[] fingerprint, Action<T> validate) where T : class
         {
-            ReadUnchangedFile(file, fingerprint);
-
-            var payload = file.Format.PrepareSnapshot(model);
-            using var stream = new MemoryStream();
-            file.Format.Write(stream, payload);
-            stream.Position = 0;
-            validate(file.Format.Read<T>(stream));
-            file.Write(payload, file.FilePath + ".before-edit.bak");
+            using var current = new MemoryStream(ReadUnchangedFile(file, fingerprint), writable: false);
+            var count = checked(file.Format.ReadMetadata(current).Count + 1);
+            var bytes = file.Format.Encode(file.Format.PrepareSnapshot(model), count);
+            validate(ReadSnapshot<T>(file, bytes));
+            file.Write(bytes, count, file.FilePath + ".before-edit.bak");
             ObserveWrite<T>(file, SavenSaveTrigger.ViewerEdit);
         }
 

@@ -256,7 +256,8 @@ namespace Saven
                     return;
                 }
 
-                _file.ArchiveAndWrite(PrepareSnapshot(data));
+                var count = checked(_file.CurrentCount() + 1);
+                _file.ArchiveAndWrite(_file.Format.Encode(PrepareSnapshot(data), count), count);
 #if UNITY_EDITOR
                 SaveStoreEditor.ObserveWrite<T>(_file, trigger);
                 if (trigger != SavenSaveTrigger.CloudRestore)
@@ -270,34 +271,75 @@ namespace Saven
         {
             lock (SaveFileStorage.SyncRoot)
             {
-                _file.ThrowIfLoadBlocksSave();
-                var active = ActiveStore;
-                active._file.ThrowIfLoadBlocksSave();
+                var active = WritableStore();
+                var count = checked(active._file.CurrentCount() + 1);
+                Publish<T>(active, _file.Format.Encode(payload, count), count, trigger, createOnly);
+            }
+        }
+
+        SaveStore WritableStore()
+        {
+            _file.ThrowIfLoadBlocksSave();
+            var active = ActiveStore;
+            active._file.ThrowIfLoadBlocksSave();
+            return active;
+        }
+
+        // Protectors and Editor serializers can require the game thread. Only the file I/O runs on the worker.
+        internal Task<bool> StartBackgroundWrite<T>(byte[] payload, SavenSaveTrigger trigger) where T : class
+        {
+            if (!_file.Format.RequiresCallerThread)
+                return Task.Run(() =>
+                {
+                    WritePrepared<T>(payload, trigger);
+                    return true;
+                });
+
+            lock (SaveFileStorage.SyncRoot)
+            {
+                var active = WritableStore();
+                var count = checked(active._file.CurrentCount() + 1);
+                var bytes = _file.Format.Encode(payload, count);
+                var ticket = active._file.MarkPendingWrite();
+                return Task.Run(() =>
+                {
+                    lock (SaveFileStorage.SyncRoot)
+                    {
+                        if (!active._file.TakePendingWrite(ticket) || active != WritableStore())
+                            return false;
+                        Publish<T>(active, bytes, count, trigger, createOnly: false);
+                        return true;
+                    }
+                });
+            }
+        }
+
+        void Publish<T>(SaveStore active, byte[] bytes, long count, SavenSaveTrigger trigger, bool createOnly) where T : class
+        {
+            try
+            {
+                active._file.Write(bytes, count, validateBeforePublishing: createOnly, allowRenameRecovery: true,
+                    createOnly: createOnly);
+            }
+            catch (Exception error) when (!createOnly && active == this && _recoveryStore != null &&
+                IsWriteFailure(error) && error is not SavenStorageFullException)
+            {
                 try
                 {
-                    active._file.Write(payload, validateBeforePublishing: createOnly, allowRenameRecovery: true,
-                        createOnly: createOnly);
+                    _recoveryStore._file.Write(bytes, count, validateBeforePublishing: true, allowRenameRecovery: true);
+                    active = _recoveryStore;
                 }
-                catch (Exception error) when (!createOnly && active == this && _recoveryStore != null &&
-                    IsWriteFailure(error) && error is not SavenStorageFullException)
+                catch (Exception alternateError) when (IsWriteFailure(alternateError))
                 {
-                    try
-                    {
-                        _recoveryStore._file.Write(payload, validateBeforePublishing: true, allowRenameRecovery: true);
-                        active = _recoveryStore;
-                    }
-                    catch (Exception alternateError) when (IsWriteFailure(alternateError))
-                    {
-                    }
-                    if (active == this)
-                        throw;
-
-                    Debug.LogWarning($"Saven: Saved '{Path.GetFileName(_file.FilePath)}' in the recovery directory after the primary write failed ({error.GetType().Name}).");
                 }
-#if UNITY_EDITOR
-                SaveStoreEditor.ObserveWrite<T>(active._file, trigger);
-#endif
+                if (active == this)
+                    throw;
+
+                Debug.LogWarning($"Saven: Saved '{Path.GetFileName(_file.FilePath)}' in the recovery directory after the primary write failed ({error.GetType().Name}).");
             }
+#if UNITY_EDITOR
+            SaveStoreEditor.ObserveWrite<T>(active._file, trigger);
+#endif
         }
 
 #if UNITY_EDITOR
@@ -389,7 +431,7 @@ namespace Saven
                     }
 
                     data = _file.ReadWithRecovery<T>(out var status, out var recoveryError, out var recoveryPath,
-                        out var migrated, recoverOrphanedTemporary);
+                        out var migrated, out var count, recoverOrphanedTemporary);
                     if (status == SavenLoadStatus.NoSave)
                     {
                         if (alternateError != null)
@@ -398,7 +440,10 @@ namespace Saven
                             return _recoveryStore.Load(out data, out loadError, recoverOrphanedTemporary: true);
                     }
 
-                    _file.SetRecoveredFromBackup(status == SavenLoadStatus.RecoveredFromBackup);
+                    _file.SetRecoveredCount(status == SavenLoadStatus.RecoveredFromBackup ? count : null);
+                    // The next save still targets the recovery directory if its files exist but failed to load.
+                    if (active != this && data != null)
+                        active._file.SetRecoveredCount(count);
                     _file.LoadFailureBlockingSave = null;
 #if UNITY_EDITOR
                     // The on-disk file still uses the older model until the next write.
@@ -419,7 +464,7 @@ namespace Saven
                     if (!reportFailure && error.InnerException is not DeviceSaveProtector.MissingKeyException)
                         throw;
 
-                    _file.SetRecoveredFromBackup(false);
+                    _file.SetRecoveredCount(null);
                     data = null;
                     loadError = error;
 #if UNITY_EDITOR

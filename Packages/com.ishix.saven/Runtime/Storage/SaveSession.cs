@@ -564,7 +564,16 @@ namespace Saven
         void StartBackgroundWrite((byte[] Payload, long Version, Exception Error) save, SavenSaveTrigger trigger,
             TaskCompletionSource<bool> request)
         {
-            var worker = Task.Run(() => _store.WritePrepared<T>(save.Payload, trigger));
+            Task<bool> worker;
+            try
+            {
+                worker = _store.StartBackgroundWrite<T>(save.Payload, trigger);
+            }
+            catch (Exception error)
+            {
+                // Preparation can fail before dispatch, and follows the same pending-save path as failed I/O.
+                worker = Task.FromException<bool>(error);
+            }
             _finishBackgroundWrite = Finish;
             worker.GetAwaiter().OnCompleted(Finish);
 
@@ -578,7 +587,11 @@ namespace Saven
                 {
                     try
                     {
-                        CompleteStorageWrite(worker.GetAwaiter().GetResult, save, ownsPayload: true);
+                        CompleteStorageWrite(() =>
+                        {
+                            if (!worker.GetAwaiter().GetResult())
+                                _store.WritePrepared<T>(save.Payload, trigger);
+                        }, save, ownsPayload: true);
                     }
                     catch (Exception error)
                     {
