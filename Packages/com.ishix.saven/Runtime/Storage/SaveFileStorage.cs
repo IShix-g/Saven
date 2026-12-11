@@ -14,7 +14,7 @@ namespace Saven
         internal static object SyncRoot { get; } = new();
         internal static StringComparer PathComparer { get; } =
             Path.DirectorySeparatorChar == '\\' ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        static readonly Dictionary<string, long> s_recoveredCounts = new(PathComparer);
+        static readonly Dictionary<string, (long Count, bool FromBackup)> s_knownCounts = new(PathComparer);
         // A prepared protected file must be restamped if another operation changes its predecessor.
         static readonly Dictionary<string, object> s_pendingWrites = new(PathComparer);
 
@@ -68,45 +68,71 @@ namespace Saven
             lock (SyncRoot)
             {
                 SaveVerification.Reset();
-                s_recoveredCounts.Clear();
+                s_knownCounts.Clear();
                 s_pendingWrites.Clear();
             }
         }
 
-        internal void SetRecoveredCount(long? count)
+        bool UsingRecoveredCount => s_knownCounts.TryGetValue(FilePath, out var known) && known.FromBackup;
+
+        internal void RememberCount(long? count, bool fromBackup = false)
         {
-            if (count.HasValue)
-            {
+            if (fromBackup)
                 SaveVerification.Cancel(FilePath);
-                s_recoveredCounts[FilePath] = count.Value;
+            if (fromBackup || UsingRecoveredCount)
                 s_pendingWrites.Remove(FilePath);
-            }
-            else if (s_recoveredCounts.Remove(FilePath))
-                s_pendingWrites.Remove(FilePath);
+
+            if (count.HasValue)
+                s_knownCounts[FilePath] = (count.Value, fromBackup);
+            else
+                s_knownCounts.Remove(FilePath);
         }
 
-        internal long CurrentCount()
+        internal void ClearRecoverySelection()
         {
-            if (s_recoveredCounts.TryGetValue(FilePath, out var recovered))
-                return recovered;
+            if (s_knownCounts.TryGetValue(FilePath, out var known) && known.FromBackup)
+                RememberCount(known.Count);
+        }
 
-            var primary = ReadCount(FilePath);
+        internal long CurrentCount(out ExceptionDispatchInfo readFailure)
+        {
+            readFailure = null;
+            s_knownCounts.TryGetValue(FilePath, out var known);
+            if (known.FromBackup)
+                return known.Count;
+
+            var primary = ReadCount(FilePath, ref readFailure);
             if (primary.HasValue)
-                return primary.Value;
-
-            foreach (var candidate in _backups.GetCandidates())
             {
-                var count = ReadCount(candidate);
-                if (count.HasValue)
-                    return count.Value;
+                RememberCount(primary);
+                return primary.Value;
             }
-            return ReadCount(BackupPath) ?? 0;
+
+            string[] candidates;
+            try
+            {
+                candidates = _backups.GetCandidates();
+            }
+            catch (Exception error) when (SaveStore.IsWriteFailure(error))
+            {
+                readFailure ??= ExceptionDispatchInfo.Capture(error);
+                candidates = Array.Empty<string>();
+            }
+            foreach (var path in candidates.Append(BackupPath))
+            {
+                var count = ReadCount(path, ref readFailure);
+                if (count.HasValue)
+                {
+                    var predecessor = readFailure == null ? count.Value : Math.Max(known.Count, count.Value);
+                    RememberCount(predecessor);
+                    return predecessor;
+                }
+            }
+            return readFailure == null ? 0 : known.Count;
         }
 
-        long? ReadCount(string path)
+        long? ReadCount(string path, ref ExceptionDispatchInfo readFailure)
         {
-            if (!File.Exists(path))
-                return null;
             try
             {
                 using var stream = File.OpenRead(path);
@@ -120,9 +146,16 @@ namespace Saven
                 }
                 return Format.ReadMetadata(stream).Count;
             }
-            catch (Exception error) when (error is InvalidDataException or NotSupportedException)
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException
+                or InvalidDataException or NotSupportedException)
             {
                 // Explicit saves may replace corrupt or incompatible files, keeping the previous bytes as backup.
+                return null;
+            }
+            catch (Exception error) when (SaveStore.IsWriteFailure(error))
+            {
+                // Keep looking for a readable backup, but route the write away from the inaccessible primary.
+                readFailure ??= ExceptionDispatchInfo.Capture(error);
                 return null;
             }
         }
@@ -142,7 +175,7 @@ namespace Saven
             {
                 // The files share a directory, so there is nothing to delete.
             }
-            s_recoveredCounts.Remove(FilePath);
+            s_knownCounts.Remove(FilePath);
             s_pendingWrites.Remove(FilePath);
             LoadFailureBlockingSave = null;
         }
@@ -214,7 +247,7 @@ namespace Saven
 
                 if (!createOnly && File.Exists(FilePath))
                 {
-                    var backupPath = editorBackupPath ?? (archivedBackups != null || s_recoveredCounts.ContainsKey(FilePath) ? null
+                    var backupPath = editorBackupPath ?? (archivedBackups != null || UsingRecoveredCount ? null
                         : _verifyAfterSave ? _backups.NextCandidatePath(previousVerification?.Verified == true)
                         : BackupPath);
                     try
@@ -259,7 +292,7 @@ namespace Saven
                     _publishedHash = hash?.Hash ?? SaveFileFormat.ComputeHash(bytes);
                     _publishedCount = count;
                 }
-                s_recoveredCounts.Remove(FilePath);
+                RememberCount(count);
                 LoadFailureBlockingSave = null;
                 SaveVerification.Cancel(FilePath);
                 if (_verifyAfterSave)

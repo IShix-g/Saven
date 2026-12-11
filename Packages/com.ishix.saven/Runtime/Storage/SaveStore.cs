@@ -256,7 +256,8 @@ namespace Saven
                     return;
                 }
 
-                var count = checked(_file.CurrentCount() + 1);
+                var count = checked(_file.CurrentCount(out var readFailure) + 1);
+                readFailure?.Throw();
                 _file.ArchiveAndWrite(_file.Format.Encode(PrepareSnapshot(data), count), count);
 #if UNITY_EDITOR
                 SaveStoreEditor.ObserveWrite<T>(_file, trigger);
@@ -272,8 +273,8 @@ namespace Saven
             lock (SaveFileStorage.SyncRoot)
             {
                 var active = WritableStore();
-                var count = checked(active._file.CurrentCount() + 1);
-                Publish<T>(active, _file.Format.Encode(payload, count), count, trigger, createOnly);
+                var count = checked(active._file.CurrentCount(out var readFailure) + 1);
+                Publish<T>(active, _file.Format.Encode(payload, count), count, trigger, createOnly, readFailure);
             }
         }
 
@@ -298,7 +299,7 @@ namespace Saven
             lock (SaveFileStorage.SyncRoot)
             {
                 var active = WritableStore();
-                var count = checked(active._file.CurrentCount() + 1);
+                var count = checked(active._file.CurrentCount(out var readFailure) + 1);
                 var bytes = _file.Format.Encode(payload, count);
                 var ticket = active._file.MarkPendingWrite();
                 return Task.Run(() =>
@@ -307,17 +308,19 @@ namespace Saven
                     {
                         if (!active._file.TakePendingWrite(ticket) || active != WritableStore())
                             return false;
-                        Publish<T>(active, bytes, count, trigger, createOnly: false);
+                        Publish<T>(active, bytes, count, trigger, createOnly: false, readFailure);
                         return true;
                     }
                 });
             }
         }
 
-        void Publish<T>(SaveStore active, byte[] bytes, long count, SavenSaveTrigger trigger, bool createOnly) where T : class
+        void Publish<T>(SaveStore active, byte[] bytes, long count, SavenSaveTrigger trigger, bool createOnly,
+            ExceptionDispatchInfo readFailure) where T : class
         {
             try
             {
+                readFailure?.Throw();
                 active._file.Write(bytes, count, validateBeforePublishing: createOnly, allowRenameRecovery: true,
                     createOnly: createOnly);
             }
@@ -440,10 +443,10 @@ namespace Saven
                             return _recoveryStore.Load(out data, out loadError, recoverOrphanedTemporary: true);
                     }
 
-                    _file.SetRecoveredCount(status == SavenLoadStatus.RecoveredFromBackup ? count : null);
+                    _file.RememberCount(data == null ? null : count, status == SavenLoadStatus.RecoveredFromBackup);
                     // The next save still targets the recovery directory if its files exist but failed to load.
                     if (active != this && data != null)
-                        active._file.SetRecoveredCount(count);
+                        active._file.RememberCount(count, fromBackup: true);
                     _file.LoadFailureBlockingSave = null;
 #if UNITY_EDITOR
                     // The on-disk file still uses the older model until the next write.
@@ -464,7 +467,7 @@ namespace Saven
                     if (!reportFailure && error.InnerException is not DeviceSaveProtector.MissingKeyException)
                         throw;
 
-                    _file.SetRecoveredCount(null);
+                    _file.ClearRecoverySelection();
                     data = null;
                     loadError = error;
 #if UNITY_EDITOR

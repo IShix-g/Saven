@@ -102,7 +102,7 @@ namespace Saven
                 throw new ArgumentNullException(nameof(data));
 
             var payload = _editorJson
-                ? ((ISavenJsonSerializer)_serializer).SerializeIndented(data)
+                ? ((ISavenJsonSerializer)_serializer).SerializeIndented(new EditorSaveBody<T> { data = data })
                 : _serializer.Serialize(data);
             if (payload == null || payload.Length == 0)
                 throw new InvalidDataException("The serializer returned an empty save.");
@@ -114,13 +114,17 @@ namespace Saven
             var utcTicks = DateTime.UtcNow.Ticks;
             if (_editorJson)
             {
+                // The captured object already contains the data field (including top-level array models).
+                // Insert the metadata at publication without invoking the model's serializer again.
+                var openingBrace = Array.IndexOf(payload, (byte)'{');
+                if (openingBrace < 0 || Array.IndexOf(payload, (byte)'"', openingBrace + 1) < 0)
+                    throw new InvalidDataException("The Editor JSON serializer returned no data field.");
                 var header = FormattableString.Invariant(
-                    $"{{\n    \"schemaVersion\": {_schemaVersion},\n    \"saveCount\": {count},\n    \"savedUtcTicks\": {utcTicks},\n    \"data\": ");
+                    $"{{\n    \"schemaVersion\": {_schemaVersion},\n    \"saveCount\": {count},\n    \"savedUtcTicks\": {utcTicks},");
                 using var document = new MemoryStream();
                 using var writer = new BinaryWriter(document);
                 writer.Write(Encoding.UTF8.GetBytes(header));
-                writer.Write(payload);
-                writer.Write(Encoding.UTF8.GetBytes("\n}"));
+                writer.Write(payload, openingBrace + 1, payload.Length - openingBrace - 1);
                 return document.ToArray();
             }
 
@@ -288,6 +292,12 @@ namespace Saven
             => ValidateMetadata(header?.saveCount ?? 0, header?.savedUtcTicks ?? 0);
 
         // Field names match the Editor JSON keys.
+        [Serializable]
+        sealed class EditorSaveBody<T> where T : class
+        {
+            public T data;
+        }
+
         [Serializable]
         class EditorSaveHeader
         {

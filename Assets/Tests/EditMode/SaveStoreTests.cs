@@ -73,6 +73,141 @@ namespace Saven.Tests
             AssertLoad(reopened, 3, recovered: false);
         }
 
+        [Test]
+        public void EditorJsonArraySurvivesCaptureEditAndNamedSnapshotRestore()
+        {
+            var store = CreateEditorStore(text: true);
+            var start = DateTime.UtcNow;
+            store.SaveWithNamedSnapshot(new[] { 3, 1, 4 }, "Array");
+            var snapshot = new NamedSaveSnapshots(store.FilePath).List().Single();
+            AssertMetadata(store.FilePath, 1, start, text: true);
+            Assert.That(store.TryLoad<int[]>(out var loaded, out var recovered), Is.True);
+            Assert.That(recovered, Is.False);
+            Assert.That(loaded, Is.EqualTo(new[] { 3, 1, 4 }));
+
+            var captured = store.PrepareSnapshot(loaded);
+            loaded[0] = 99;
+            store.WritePrepared<int[]>(captured);
+            var current = store.ReadForEditor<int[]>();
+            Assert.That(current.Model, Is.EqualTo(new[] { 3, 1, 4 }));
+            store.SaveFromEditor(Array.Empty<int>(), current.Fingerprint, values => Assert.That(values, Is.Empty));
+            current = store.ReadForEditor<int[]>();
+            Assert.That(current.Model, Is.Empty);
+            AssertMetadata(store.FilePath, 3, start, text: true);
+
+            start = DateTime.UtcNow;
+            store.RestoreSnapshotForEditor<int[]>(NamedSaveSnapshots.Read(snapshot), current.Fingerprint);
+            AssertMetadata(store.FilePath, 4, start, text: true);
+            Assert.That(CreateEditorStore(text: true).ReadForEditor<int[]>().Model, Is.EqualTo(new[] { 3, 1, 4 }));
+        }
+
+        [Test]
+        public void EmptyEditorJsonFileRecoversArrayAndContinuesBackupCount()
+        {
+            var store = CreateEditorStore(text: true);
+            store.Save(new[] { 8, 5 });
+            var original = Metadata(store.FilePath, text: true);
+            store.Save(Array.Empty<int>());
+            File.WriteAllBytes(store.FilePath, Array.Empty<byte>());
+
+            Assert.That(store.TryLoad<int[]>(out var loaded, out var recovered), Is.True);
+            Assert.That(recovered, Is.True);
+            Assert.That(loaded, Is.EqualTo(new[] { 8, 5 }));
+            Assert.Throws<ArgumentNullException>(() => store.Save<int[]>(null));
+            Assert.That(Metadata(store.BackupFilePath, text: true), Is.EqualTo(original));
+            var now = DateTime.UtcNow;
+            store.Save(Array.Empty<int>());
+            AssertMetadata(store.FilePath, original.Count + 1, now, text: true);
+            Assert.That(store.ReadForEditor<int[]>().Model, Is.Empty);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void LockedPrimaryContinuesKnownCountInRecoveryDirectory(bool protectedBackgroundWrite)
+        {
+            var protector = protectedBackgroundWrite ? new TestProtector() : null;
+            SaveStore Open() => new(_directory, _serializer, 1, "locked.dat", protector);
+            var store = Open();
+            store.Save(new SaveData { Level = 1 });
+            store.Save(new SaveData { Level = 2 });
+            var primary = store.FilePath;
+            var before = File.ReadAllBytes(primary);
+            var recovery = Path.Combine(_directory, SaveStore.RecoveryDirectoryName, "locked.dat");
+            using (new FileStream(primary, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var reopened = Open();
+                var now = DateTime.UtcNow;
+                var next = new SaveData { Level = 3 };
+                if (protectedBackgroundWrite)
+                    Assert.That(reopened.StartBackgroundWrite<SaveData>(reopened.PrepareSnapshot(next),
+                        SavenSaveTrigger.Manual).GetAwaiter().GetResult(), Is.True);
+                else
+                    reopened.Save(next);
+
+                Assert.That(reopened.FilePath, Is.EqualTo(recovery));
+                AssertMetadata(recovery, 3, now, protector);
+                AssertLoad(reopened, 3, recovered: false);
+                now = DateTime.UtcNow;
+                Open().Save(new SaveData { Level = 4 });
+                AssertMetadata(recovery, 4, now, protector);
+                AssertLoad(Open(), 4, recovered: false);
+            }
+            Assert.That(File.ReadAllBytes(primary), Is.EqualTo(before));
+        }
+
+        [Test]
+        public void FailedRecoveryWriteLeavesTheLockedPrimaryAndDoesNotConsumeACount()
+        {
+            Save(1);
+            Save(2);
+            var store = new SaveStore(_directory, _serializer, 1, "retry.dat");
+            var primary = store.FilePath;
+            var before = File.ReadAllBytes(_store.FilePath);
+            File.WriteAllBytes(primary, before);
+            File.WriteAllBytes(store.BackupFilePath, before);
+            var recovery = Path.Combine(_directory, SaveStore.RecoveryDirectoryName, "retry.dat");
+            var blockedStagingPath = recovery + ".saven.tmp";
+            Directory.CreateDirectory(blockedStagingPath);
+            using (new FileStream(primary, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.Throws<IOException>(() => store.Save(new SaveData { Level = 3 }));
+                Assert.That(File.Exists(recovery), Is.False);
+                Directory.Delete(blockedStagingPath);
+                // The backup read on the failed attempt is now locked too.
+                using var blockedBackup = new FileStream(store.BackupFilePath, FileMode.Open, FileAccess.Read, FileShare.None);
+                var now = DateTime.UtcNow;
+                store.Save(new SaveData { Level = 4 });
+                AssertMetadata(recovery, 3, now);
+                AssertLoad(store, 4, recovered: false);
+            }
+            Assert.That(File.ReadAllBytes(primary), Is.EqualTo(before));
+        }
+
+        [TestCase(false, 1)]
+        [TestCase(true, 3)]
+        public void LockedUnknownPrimaryUsesAvailableBackupForRecovery(bool hasReadableBackup, long expectedCount)
+        {
+            Save(1);
+            Save(2);
+            var store = new SaveStore(_directory, _serializer, 1, "unknown.dat");
+            var primary = store.FilePath;
+            File.Copy(_store.FilePath, primary);
+            var lockedCandidate = primary + ".saven.backup.0000000000000000002";
+            File.Copy(_store.FilePath, lockedCandidate);
+            if (hasReadableBackup)
+                File.Copy(_store.FilePath, store.BackupFilePath);
+
+            using (new FileStream(primary, FileMode.Open, FileAccess.Read, FileShare.None))
+            using (new FileStream(lockedCandidate, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var now = DateTime.UtcNow;
+                store.Save(new SaveData { Level = 7 });
+                Assert.That(store.FilePath, Is.EqualTo(Path.Combine(_directory, SaveStore.RecoveryDirectoryName, "unknown.dat")));
+                AssertMetadata(store.FilePath, expectedCount, now);
+                AssertLoad(store, 7, recovered: false);
+            }
+        }
+
         [TestCase(8)]  // Count follows the inner magic and version.
         [TestCase(16)] // UTC ticks follow the count.
         public void EncryptedMetadataTamperingFailsAuthentication(int plaintextOffset)
