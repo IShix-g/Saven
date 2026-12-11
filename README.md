@@ -49,8 +49,6 @@ https://github.com/IShix-g/Saven.git?path=/Packages/com.ishix.saven#v1
 
 2. **Window → Saven → Settings** を開き、**Create Settings** を押します。
 
-`Assets/Resources/SavenSettings.asset` が作成されれば完了です。バージョンを固定する場合は URL の末尾を `#0.1.0` のように変えます。
-
 ## クイックスタート
 
 保存したいデータをクラスにして、起動時に登録・初期化します。独自の asmdef を使う場合は `Saven` を参照してください。
@@ -108,12 +106,10 @@ ProgressSave.Progress.level = 5;
 await ProgressSave.SaveAsync();
 ```
 
-- 初回起動でセーブがなければ、初期値（`level = 1`）のモデルが返ります。
-- 保存先は `Application.persistentDataPath/Saven/progress.dat` です。
-- 複数のモデルはファイル名を変えて登録し、`SaveAllAsync()` でまとめて保存できます。
-- 初期化はその場で終わります。セーブが壊れていても初期データで始まり、復旧は初期化の後に行います。復旧を選ぶまで、そのモデルの `SaveAsync()` は例外になります。
-- 容量不足などで書き込めなかったときも、`SaveAsync()` の `await` で失敗が返ります。
-- リセット・復旧・クラウド復元ではモデルが差し替わります。モデルを変数に保持せず、使うたびに `Progress` から取得してください。
+- 複数のモデルはファイル名を変えて登録できます。保存の際は、`SaveAllAsync()` でまとめて保存できます。
+- セーブが壊れて読み込めなくても、初期化は止まりません。そのモデルはいったん初期データで始まり、初期化の後に「もう一度読み込む」か「はじめから遊ぶ」かを選んでもらいます（[復旧ダイアログ](docs/ja/dialogs.md#起動時に読み込めなかったとき)）。
+- どちらかが選ばれるまで、そのモデルの `SaveAsync()` は例外になります。壊れたセーブを初期データで上書きしないためです。
+- リセット・復旧・クラウド復元ではモデルが差し替わります。`SavenManager.Get<PlayerProgress>()` から常に取得するのが安全です。
 
 → [SavenManager の詳しい使い方](docs/ja/getting-started.md) · [Initialize と InitializeAsync の使い分け](docs/ja/getting-started.md#どちらを使うか) · [保存の流れ](docs/ja/getting-started.md#保存の流れ) · [SaveAsync の使い方](docs/ja/getting-started.md#saveasync-の使い方)
 
@@ -158,6 +154,7 @@ await SavenManager.SaveSnapshotAsyncOnEditor<PlayerProgress>("ボス戦直前");
 ## 保存できないときのダイアログ
 
 Saven Settings で Dialog Presenter を設定すると、問題が起きたときにプレイヤーへ案内を表示します。
+ダイアログの文言は **32 言語**に翻訳済みで、端末の言語に合わせて表示します。
 
 | 場面 | 表示 | プレイヤーの操作 |
 | --- | --- | --- |
@@ -175,8 +172,6 @@ Saven Settings で Dialog Presenter を設定すると、問題が起きたと�
 
 *空き容量が足りないときは、ゲームを止めて保存を待ちます。再試行に失敗すると、「セーブせずに続ける」も選べます。*
 
-ダイアログの文言は **32 言語**に翻訳済みで、端末の言語に合わせて表示します（未対応の言語は英語）。
-
 復旧を選ぶまで、壊れたセーブは上書きされません。ゲーム独自の画面を出したい場合は、**Recovery Dialog Mode** を **Game Managed** にし、`SavenManager.RecoverLoadAsync<T>()` で選択を渡します。
 
 → [読み込み・保存の流れ（図解）](docs/ja/save-recovery.md) · [ダイアログの詳細](docs/ja/dialogs.md)
@@ -184,11 +179,11 @@ Saven Settings で Dialog Presenter を設定すると、問題が起きたと�
 ### ダイアログの RTL 表示
 
 Unity Editor で **Window → Saven → Settings** を開き、**Dialogs → Dialog Presenter** で使用する Presenter を選びます。
-アラビア語・ヘブライ語の RTL 表示は次の設定で有効になります。起動コードへの整形器の登録は不要です。
+アラビア語・ヘブライ語の RTL 表示は次の設定で有効になります。
 
 | Dialog Presenter | RTL 表示に必要な設定 |
 | --- | --- |
-| **Canvas Prefab** | RTLTMPro を UPM で追加してから、**Saven Settings → Dialogs → RTL Text Shaper** で **RTLTMPro** を選びます。整形器の指定がなければ英語で表示します。 |
+| **Canvas Prefab** | RTLTMPro を UPM で追加してから、**Saven Settings → Dialogs → RTL Text Shaper** で **RTLTMPro** を選びます。Shaperの指定がなければ英語で表示します。 |
 | **UI Toolkit Prefab** | Saven Settings の警告にある **Open UI Toolkit Project Settings** を押し、**Enable Advanced Text Generator** をオンにします。オフの場合は英語で表示します。RTLTMPro の追加は不要です。 |
 
 → [Canvas と UI Toolkit の設定手順](docs/ja/dialogs.md#rtl右から左へ書く言語の表示)
@@ -224,8 +219,8 @@ Unity Editor で **Window → Saven → Settings** を開き、**Dialogs → Dia
 | --- | --- | --- |
 | JsonUtility | 不要（既定） | 導入が簡単 |
 | Newtonsoft.Json | `com.unity.nuget.newtonsoft-json` 3.0.2 以降 | Dictionary などに対応 |
-| MemoryPack | `com.cysharp.memorypack` 1.22.0 以降 | 高速・小サイズ |
-| MessagePack v3 | `com.github.messagepack-csharp` 3.1.12 以降 | 小サイズ |
+| [MemoryPack](https://github.com/Cysharp/MemoryPack) | `com.cysharp.memorypack` 1.22.0 以降 | 高速・小サイズ |
+| [MessagePack v3](https://github.com/Cysharp/MessagePack-CSharp) | `com.github.messagepack-csharp` 3.1.12 以降 (※3系のみ対応) | 小サイズ |
 
 パッケージを入れると **Serializer** で選べるようになります。JSON 系の読み込みは、非同期初期化のときワーカースレッドで実行され、フレーム落ちを抑えます。
 
@@ -242,7 +237,7 @@ Pixel 3a 実機での計測（所持品 10,000 件のデシリアライズ、中
 
 ## DI 連携
 
-VContainer と Reflex（14.5.0 以降）に対応しています。パッケージがあれば自動で有効になります。
+[VContainer](https://github.com/hadashiA/VContainer) と [Reflex](https://github.com/gustavopsantos/reflex)（14.5.0 以降）に対応しています。パッケージがあれば自動で有効になります。
 
 初期化は同期で終わるので、DI の登録処理の中で初期化して、そのまま登録できます。起動用のシーンは要りません。
 
@@ -330,7 +325,7 @@ await SavenManager.RestoreFromCloudAsync(restored);
 
 ## セーブを壊さない仕組み
 
-- **一時ファイル経由の書き込み** — 書き込みを終えてから本体と差し替えるため、途中で落ちても本体は無事です。
+- **一時ファイル経由の書き込み** — 一時ファイルに書き出した後、本体と差し替えるため、途中で落ちても本体は無事です。
 - **保存後の検証** — 保存後にファイルを読み直し、SHA-256 で照合します。
 - **バックアップからの自動復旧** — 本体が壊れていれば、検証済みのバックアップから読み込みます。
 - **保存先の退避** — 通常の場所に書けなければ `Recovery/` に保存し、以降はそちらを使います。
@@ -343,6 +338,7 @@ await SavenManager.RestoreFromCloudAsync(restored);
 
 - PC（Windows / macOS）への対応
 - クラウドセーブ SDK とのブリッジ
+- MessagePack V4対応
 
 ## サンプルとドキュメント
 
