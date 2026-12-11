@@ -44,6 +44,76 @@ SavenManager.Initialize(configuration);
 
 一括保存は、すべてのモデルの準備が終わってから書き込みます。準備中にエラーが起きると、その回は何も書き込みません。
 
+## 保存の流れ
+
+`SaveAsync<T>()` を呼ぶと、Saven は次の順に処理します。
+
+1. `BeforeSave` / `BeforeSaveAll` を呼び、モデルを取り出します。
+2. シリアライズします。暗号化を有効にしていれば、ここで暗号化します。
+3. 一時ファイル（`<ファイル名>.saven.tmp`）に書き込み、ディスクまで確実に書き切ります。
+4. 一時ファイルを本体と差し替えます。直前の本体は、そのままバックアップになります。
+5. **Verify After Save** がオンなら、ワーカースレッドで本体を読み直して検証します。ゲームは止まりません。
+6. `SaveCompleted` を呼びます。
+
+途中でアプリが落ちても、本体かバックアップのどちらかは必ず残ります。詳しくは [セーブを壊さない仕組み](data-safety.md) を参照してください。
+
+ほかの保存が動いていなければ、1〜4 は呼び出しの中で終わります。保存中に呼んだ場合は順番待ちになり、前の保存が終わってから書き込みます。続けて何度呼んでも、待っている間の要求は 1 回の書き込みにまとめます。
+
+## SaveAsync の使い方
+
+### 完了や失敗を知りたいときは await する
+
+```csharp
+await SavenManager.SaveAsync<PlayerProgress>();
+SceneManager.LoadScene("Title"); // 保存が終わってから遷移する
+```
+
+次のような場面では `await` してください。
+
+- 保存してからシーン遷移やアプリ終了をするなど、順番が大事なとき
+- 失敗したときに、ゲーム側で何かしたいとき
+
+失敗は `await` で例外として返ります。
+
+```csharp
+try
+{
+    await SavenManager.SaveAsync<PlayerProgress>();
+}
+catch (Exception error)
+{
+    Debug.LogException(error);
+}
+```
+
+### 待たずに呼ぶ
+
+区切りのよいところでとりあえず保存しておくだけなら、`await` しなくても保存はされます。
+
+```csharp
+_ = SavenManager.SaveAsync<PlayerProgress>();
+```
+
+`_ =` は「戻り値をあえて使わない」という意味の書き方です。
+
+待たずに呼ぶ場合は、次の点に注意してください。
+
+- 呼び出しから戻った時点で、書き込みが終わっているとは限りません。
+- 失敗しても呼び出し側には伝わりません。結果は `SaveCompleted` イベントで受け取れます。
+
+```csharp
+SavenManager.SaveCompleted += (type, succeeded) =>
+{
+    if (!succeeded)
+        Debug.LogWarning($"{type.Name} を保存できませんでした");
+};
+```
+
+容量不足などで書き込めなかったときは、`await` したかどうかにかかわらず [保存できないときのダイアログ](dialogs.md) が表示されます。ただし、次の 2 つを両方満たす場合に限ります。
+
+- Dialog Presenter を設定している
+- Recovery Dialog Mode が Game Managed ではない
+
 ## 読み込み結果を確認する・リセットする
 
 - `SavenManager.GetState<T>().LoadStatus` で、通常の読み込み・バックアップからの復旧・新規作成などを確認できます。
@@ -87,6 +157,57 @@ var progress = SavenManager.Get<PlayerProgress>();
 どちらも、復旧ダイアログは初期化の後に表示します。同じ構成での読み込みは 1 回だけです。非同期の Importer を登録していると、初期化後も同期の `Initialize()` は例外を投げます。
 
 ワーカースレッドでの読み込みは **Settings → Save Settings → Allow Worker Deserialization** で切り替えられます（既定はオン）。問題が出た場合はオフにしてください。
+
+### どちらを使うか
+
+迷ったら `Initialize()` を使ってください。戻った時点で初期化が終わっているので、次の行からすぐ `Get<T>()` できます。
+
+```csharp
+void Awake()
+{
+    SavenManager.Initialize();
+    var progress = SavenManager.Get<PlayerProgress>(); // すぐ使える
+}
+```
+
+`Awake` や `Start`、DI コンテナを組み立てる処理の中で初期化する場合は、`Initialize()` が向いています。
+
+`InitializeAsync()` を選ぶのは次の場合です。
+
+- 非同期の Importer（`ISavenImporter<T>`）を登録している
+- セーブが大きく、ロード画面のアニメーションなどを止めずに読み込みたい
+
+```csharp
+async void Start()
+{
+    await SavenManager.InitializeAsync();
+    var progress = SavenManager.Get<PlayerProgress>();
+}
+```
+
+ワーカースレッドで読み込むのは、JsonUtility と Newtonsoft.Json で、スキーマ移行を登録していない場合です。それ以外のシリアライザ、またはスキーマ移行を登録している場合は、`InitializeAsync()` でもメインスレッドで読み込みます。移行処理はゲーム側のコードなので、メインスレッドで動かします。
+
+## シリアライザの選び方
+
+既定の JsonUtility は追加パッケージなしで使えて手軽です。製品として出すゲームでは、**MemoryPack** への切り替えをおすすめします。
+
+| 形式 | サイズ | 読み込み時間 |
+| --- | ---: | ---: |
+| JsonUtility | 680 KB | 58 ms |
+| MemoryPack | 330 KB | 18 ms |
+
+Pixel 3a 実機での計測です（所持品 10,000 件のデシリアライズ、中央値）。
+
+- **速い**: 読み込みは JsonUtility の約 3 分の 1 です。
+- **小さい**: ファイルは約半分なので、書き込みや保存後の検証も軽くなります。
+- **型に強い**: JsonUtility では扱えない `Dictionary` なども保存できます。
+
+サイズを最小にしたい場合は、MessagePack v3（200 KB）も選べます。
+
+- 開発中に Editor だけ JSON で保存したい場合は、**Editor Serializer Override** を使います（[シリアライザ](serializers.md#editor-だけ別の形式で保存する)）。
+- 形式は、**リリース前に決めてください**。公開後に形式を変えると、既存のセーブが読めなくなります（[Release モード](settings.md#release-モード)）。
+
+導入方法は [シリアライザ](serializers.md) を参照してください。
 
 ## バージョンを固定してインストールする
 

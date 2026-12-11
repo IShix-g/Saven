@@ -2,7 +2,7 @@
 ![iOS 13.0+](https://img.shields.io/badge/iOS-13.0%2B-black)
 ![Android API 23+](https://img.shields.io/badge/Android-API%2023%2B-black)
 
-# Saven — Save Data Plugin for Unity
+# Save Data Plugin for Unity
 
 <p align="center">
   <img src="./docs/saven-logo.webp" alt="Saven ロゴ" width="324">
@@ -115,7 +115,7 @@ await ProgressSave.SaveAsync();
 - 容量不足などで書き込めなかったときも、`SaveAsync()` の `await` で失敗が返ります。
 - リセット・復旧・クラウド復元ではモデルが差し替わります。モデルを変数に保持せず、使うたびに `Progress` から取得してください。
 
-→ [SavenManager の詳しい使い方](docs/ja/getting-started.md)
+→ [SavenManager の詳しい使い方](docs/ja/getting-started.md) · [Initialize と InitializeAsync の使い分け](docs/ja/getting-started.md#どちらを使うか) · [保存の流れ](docs/ja/getting-started.md#保存の流れ) · [SaveAsync の使い方](docs/ja/getting-started.md#saveasync-の使い方)
 
 ## Save File Viewer
 
@@ -238,7 +238,7 @@ Pixel 3a 実機での計測（所持品 10,000 件のデシリアライズ、中
 | MemoryPack | 330 KB | 18 ms |
 | MessagePack | 200 KB | 31 ms |
 
-→ [シリアライザの導入方法](docs/ja/serializers.md) · [デシリアライズの実機テスト](docs/ja/deserialization-performance.md) · [自動保存の実機テスト](docs/ja/autosave-performance.md)
+→ [シリアライザの選び方](docs/ja/getting-started.md#シリアライザの選び方) · [シリアライザの導入方法](docs/ja/serializers.md) · [デシリアライズの実機テスト](docs/ja/deserialization-performance.md) · [自動保存の実機テスト](docs/ja/autosave-performance.md)
 
 ## DI 連携
 
