@@ -164,7 +164,8 @@ namespace Saven.Tests
             var primary = store.FilePath;
             var before = File.ReadAllBytes(_store.FilePath);
             File.WriteAllBytes(primary, before);
-            File.WriteAllBytes(store.BackupFilePath, before);
+            File.Copy(_store.BackupFilePath, store.BackupFilePath);
+            AssertLoad(store, 2, recovered: false);
             var recovery = Path.Combine(_directory, SaveStore.RecoveryDirectoryName, "retry.dat");
             var blockedStagingPath = recovery + ".saven.tmp";
             Directory.CreateDirectory(blockedStagingPath);
@@ -173,7 +174,7 @@ namespace Saven.Tests
                 Assert.Throws<IOException>(() => store.Save(new SaveData { Level = 3 }));
                 Assert.That(File.Exists(recovery), Is.False);
                 Directory.Delete(blockedStagingPath);
-                // The backup read on the failed attempt is now locked too.
+                // The loaded primary count still applies when both files are locked.
                 using var blockedBackup = new FileStream(store.BackupFilePath, FileMode.Open, FileAccess.Read, FileShare.None);
                 var now = DateTime.UtcNow;
                 store.Save(new SaveData { Level = 4 });
@@ -183,29 +184,43 @@ namespace Saven.Tests
             Assert.That(File.ReadAllBytes(primary), Is.EqualTo(before));
         }
 
-        [TestCase(false, 1)]
-        [TestCase(true, 3)]
-        public void LockedUnknownPrimaryUsesAvailableBackupForRecovery(bool hasReadableBackup, long expectedCount)
+        [TestCase(false)]
+        [TestCase(true)]
+        public void LockedUnknownPrimaryRequiresRetryAfterUnlock(bool hasOlderBackup)
         {
             Save(1);
             Save(2);
             var store = new SaveStore(_directory, _serializer, 1, "unknown.dat");
             var primary = store.FilePath;
-            File.Copy(_store.FilePath, primary);
-            var lockedCandidate = primary + ".saven.backup.0000000000000000002";
-            File.Copy(_store.FilePath, lockedCandidate);
-            if (hasReadableBackup)
-                File.Copy(_store.FilePath, store.BackupFilePath);
+            var backup = store.BackupFilePath;
+            var original = File.ReadAllBytes(_store.FilePath);
+            var older = File.ReadAllBytes(_store.BackupFilePath);
+            File.WriteAllBytes(primary, original);
+            Assert.That(Metadata(primary).Count, Is.EqualTo(2));
+            if (hasOlderBackup)
+            {
+                File.WriteAllBytes(backup, older);
+                Assert.That(Metadata(backup).Count, Is.EqualTo(1));
+            }
 
             using (new FileStream(primary, FileMode.Open, FileAccess.Read, FileShare.None))
-            using (new FileStream(lockedCandidate, FileMode.Open, FileAccess.Read, FileShare.None))
             {
-                var now = DateTime.UtcNow;
-                store.Save(new SaveData { Level = 7 });
-                Assert.That(store.FilePath, Is.EqualTo(Path.Combine(_directory, SaveStore.RecoveryDirectoryName, "unknown.dat")));
-                AssertMetadata(store.FilePath, expectedCount, now);
-                AssertLoad(store, 7, recovered: false);
+                Assert.Throws<IOException>(() => store.Save(new SaveData { Level = 7 }));
+                Assert.That(Directory.Exists(Path.Combine(_directory, SaveStore.RecoveryDirectoryName)), Is.False);
+                Assert.That(File.Exists(store.TemporaryFilePath), Is.False);
             }
+
+            Assert.That(File.ReadAllBytes(primary), Is.EqualTo(original));
+            if (hasOlderBackup)
+                Assert.That(File.ReadAllBytes(backup), Is.EqualTo(older));
+            else
+                Assert.That(File.Exists(backup), Is.False);
+
+            var now = DateTime.UtcNow;
+            store.Save(new SaveData { Level = 7 });
+            Assert.That(store.FilePath, Is.EqualTo(primary));
+            AssertMetadata(primary, 3, now);
+            AssertLoad(store, 7, recovered: false);
         }
 
         [TestCase(8)]  // Count follows the inner magic and version.

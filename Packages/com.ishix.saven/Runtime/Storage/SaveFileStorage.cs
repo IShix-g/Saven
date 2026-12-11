@@ -90,48 +90,43 @@ namespace Saven
 
         internal void ClearRecoverySelection()
         {
-            if (s_knownCounts.TryGetValue(FilePath, out var known) && known.FromBackup)
-                RememberCount(known.Count);
+            if (UsingRecoveredCount)
+                RememberCount(null);
         }
 
         internal long CurrentCount(out ExceptionDispatchInfo readFailure)
         {
             readFailure = null;
-            s_knownCounts.TryGetValue(FilePath, out var known);
+            var hasKnownCount = s_knownCounts.TryGetValue(FilePath, out var known);
             if (known.FromBackup)
                 return known.Count;
 
-            var primary = ReadCount(FilePath, ref readFailure);
-            if (primary.HasValue)
-            {
-                RememberCount(primary);
-                return primary.Value;
-            }
-
-            string[] candidates;
+            long? primary;
             try
             {
-                candidates = _backups.GetCandidates();
+                primary = ReadCount(FilePath);
             }
-            catch (Exception error) when (SaveStore.IsWriteFailure(error))
+            catch (Exception error) when (hasKnownCount && SaveStore.IsWriteFailure(error))
             {
-                readFailure ??= ExceptionDispatchInfo.Capture(error);
-                candidates = Array.Empty<string>();
+                // Only a confirmed predecessor can be published to Recovery while the primary is inaccessible.
+                readFailure = ExceptionDispatchInfo.Capture(error);
+                return known.Count;
             }
-            foreach (var path in candidates.Append(BackupPath))
+
+            RememberCount(primary);
+            if (primary.HasValue)
+                return primary.Value;
+
+            foreach (var path in _backups.GetCandidates().Append(BackupPath))
             {
-                var count = ReadCount(path, ref readFailure);
+                var count = ReadCount(path);
                 if (count.HasValue)
-                {
-                    var predecessor = readFailure == null ? count.Value : Math.Max(known.Count, count.Value);
-                    RememberCount(predecessor);
-                    return predecessor;
-                }
+                    return count.Value;
             }
-            return readFailure == null ? 0 : known.Count;
+            return 0;
         }
 
-        long? ReadCount(string path, ref ExceptionDispatchInfo readFailure)
+        long? ReadCount(string path)
         {
             // A directory has no save header. Let the write handle the destination conflict.
             if (Directory.Exists(path))
@@ -154,12 +149,6 @@ namespace Saven
                 or InvalidDataException or NotSupportedException)
             {
                 // Explicit saves may replace corrupt or incompatible files, keeping the previous bytes as backup.
-                return null;
-            }
-            catch (Exception error) when (SaveStore.IsWriteFailure(error))
-            {
-                // Keep looking for a readable backup, but route the write away from the inaccessible primary.
-                readFailure ??= ExceptionDispatchInfo.Capture(error);
                 return null;
             }
         }
