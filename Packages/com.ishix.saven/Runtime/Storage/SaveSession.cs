@@ -64,6 +64,7 @@ namespace Saven
         readonly Queue<Action> _requests = new();
         (TaskCompletionSource<bool> Completion, bool RetryPending)? _lastQueuedSave;
         Task _activeAutoSave;
+        Action _finishBackgroundWrite;
         (byte[] Payload, long Version, Exception Error)? _pendingStorageSave;
 
         public SaveSession(
@@ -287,44 +288,31 @@ namespace Saven
             if (_elapsed < _autoSaveSeconds)
                 return Task.CompletedTask;
 
-#if UNITY_WEBGL && !UNITY_EDITOR
-            return RequestSaveAsync(SavenSaveTrigger.AutoSave);
-#else
-            if (!Application.isPlaying || SynchronizationContext.Current == null)
+            if (!CanWriteInBackground())
                 return RequestSaveAsync(SavenSaveTrigger.AutoSave);
-
-            if (_activeAutoSave != null && !_activeAutoSave.IsCompleted)
+            if (_activeAutoSave is { IsCompleted: false })
                 return _activeAutoSave;
-            if (Interlocked.CompareExchange(ref _operationInProgress, 1, 0) != 0)
+            if (Volatile.Read(ref _operationInProgress) != 0)
                 return Task.CompletedTask;
 
-            _activeAutoSave = RunAutoSaveAsync();
-            return _activeAutoSave;
+            return _activeAutoSave = RequestSaveAsync(SavenSaveTrigger.AutoSave);
+        }
+
+        internal bool SynchronousWrites { get; set; }
+
+        bool CanWriteInBackground()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return false;
+#else
+            return !SynchronousWrites && Application.isPlaying && SynchronizationContext.Current != null;
 #endif
         }
 
-        async Task RunAutoSaveAsync()
-        {
-            try
-            {
-                await WriteSnapshotAsync(backgroundWrite: true, SavenSaveTrigger.AutoSave);
-            }
-            finally
-            {
-                try
-                {
-                    RunPendingRequests();
-                }
-                finally
-                {
-                    FinishOperation();
-                }
-            }
-        }
-
         /// <summary>
-        /// Requests a save on the game thread. Consecutive save requests during a save share a queued write.
-        /// The task completes after writing. An idle session writes synchronously.
+        /// Requests a save on the game thread. Consecutive requests during a save share a queued write.
+        /// Captures on the game thread and writes on a worker during threaded play.
+        /// Await the returned task for write completion or failure.
         /// </summary>
         public Task RequestSaveAsync() => RequestSaveAsync(SavenSaveTrigger.Manual);
 
@@ -349,7 +337,7 @@ namespace Saven
                     _lastQueuedSave = null;
 
                 if (!retryPending || HasPendingStorageSave)
-                    WriteSnapshot(trigger, retryPending);
+                    WriteSnapshot(trigger, request, retryPending: retryPending);
             }, request);
         }
 
@@ -396,7 +384,7 @@ namespace Saven
             _lastQueuedSave = null;
             var request = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             return EnqueueRequest(() =>
-                WriteSnapshotAsync(backgroundWrite: false, trigger, batchSave: batchSave).GetAwaiter().GetResult(),
+                WriteSnapshot(trigger, request, batchSave: batchSave),
                 request);
         }
 
@@ -410,7 +398,7 @@ namespace Saven
             // Save requests on either side of a named snapshot must keep their queue order.
             _lastQueuedSave = null;
             var request = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            return EnqueueRequest(() => WriteSnapshotAsync(backgroundWrite: false, SavenSaveTrigger.NamedSnapshot, title).GetAwaiter().GetResult(), request);
+            return EnqueueRequest(() => WriteSnapshot(SavenSaveTrigger.NamedSnapshot, title: title), request);
         }
 #endif
 
@@ -441,7 +429,8 @@ namespace Saven
                 try
                 {
                     operation();
-                    request.SetResult(true);
+                    if (_finishBackgroundWrite == null)
+                        request.SetResult(true);
                 }
                 catch (Exception error)
                 {
@@ -450,16 +439,7 @@ namespace Saven
             });
 
             if (Interlocked.CompareExchange(ref _operationInProgress, 1, 0) == 0)
-            {
-                try
-                {
-                    RunPendingRequests();
-                }
-                finally
-                {
-                    FinishOperation();
-                }
-            }
+                RunPendingRequests();
 
             return request.Task;
         }
@@ -468,31 +448,62 @@ namespace Saven
 
         internal void Save(SavenSaveTrigger trigger)
         {
+            if (trigger != SavenSaveTrigger.Pause)
+            {
+                SaveImmediately(trigger);
+                return;
+            }
+
+            var previous = SynchronousWrites;
+            SynchronousWrites = true;
+            try
+            {
+                FlushBackgroundWrites();
+                SaveImmediately(trigger);
+            }
+            finally
+            {
+                SynchronousWrites = previous;
+            }
+        }
+
+        void SaveImmediately(SavenSaveTrigger trigger)
+        {
             BeginOperation();
             try
             {
                 if (!_initialLoad.HasValue)
                     throw new InvalidOperationException("Initialize the save session before saving.");
 
-                try
-                {
-                    WriteSnapshot(trigger);
-                }
-                finally
-                {
-                    RunPendingRequests();
-                }
+                WriteSnapshot(trigger);
             }
             finally
             {
-                FinishOperation();
+                RunPendingRequests();
             }
         }
 
         void RunPendingRequests()
         {
-            while (_requests.Count != 0)
+            while (_finishBackgroundWrite == null)
+            {
+                if (_requests.Count == 0)
+                {
+                    FinishOperation();
+                    return;
+                }
                 _requests.Dequeue()();
+            }
+        }
+
+        // Join only file I/O. Its normal Unity continuation may not run before suspension.
+        internal bool FlushBackgroundWrites()
+        {
+            if (_finishBackgroundWrite == null)
+                return false;
+            while (_finishBackgroundWrite != null)
+                _finishBackgroundWrite();
+            return true;
         }
 
         void FinishOperation()
@@ -503,16 +514,11 @@ namespace Saven
             continuation?.Invoke();
         }
 
-        void WriteSnapshot(SavenSaveTrigger trigger, bool retryPending = false)
-            => WriteSnapshotAsync(backgroundWrite: false, trigger, retryPending: retryPending).GetAwaiter().GetResult();
-
+        void WriteSnapshot(SavenSaveTrigger trigger, TaskCompletionSource<bool> request = null,
 #if UNITY_EDITOR
-        async Task WriteSnapshotAsync(bool backgroundWrite, SavenSaveTrigger trigger, string title = null,
-            bool retryPending = false, PreparedBatchSave? batchSave = null)
-#else
-        async Task WriteSnapshotAsync(bool backgroundWrite, SavenSaveTrigger trigger, bool retryPending = false,
-            PreparedBatchSave? batchSave = null)
+            string title = null,
 #endif
+            bool retryPending = false, PreparedBatchSave? batchSave = null)
         {
             _elapsed = 0;
             try
@@ -528,50 +534,102 @@ namespace Saven
                 else
 #endif
                 {
-                    var usePending = _pendingStorageSave.HasValue && retryPending;
+                    var usePending = retryPending && HasPendingStorageSave;
                     var save = usePending ? _pendingStorageSave.Value : ResolveSnapshot(batchSave);
-                    try
+                    // Interval batches write on the game thread, even when they start after a queued save.
+                    // A session's own interval save has no prepared batch and can use the worker.
+                    var workerEligible = trigger == SavenSaveTrigger.Manual ||
+                        (trigger == SavenSaveTrigger.AutoSave && !batchSave.HasValue);
+                    if (request != null && workerEligible && CanWriteInBackground())
                     {
-                        if (backgroundWrite)
-                            await Task.Run(() => _store.WritePrepared<T>(save.Payload, trigger));
-                        else
-                            _store.WritePrepared<T>(save.Payload, trigger);
-                    }
-                    catch (Exception error) when (SaveStore.IsWriteFailure(error))
-                    {
-                        var firstFailure = !_pendingStorageSave.HasValue;
-                        // A custom serializer may reuse its output buffer on the next save.
-                        _pendingStorageSave = (usePending || batchSave.HasValue ? save.Payload : (byte[])save.Payload.Clone(),
-                            save.Version, error);
-                        if (firstFailure)
-                            _store.LogSaveFailure(error, pending: true);
-                        throw;
+                        // The next capture (even for another store) can reuse the serializer's buffer.
+                        if (!usePending && !batchSave.HasValue)
+                            save.Payload = (byte[])save.Payload.Clone();
+                        StartBackgroundWrite(save, trigger, request);
+                        return;
                     }
 
-                    var recoveredSave = _pendingStorageSave.HasValue;
-                    _pendingStorageSave = null;
-                    _savedVersion = save.Version;
-                    if (recoveredSave)
-                        Debug.Log($"Saven: Pending save written for '{Path.GetFileName(_store.FilePath)}'.");
+                    CompleteStorageWrite(() => _store.WritePrepared<T>(save.Payload, trigger), save,
+                        ownsPayload: usePending || batchSave.HasValue);
                 }
             }
-            catch (Exception saveError)
+            catch (Exception error)
             {
-                if (!ReferenceEquals(_pendingStorageSave?.Error, saveError))
-                    _store.LogSaveFailure(saveError);
+                NotifySaveFailed(error);
+                throw;
+            }
+            SaveCompleted?.Invoke(true);
+        }
+
+        void StartBackgroundWrite((byte[] Payload, long Version, Exception Error) save, SavenSaveTrigger trigger,
+            TaskCompletionSource<bool> request)
+        {
+            var worker = Task.Run(() => _store.WritePrepared<T>(save.Payload, trigger));
+            _finishBackgroundWrite = Finish;
+            worker.GetAwaiter().OnCompleted(Finish);
+
+            void Finish()
+            {
+                // Pause can join the worker before its posted main-thread callback runs.
+                if (_finishBackgroundWrite != Finish)
+                    return;
+                _finishBackgroundWrite = null;
                 try
                 {
-                    SaveCompleted?.Invoke(false);
+                    try
+                    {
+                        CompleteStorageWrite(worker.GetAwaiter().GetResult, save, ownsPayload: true);
+                    }
+                    catch (Exception error)
+                    {
+                        NotifySaveFailed(error);
+                        throw;
+                    }
+                    SaveCompleted?.Invoke(true);
+                    request.SetResult(true);
                 }
-                catch (Exception notificationError)
+                catch (Exception error)
                 {
-                    throw new AggregateException(saveError, notificationError);
+                    request.SetException(error);
                 }
+                RunPendingRequests();
+            }
+        }
 
+        void CompleteStorageWrite(Action write, (byte[] Payload, long Version, Exception Error) save, bool ownsPayload)
+        {
+            try
+            {
+                write();
+            }
+            catch (Exception error) when (SaveStore.IsWriteFailure(error))
+            {
+                var firstFailure = !HasPendingStorageSave;
+                _pendingStorageSave = (ownsPayload ? save.Payload : (byte[])save.Payload.Clone(), save.Version, error);
+                if (firstFailure)
+                    _store.LogSaveFailure(error, pending: true);
                 throw;
             }
 
-            SaveCompleted?.Invoke(true);
+            var recoveredSave = HasPendingStorageSave;
+            _pendingStorageSave = null;
+            _savedVersion = save.Version;
+            if (recoveredSave)
+                Debug.Log($"Saven: Pending save written for '{Path.GetFileName(_store.FilePath)}'.");
+        }
+
+        void NotifySaveFailed(Exception error)
+        {
+            if (!ReferenceEquals(_pendingStorageSave?.Error, error))
+                _store.LogSaveFailure(error);
+            try
+            {
+                SaveCompleted?.Invoke(false);
+            }
+            catch (Exception notificationError)
+            {
+                throw new AggregateException(error, notificationError);
+            }
         }
 
         (byte[] Payload, long Version, Exception Error) ResolveSnapshot(PreparedBatchSave? batchSave)

@@ -17,8 +17,13 @@ namespace Saven
         Dictionary<Type, Entry> _entries = new();
         bool _registrationClosed;
         bool _initializing;
-        List<Action> _afterBatchPreparation;
+        readonly Queue<Action> _afterBatchPreparation = new();
+        bool _preparingBatch;
+        bool _drainingDeferred;
+        bool ShouldDefer => _preparingBatch || _drainingDeferred;
+        (Type ModelType, Task Task) _lastDeferredSave;
         bool _capturingBatch;
+        Task _queuedManualBatch;
         SavenConfiguration _configuration;
 
         public bool IsInitialized { get; private set; }
@@ -176,8 +181,8 @@ namespace Saven
         {
             if (model == null)
                 throw new ArgumentNullException(nameof(model));
-            if (_afterBatchPreparation != null)
-                return DeferUntilBatchPrepared(() => RestoreFromCloudAsync(model));
+            if (ShouldDefer)
+                return DeferUntilBatchPrepared(() => GetEntry<T>().RestoreFromCloudAsync(model));
             return GetEntry<T>().RestoreFromCloudAsync(model);
         }
 
@@ -192,27 +197,54 @@ namespace Saven
                 yield return entry.UntypedState;
         }
 
-        public Task SaveAsync<T>() where T : class => _afterBatchPreparation != null
-            ? DeferUntilBatchPrepared(SaveAsync<T>)
+        /// <summary>Requests a save without waiting for completion. Await <see cref="SaveAsync{T}"/> when order matters.</summary>
+        public async void Save<T>() where T : class
+        {
+            try
+            {
+                await SaveAsync<T>();
+            }
+            catch (Exception error)
+            {
+                UnityEngine.Debug.LogException(error);
+            }
+        }
+
+        public Task SaveAsync<T>() where T : class => ShouldDefer
+            ? DeferUntilBatchPrepared(() => GetEntry<T>().SaveAsync(SavenSaveTrigger.Manual), typeof(T))
             : GetEntry<T>().SaveAsync(SavenSaveTrigger.Manual);
 
 #if UNITY_EDITOR
         internal SaveStore GetEditorSaveStore(Type modelType)
             => _entries.TryGetValue(modelType, out var entry) ? entry.Store : null;
 
-        internal Task SaveSnapshotAsync<T>(string title) where T : class => _afterBatchPreparation != null
-            ? DeferUntilBatchPrepared(() => SaveSnapshotAsync<T>(title))
+        internal Task SaveSnapshotAsync<T>(string title) where T : class => ShouldDefer
+            ? DeferUntilBatchPrepared(() => GetEntry<T>().SaveSnapshotAsync(title))
             : GetEntry<T>().SaveSnapshotAsync(title);
 #endif
 
-        public Task ResetAsync<T>() where T : class
-        {
-            if (_afterBatchPreparation != null)
-                return DeferUntilBatchPrepared(ResetAsync<T>);
+        public Task ResetAsync<T>() where T : class => ShouldDefer
+            ? DeferUntilBatchPrepared(ResetModelAsync<T>)
+            : ResetModelAsync<T>();
 
+        Task ResetModelAsync<T>() where T : class
+        {
             return _getResetBlockError?.Invoke() is { } error
                 ? Task.FromException(error)
                 : GetEntry<T>().ResetAsync(_getResetBlockError);
+        }
+
+        /// <summary>Requests all saves without waiting for completion. Await <see cref="SaveAllAsync()"/> when order matters.</summary>
+        public async void SaveAll()
+        {
+            try
+            {
+                await SaveAllAsync();
+            }
+            catch (Exception error)
+            {
+                UnityEngine.Debug.LogException(error);
+            }
         }
 
         public Task SaveAllAsync() => SaveAllAsync(SavenSaveTrigger.Manual);
@@ -225,23 +257,53 @@ namespace Saven
             if (_capturingBatch)
                 throw new InvalidOperationException("A batch save cannot start from a callback preparing another batch save.");
 
-            return _afterBatchPreparation != null
-                ? DeferUntilBatchPrepared(() => SaveAllAsync(trigger))
+            if (trigger == SavenSaveTrigger.Manual && _queuedManualBatch != null && _afterBatchPreparation.Count == 0)
+                return _queuedManualBatch;
+
+            if (trigger is SavenSaveTrigger.Pause or SavenSaveTrigger.Quit)
+                FlushBackgroundWrites();
+
+            return ShouldDefer
+                ? DeferUntilBatchPrepared(() => SaveBatchWhenIdleAsync(trigger),
+                    trigger == SavenSaveTrigger.Manual ? typeof(void) : null)
                 : SaveBatchWhenIdleAsync(trigger);
+        }
+
+        internal bool SynchronousWrites { get; private set; }
+
+        internal void SetSynchronousWrites(bool value)
+        {
+            SynchronousWrites = value;
+            foreach (var entry in _entries.Values)
+                entry.SetSynchronousWrites(value);
+        }
+
+        internal void FlushBackgroundWrites()
+        {
+            // Finishing one entry can release a queued batch and start writes on other entries.
+            bool joined;
+            do
+            {
+                joined = false;
+                foreach (var entry in _entries.Values)
+                    joined |= entry.FlushBackgroundWrites();
+            } while (joined);
         }
 
         Task SaveBatchWhenIdleAsync(SavenSaveTrigger trigger)
         {
-            var deferredOperations = new List<Action>();
-            _afterBatchPreparation = deferredOperations;
+            _preparingBatch = true;
             var remaining = _entries.Count;
             var completion = new TaskCompletionSource<Task>();
-            if (remaining == 0)
+            var result = completion.Task.Unwrap();
+            if (trigger == SavenSaveTrigger.Manual)
+                _queuedManualBatch = result;
+            if (remaining == 0 || trigger is SavenSaveTrigger.Pause or SavenSaveTrigger.Quit)
                 StartBatch();
             else
                 foreach (var entry in _entries.Values)
                     entry.RunWhenIdle(OnEntryIdle);
-            return completion.Task.Unwrap();
+            return result;
 
             void OnEntryIdle()
             {
@@ -251,6 +313,7 @@ namespace Saven
 
             void StartBatch()
             {
+                _queuedManualBatch = null;
                 Task batch;
                 try
                 {
@@ -263,9 +326,8 @@ namespace Saven
                 finally
                 {
                     _capturingBatch = false;
-                    _afterBatchPreparation = null;
-                    foreach (var operation in deferredOperations)
-                        operation();
+                    _preparingBatch = false;
+                    DrainDeferredOperations();
                 }
 
                 completion.SetResult(batch);
@@ -359,11 +421,12 @@ namespace Saven
             return firstError;
         }
 
-        internal Task RetryPendingStorageSavesAsync()
-        {
-            if (_afterBatchPreparation != null)
-                return DeferUntilBatchPrepared(RetryPendingStorageSavesAsync);
+        internal Task RetryPendingStorageSavesAsync() => ShouldDefer
+            ? DeferUntilBatchPrepared(RetryPendingEntriesAsync)
+            : RetryPendingEntriesAsync();
 
+        Task RetryPendingEntriesAsync()
+        {
             var pending = new List<Task>();
             foreach (var entry in _entries.Values)
                 if (entry.HasPendingStorageSave)
@@ -393,17 +456,23 @@ namespace Saven
                 throw new InvalidOperationException("Initialize Saven before accessing or saving models.");
         }
 
-        Task DeferUntilBatchPrepared(Func<Task> operation)
+        Task DeferUntilBatchPrepared(Func<Task> operation, Type saveType = null)
         {
+            // A batch is keyed by typeof(void). Other operations split consecutive saves.
+            if (saveType != null && _lastDeferredSave.ModelType == saveType)
+                return _lastDeferredSave.Task;
+
+            _queuedManualBatch = null;
             var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _afterBatchPreparation.Add(() => _ = RunAsync());
+            _lastDeferredSave = (saveType, completion.Task);
+            _afterBatchPreparation.Enqueue(() => _ = RunAsync());
             return completion.Task;
 
             async Task RunAsync()
             {
                 try
                 {
-                    await operation();
+                    await operation().ConfigureAwait(false);
                     completion.SetResult(true);
                 }
                 catch (OperationCanceledException error)
@@ -417,6 +486,28 @@ namespace Saven
             }
         }
 
+        void DrainDeferredOperations()
+        {
+            if (_drainingDeferred)
+                return;
+            _drainingDeferred = true;
+            try
+            {
+                // Completion callbacks append behind requests that are already waiting.
+                while (!_preparingBatch && _afterBatchPreparation.Count > 0)
+                {
+                    var operation = _afterBatchPreparation.Dequeue();
+                    if (_afterBatchPreparation.Count == 0)
+                        _lastDeferredSave = default;
+                    operation();
+                }
+            }
+            finally
+            {
+                _drainingDeferred = false;
+            }
+        }
+
         abstract class Entry
         {
             public abstract bool HasAsyncImporter { get; }
@@ -426,6 +517,8 @@ namespace Saven
             public abstract Exception PendingLoadError { get; }
             public abstract Task RecoverAsync(bool startOver);
             public abstract Task SaveAsync(SavenSaveTrigger trigger);
+            public abstract void SetSynchronousWrites(bool value);
+            public abstract bool FlushBackgroundWrites();
             public abstract void RunWhenIdle(Action continuation);
             public abstract Exception InvokeBeforeBatchSave();
             public abstract PreparedBatchSave CaptureBatchSave(Exception callbackError);
@@ -509,6 +602,8 @@ namespace Saven
             }
 
             public override Task SaveAsync(SavenSaveTrigger trigger) => _session.RequestSaveAsync(trigger);
+            public override void SetSynchronousWrites(bool value) => _session.SynchronousWrites = value;
+            public override bool FlushBackgroundWrites() => _session.FlushBackgroundWrites();
             public override void RunWhenIdle(Action continuation) => _session.RunWhenIdle(continuation);
             public override Exception InvokeBeforeBatchSave() => _session.InvokeBeforeBatchSave();
             public override PreparedBatchSave CaptureBatchSave(Exception callbackError) => _session.CaptureBatchSave(callbackError);

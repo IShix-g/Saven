@@ -254,10 +254,24 @@ namespace Saven
             var saves = _saves;
             try
             {
-                if (trigger == SavenSaveTrigger.Pause)
-                    await SaveOnPauseAsync(saves);
-                else
+                if (trigger == SavenSaveTrigger.AutoSave)
+                {
                     await saves.SaveAllAsync(trigger);
+                    return;
+                }
+
+                var previous = saves.SynchronousWrites;
+                Task save;
+                saves.SetSynchronousWrites(true);
+                try
+                {
+                    save = trigger == SavenSaveTrigger.Pause ? SaveOnPauseAsync(saves) : saves.SaveAllAsync(trigger);
+                }
+                finally
+                {
+                    saves.SetSynchronousWrites(previous);
+                }
+                await save;
             }
             catch (Exception error)
             {
@@ -271,6 +285,10 @@ namespace Saven
             var succeeded = false;
             try
             {
+                // A queued reset or restore can replace the model observed by the pause callback.
+                saves.FlushBackgroundWrites();
+                if (_saves != saves)
+                    return;
                 _beforePauseSave();
                 if (_saves != saves)
                     return;

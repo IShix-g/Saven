@@ -61,7 +61,7 @@ namespace Saven
         /// <summary>True in Game Managed mode after a retry failed and no recovery operation is running.</summary>
         public static bool CanContinueWithoutSaving => s_lifecycle != null && s_lifecycle.CanContinueWithoutSaving;
 
-        /// <summary>Retries held saves on the Unity main thread without recapturing game state. The task reports a failed write.</summary>
+        /// <summary>Requests a retry of held saves from the Unity main thread without recapturing game state. The task reports a failed write.</summary>
         public static Task RetryPendingStorageSavesAsync() => s_lifecycle != null
             ? s_lifecycle.RetryPendingStorageSavesAsync()
             : s_saves.RetryPendingStorageSavesAsync();
@@ -293,6 +293,9 @@ namespace Saven
         internal static SaveStore GetEditorSaveStore(Type modelType) => s_saves.GetEditorSaveStore(modelType);
 #endif
 
+        /// <inheritdoc cref="SavenService.Save{T}"/>
+        public static void Save<T>() where T : class => s_saves.Save<T>();
+
         public static Task SaveAsync<T>() where T : class => s_saves.SaveAsync<T>();
 
         /// <summary>Saves the registered model and keeps that save as a named snapshot in the Unity Editor.</summary>
@@ -315,6 +318,9 @@ namespace Saven
         /// The existing save state is retained, and subsequent saves can recreate the files.
         /// </summary>
         public static Task ResetAsync<T>() where T : class => s_saves.ResetAsync<T>();
+
+        /// <inheritdoc cref="SavenService.SaveAll"/>
+        public static void SaveAll() => s_saves.SaveAll();
 
         public static Task SaveAllAsync() => s_saves.SaveAllAsync();
 

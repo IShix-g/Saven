@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 #if UNITY_EDITOR
@@ -382,7 +383,7 @@ namespace Saven.Tests
             };
             SavenManager.PauseSaveCompleted += succeeded => events.Add(succeeded ? "completed" : "batch failed");
 
-            SavenManager.SaveAllAsync().GetAwaiter().GetResult();
+            yield return WaitForSave(SavenManager.SaveAllAsync());
             Assert.That(events, Is.EqualTo(new[] { "before all", "before model", "before second model", "saved", "saved" }));
             Assert.That(_store.TryLoad<Model>(out var manualSaved, out _), Is.True);
             Assert.That(manualSaved.Level, Is.EqualTo(1));
@@ -430,7 +431,7 @@ namespace Saven.Tests
                 };
 
                 lifecycle.SendMessage("OnApplicationPause", false);
-                SavenManager.SaveAsync<Model>().GetAwaiter().GetResult();
+                yield return WaitForSave(SavenManager.SaveAsync<Model>());
                 Assert.That(batches, Is.Zero);
                 saved = 0;
 
@@ -460,14 +461,27 @@ namespace Saven.Tests
             Task batch = null;
             SavenManager.SaveCompleted += RequestBatch;
 
-            SavenManager.SaveAsync<Model>().GetAwaiter().GetResult();
-            Assert.That(batch.IsCompletedSuccessfully, Is.True);
-
-            SavenManager.Get<Model>().Level = 11;
             lifecycle.SendMessage("OnApplicationPause", false);
+            var batchFinishedBeforeQuit = false;
+            SavenManager.BeforeSaveAll += () =>
+            {
+                batchFinishedBeforeQuit = batch?.IsCompletedSuccessfully == true;
+                SavenManager.Get<Model>().Level++;
+            };
+            SavenManager.Get<Model>().Level = 10;
+            var first = SavenManager.SaveAsync<Model>();
+#if !UNITY_WEBGL || UNITY_EDITOR
+            Assert.That(first.IsCompleted, Is.False);
+            Assert.That(batch, Is.Null);
+#endif
             lifecycle.SendMessage("OnApplicationQuit");
+
+            Assert.That(first.IsCompletedSuccessfully, Is.True);
+            Assert.That(batch, Is.Not.Null);
+            Assert.That(batch.IsCompletedSuccessfully, Is.True);
+            Assert.That(batchFinishedBeforeQuit, Is.True);
             Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
-            Assert.That(saved.Level, Is.EqualTo(11));
+            Assert.That(saved.Level, Is.EqualTo(12));
 
             void RequestBatch(Type type, bool succeeded)
             {
@@ -658,7 +672,7 @@ namespace Saven.Tests
                 SavenManager.Initialize();
                 var model = SavenManager.Get<Model>();
                 model.Level = 3;
-                SavenManager.SaveAsync<Model>().GetAwaiter().GetResult();
+                yield return WaitForSave(SavenManager.SaveAsync<Model>());
 
                 var temporary = _store.TemporaryFilePath;
                 var recoveryTemporary = Path.Combine(directory, "Recovery", Path.GetFileName(temporary));
@@ -666,6 +680,7 @@ namespace Saven.Tests
                 Directory.CreateDirectory(recoveryTemporary);
                 model.Level = 7;
                 var failure = SavenManager.SaveAsync<Model>();
+                yield return new WaitUntil(() => failure.IsCompleted);
                 Assert.That(failure.IsFaulted, Is.True);
                 Assert.That(SavenManager.PendingStorageSaveError, Is.SameAs(failure.Exception.InnerException));
                 Assert.That(SavenManager.IsStorageSaveBlocked, Is.True);
@@ -689,7 +704,7 @@ namespace Saven.Tests
 
                 Directory.Delete(temporary);
                 model.Level = 9;
-                SavenManager.SaveAsync<Model>().GetAwaiter().GetResult();
+                yield return WaitForSave(SavenManager.SaveAsync<Model>());
                 Assert.That(SavenManager.PendingStorageSaveError, Is.Null);
                 Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
                 Assert.That(saved.Level, Is.EqualTo(9));
@@ -737,6 +752,7 @@ namespace Saven.Tests
                 Directory.CreateDirectory(alternate);
 
                 var failure = SavenManager.SaveAsync<Model>();
+                yield return new WaitUntil(() => failure.IsCompleted);
                 Assert.That(failure.Exception?.InnerException, Is.Not.Null);
                 Assert.That(SavenManager.IsStorageSaveBlocked, Is.True);
                 Assert.That(Time.timeScale, Is.Zero);
@@ -747,11 +763,28 @@ namespace Saven.Tests
                 Directory.Delete(temporary);
                 Directory.Delete(alternate);
                 SavenManager.Get<Model>().Level = 9;
-                var retry = SavenManager.RetryPendingStorageSavesAsync();
-                var joinedRetry = SavenManager.RetryPendingStorageSavesAsync();
-                yield return new WaitUntil(() => retry.IsCompleted && joinedRetry.IsCompleted);
-                retry.GetAwaiter().GetResult();
-                joinedRetry.GetAwaiter().GetResult();
+                var storePath = _store.FilePath;
+                var writer = 0;
+                void ObserveRetry(SaveStoreEditor.EditorSaveActivity activity)
+                {
+                    if (activity.Path == storePath && activity.Trigger == SavenSaveTrigger.Manual)
+                        writer = Thread.CurrentThread.ManagedThreadId;
+                }
+
+                SaveStoreEditor.EditorActivityObserved += ObserveRetry;
+                try
+                {
+                    var retry = SavenManager.RetryPendingStorageSavesAsync();
+                    var joinedRetry = SavenManager.RetryPendingStorageSavesAsync();
+                    yield return new WaitUntil(() => retry.IsCompleted && joinedRetry.IsCompleted);
+                    retry.GetAwaiter().GetResult();
+                    joinedRetry.GetAwaiter().GetResult();
+                    Assert.That(writer, Is.GreaterThan(0).And.Not.EqualTo(Thread.CurrentThread.ManagedThreadId));
+                }
+                finally
+                {
+                    SaveStoreEditor.EditorActivityObserved -= ObserveRetry;
+                }
 
                 Assert.That(SavenManager.IsStorageSaveBlocked, Is.False);
                 Assert.That(Time.timeScale, Is.EqualTo(playTimeScale));
@@ -771,8 +804,8 @@ namespace Saven.Tests
             }
         }
 
-        [Test]
-        public void ReplacedRuntimeIgnoresStorageFailuresFromPreviousService()
+        [UnityTest]
+        public IEnumerator ReplacedRuntimeIgnoresStorageFailuresFromPreviousService()
         {
             var settings = UseRecoverySettings(null, SavenRecoveryDialogMode.GameManaged);
             var directory = Path.Combine(Application.persistentDataPath, settings.SaveFolderName);
@@ -795,6 +828,7 @@ namespace Saven.Tests
                 Assert.That(SavenManager.GetInitializedService(), Is.Not.SameAs(previous));
 
                 var failure = previous.SaveAsync<Model>();
+                yield return new WaitUntil(() => failure.IsCompleted);
                 Assert.That(failure.Exception?.InnerException, Is.Not.Null);
                 Assert.That(previous.HasPendingStorageSave(), Is.True);
                 Assert.That(SavenManager.IsStorageSaveBlocked, Is.False);
@@ -957,6 +991,451 @@ namespace Saven.Tests
             }
         }
 #endif
+
+#if UNITY_EDITOR
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ManualSaveAwaitsWorkerAndPersistsCapturedValues(bool all)
+        {
+            RegisterTwoModels();
+            var main = Thread.CurrentThread.ManagedThreadId;
+            var path = _store.FilePath;
+            var secondPath = _secondStore.FilePath;
+            var writes = new List<int>();
+            var captures = new List<int>();
+            SavenManager.GetState<Model>().BeforeSave += () => captures.Add(Thread.CurrentThread.ManagedThreadId);
+            SavenManager.GetState<SecondModel>().BeforeSave += () => captures.Add(Thread.CurrentThread.ManagedThreadId);
+            SaveStoreEditor.EditorActivityObserved += Observe;
+            try
+            {
+                Task save;
+                lock (SaveFileStorage.SyncRoot)
+                {
+                    SavenManager.Get<Model>().Level = 4;
+                    SavenManager.Get<SecondModel>().Level = 8;
+                    save = all ? SavenManager.SaveAllAsync() : SavenManager.SaveAsync<Model>();
+                    Assert.That(save.IsCompleted, Is.False);
+                    Assert.That(captures, Is.EqualTo(all ? new[] { main, main } : new[] { main }));
+                    SavenManager.Get<Model>().Level++;
+                    SavenManager.Get<SecondModel>().Level++;
+                    Assert.That(File.Exists(path), Is.False);
+                }
+                await save;
+                Assert.That(writes.Count, Is.EqualTo(all ? 2 : 1));
+                Assert.That(writes, Has.No.Member(main));
+                Assert.That(_store.TryLoad<Model>(out var first, out _), Is.True);
+                Assert.That(first.Level, Is.EqualTo(4));
+                Assert.That(_secondStore.TryLoad<SecondModel>(out var second, out _), Is.EqualTo(all));
+                if (all)
+                    Assert.That(second.Level, Is.EqualTo(8));
+            }
+            finally
+            {
+                SaveStoreEditor.EditorActivityObserved -= Observe;
+            }
+
+            void Observe(SaveStoreEditor.EditorSaveActivity activity)
+            {
+                if (activity.Trigger == SavenSaveTrigger.Manual && (activity.Path == path || activity.Path == secondPath))
+                    writes.Add(Thread.CurrentThread.ManagedThreadId);
+            }
+        }
+
+        [Test]
+        public async Task RequestsDuringWorkerWriteShareOneFollowUp()
+        {
+            RegisterTwoModels();
+            var writes = 0;
+            var path = _store.FilePath;
+            SaveStoreEditor.EditorActivityObserved += Observe;
+            try
+            {
+                Task first, followUp, duplicate;
+                lock (SaveFileStorage.SyncRoot)
+                {
+                    first = SavenManager.SaveAsync<Model>();
+                    followUp = SavenManager.GetInitializedService().SaveAsync<Model>();
+                    SavenManager.Get<Model>().Level = 7;
+                    duplicate = SavenManager.SaveAsync<Model>();
+                    Assert.That(duplicate, Is.SameAs(followUp));
+                    Assert.That(first.IsCompleted || followUp.IsCompleted, Is.False);
+                }
+                await Task.WhenAll(first, followUp, duplicate);
+                Assert.That(writes, Is.EqualTo(2));
+                Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(7));
+            }
+            finally
+            {
+                SaveStoreEditor.EditorActivityObserved -= Observe;
+            }
+
+            void Observe(SaveStoreEditor.EditorSaveActivity activity)
+            {
+                if (activity.Path == path && activity.Trigger == SavenSaveTrigger.Manual)
+                    Interlocked.Increment(ref writes);
+            }
+        }
+
+        [Test]
+        public void SessionPauseCompletesTheSaveRequestedByItsNotification()
+        {
+            _store = SavenSettings.LoadFromResources().CreateSaveStore($"saven-session-pause-{Guid.NewGuid():N}.dat");
+            var captures = 0;
+            var session = new SaveSession<Model>(_store, () => new Model { Level = ++captures });
+            session.Initialize();
+            Task followUp = null, duplicate = null;
+            session.SaveCompleted += RequestFollowUp;
+            try
+            {
+                Assert.That(new SaveOnPause<Model>(session).HandlePause(true), Is.True);
+                Assert.That(followUp, Is.Not.Null);
+                Assert.That(duplicate, Is.SameAs(followUp));
+                Assert.That(followUp.IsCompletedSuccessfully, Is.True);
+                Assert.That(captures, Is.EqualTo(2));
+                Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(2));
+            }
+            finally
+            {
+                session.SaveCompleted -= RequestFollowUp;
+                session.FlushBackgroundWrites();
+            }
+
+            void RequestFollowUp(bool succeeded)
+            {
+                session.SaveCompleted -= RequestFollowUp;
+                followUp = session.RequestSaveAsync();
+                duplicate = session.RequestSaveAsync();
+            }
+        }
+
+        sealed class HeldWriteCompletion : SynchronizationContext
+        {
+            internal readonly TaskCompletionSource<Action> Posted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public override void Post(SendOrPostCallback callback, object state)
+                => Posted.SetResult(() => callback(state));
+        }
+
+        [Test]
+        public void PauseJoinsWorkerAndFinishesQueuedBatchBeforeReturning()
+        {
+            RegisterTwoModels();
+            var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+            SavenManager.SaveOnPause = true;
+            lifecycle.SendMessage("OnApplicationPause", false);
+            var path = _store.FilePath;
+            var main = Thread.CurrentThread;
+            var writes = new ConcurrentQueue<(SavenSaveTrigger trigger, int thread)>();
+            var heldCompletion = new HeldWriteCompletion();
+            using var locked = new ManualResetEventSlim();
+            var dispatch = 0;
+            var observedWait = false;
+            Task lateBatch = null, duplicate = null, afterPause = null;
+            SavenManager.GetState<Model>().BeforeSave += () => SavenManager.Get<Model>().Level++;
+            var batchStarts = new List<int>();
+            SavenManager.BeforeSaveAll += () =>
+            {
+                var model = SavenManager.Get<Model>();
+                batchStarts.Add(model.Level);
+                model.Level += 10;
+            };
+            SavenManager.SaveCompleted += RequestWhileJoining;
+            var levelBeforePause = -1;
+            SavenManager.BeforePauseSave += () =>
+            {
+                levelBeforePause = SavenManager.Get<Model>().Level;
+                SavenManager.Get<Model>().Level = 100;
+            };
+            SavenManager.PauseSaveCompleted += success =>
+            {
+                if (success)
+                    afterPause = SavenManager.SaveAsync<Model>();
+            };
+            SaveStoreEditor.EditorActivityObserved += Observe;
+            try
+            {
+                var context = SynchronizationContext.Current;
+                Task first;
+                SynchronizationContext.SetSynchronizationContext(heldCompletion);
+                try
+                {
+                    first = SavenManager.SaveAsync<Model>();
+                }
+                finally
+                {
+                    SynchronizationContext.SetSynchronizationContext(context);
+                }
+                Assert.That(locked.Wait(TimeSpan.FromSeconds(5)), Is.True, "Writer did not hold SyncRoot.");
+                var batch = SavenManager.SaveAllAsync();
+                Assert.That(SavenManager.SaveAllAsync(), Is.SameAs(batch));
+                var single = SavenManager.SaveAsync<Model>();
+                Volatile.Write(ref dispatch, 1);
+                lifecycle.SendMessage("OnApplicationPause", true);
+                Volatile.Write(ref dispatch, 2);
+
+                Assert.That(observedWait, Is.True, "Pause did not block while the writer held SyncRoot.");
+                Assert.That(lateBatch, Is.Not.Null.And.Not.SameAs(batch));
+                Assert.That(duplicate, Is.SameAs(lateBatch));
+                Assert.That(afterPause, Is.Not.Null);
+                foreach (var task in new[] { first, batch, single, lateBatch, afterPause })
+                    Assert.That(task.IsCompletedSuccessfully, Is.True);
+                Assert.That(batchStarts, Is.EqualTo(new[] { 1, 13, 100 }));
+                Assert.That(levelBeforePause, Is.EqualTo(24));
+                Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(112));
+                Assert.That(writes.Select(write => write.trigger), Is.EqualTo(new[]
+                {
+                    SavenSaveTrigger.Manual, SavenSaveTrigger.Manual, SavenSaveTrigger.Manual,
+                    SavenSaveTrigger.Manual, SavenSaveTrigger.Pause, SavenSaveTrigger.Manual
+                }));
+                Assert.That(writes.First().thread, Is.Not.EqualTo(main.ManagedThreadId));
+                Assert.That(writes.Skip(1).Select(write => write.thread), Is.All.EqualTo(main.ManagedThreadId));
+                Assert.That(heldCompletion.Posted.Task.Wait(TimeSpan.FromSeconds(5)), Is.True);
+                heldCompletion.Posted.Task.Result();
+                Assert.That(writes.Count, Is.EqualTo(6), "A posted completion replayed a joined write.");
+            }
+            finally
+            {
+                Volatile.Write(ref dispatch, 2);
+                SaveStoreEditor.EditorActivityObserved -= Observe;
+                SavenManager.SaveCompleted -= RequestWhileJoining;
+                SavenManager.GetInitializedService().FlushBackgroundWrites();
+            }
+
+            void RequestWhileJoining(Type type, bool succeeded)
+            {
+                SavenManager.SaveCompleted -= RequestWhileJoining;
+                lateBatch = SavenManager.SaveAllAsync();
+                duplicate = SavenManager.SaveAllAsync();
+            }
+
+            void Observe(SaveStoreEditor.EditorSaveActivity activity)
+            {
+                if (activity.Path != path || !activity.Trigger.HasValue)
+                    return;
+                writes.Enqueue((activity.Trigger.Value, Thread.CurrentThread.ManagedThreadId));
+                if (writes.Count != 1 || !Monitor.IsEntered(SaveFileStorage.SyncRoot))
+                    return;
+                locked.Set();
+                // Release only once the game thread has entered a blocking wait inside SendMessage.
+                observedWait = SpinWait.SpinUntil(() => Volatile.Read(ref dispatch) == 2 ||
+                    (Volatile.Read(ref dispatch) == 1 && (main.ThreadState & ThreadState.WaitSleepJoin) != 0),
+                    TimeSpan.FromSeconds(10)) && Volatile.Read(ref dispatch) == 1;
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task IntervalBatchPreservesWriteThreadsForReentrantManualSave(bool waitForPriorSave)
+        {
+            RegisterTwoModels();
+            var service = SavenManager.GetInitializedService();
+            var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+            var main = Thread.CurrentThread.ManagedThreadId;
+            var path = _store.FilePath;
+            var writes = new ConcurrentQueue<(SavenSaveTrigger trigger, int thread)>();
+            Task followUp = null;
+            service.BeforeSaveAll += RequestFollowUp;
+            SaveStoreEditor.EditorActivityObserved += Observe;
+            try
+            {
+                var first = waitForPriorSave ? service.SaveAsync<Model>() : Task.CompletedTask;
+                // The worker completion is posted to this thread and cannot run before the interval request.
+                typeof(SavenLifecycle).GetMethod("SaveFromLifecycle", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(lifecycle, new object[] { SavenSaveTrigger.AutoSave });
+                await first;
+                Assert.That(followUp, Is.Not.Null);
+                await followUp;
+
+                Assert.That(writes.Select(write => write.trigger), Is.EqualTo(waitForPriorSave
+                    ? new[] { SavenSaveTrigger.Manual, SavenSaveTrigger.AutoSave, SavenSaveTrigger.Manual }
+                    : new[] { SavenSaveTrigger.AutoSave, SavenSaveTrigger.Manual }));
+                foreach (var write in writes)
+                    Assert.That(write.thread == main, Is.EqualTo(write.trigger == SavenSaveTrigger.AutoSave));
+            }
+            finally
+            {
+                service.BeforeSaveAll -= RequestFollowUp;
+                SaveStoreEditor.EditorActivityObserved -= Observe;
+                service.FlushBackgroundWrites();
+            }
+
+            void RequestFollowUp() => followUp = service.SaveAsync<Model>();
+
+            void Observe(SaveStoreEditor.EditorSaveActivity activity)
+            {
+                if (activity.Path == path && activity.Trigger.HasValue)
+                    writes.Enqueue((activity.Trigger.Value, Thread.CurrentThread.ManagedThreadId));
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void LifecycleSaveDrainsReentrantSinglesAndBatchesInOrder(bool pause)
+        {
+            RegisterTwoModels();
+            var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+            lifecycle.SendMessage("OnApplicationPause", false);
+            SavenManager.SaveOnPause = true;
+            var service = SavenManager.GetInitializedService();
+            var model = service.Get<Model>();
+            var second = service.Get<SecondModel>();
+            var main = Thread.CurrentThread.ManagedThreadId;
+            var firstPath = _store.FilePath;
+            var secondPath = _secondStore.FilePath;
+            var writes = new ConcurrentQueue<(bool first, SavenSaveTrigger trigger, int thread)>();
+            var singles = new List<Task>();
+            var batches = new List<Task>();
+            var notifications = 0;
+            SavenManager.BeforeSaveAll += () => second.Level = model.Level += 10;
+            service.GetState<Model>().BeforeSave += () => model.Level++;
+            service.SaveCompleted += RequestFollowUps;
+            SaveStoreEditor.EditorActivityObserved += Observe;
+            try
+            {
+                if (pause)
+                    lifecycle.SendMessage("OnApplicationPause", true);
+                else
+                    lifecycle.SendMessage("OnApplicationQuit");
+
+                Assert.That(singles, Has.Count.EqualTo(3));
+                Assert.That(batches, Has.Count.EqualTo(3));
+                Assert.That(singles[1], Is.SameAs(singles[0]));
+                Assert.That(singles[2], Is.Not.SameAs(singles[0]));
+                Assert.That(batches[1], Is.SameAs(batches[0]));
+                Assert.That(batches[2], Is.Not.SameAs(batches[0]));
+                foreach (var task in singles.Concat(batches))
+                    Assert.That(task.IsCompletedSuccessfully, Is.True);
+                var trigger = pause ? SavenSaveTrigger.Pause : SavenSaveTrigger.Quit;
+                var manual = SavenSaveTrigger.Manual;
+                Assert.That(writes, Is.EqualTo(new[]
+                {
+                    (true, trigger, main), (false, trigger, main), (true, manual, main),
+                    (true, manual, main), (false, manual, main), (true, manual, main),
+                    (true, manual, main), (false, manual, main)
+                }));
+                Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(35));
+                Assert.That(_secondStore.TryLoad<SecondModel>(out var secondSaved, out _), Is.True);
+                Assert.That(secondSaved.Level, Is.EqualTo(34));
+            }
+            finally
+            {
+                service.SaveCompleted -= RequestFollowUps;
+                SaveStoreEditor.EditorActivityObserved -= Observe;
+                service.FlushBackgroundWrites();
+            }
+
+            void RequestFollowUps(Type type, bool succeeded)
+            {
+                if (type != typeof(Model) || !succeeded)
+                    return;
+                switch (++notifications)
+                {
+                    case 1:
+                        singles.Add(service.SaveAsync<Model>());
+                        singles.Add(SavenManager.SaveAsync<Model>());
+                        batches.Add(service.SaveAllAsync());
+                        batches.Add(SavenManager.SaveAllAsync());
+                        singles.Add(service.SaveAsync<Model>());
+                        break;
+                    case 2:
+                        // The first follow-up completes with a batch and a single still queued.
+                        batches.Add(service.SaveAllAsync());
+                        break;
+                }
+            }
+
+            void Observe(SaveStoreEditor.EditorSaveActivity activity)
+            {
+                if (activity.Trigger.HasValue && (activity.Path == firstPath || activity.Path == secondPath))
+                    writes.Enqueue((activity.Path == firstPath, activity.Trigger.Value, Thread.CurrentThread.ManagedThreadId));
+            }
+        }
+#endif
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public async Task FireAndForgetReportsSavedFilesAndLogsFailure(bool serviceApi, bool all)
+        {
+            RegisterTwoModels();
+            var service = SavenManager.GetInitializedService();
+            var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var results = new List<bool>();
+            SavenManager.SaveCompleted += (_, success) =>
+            {
+                results.Add(success);
+                if (results.Count == (all ? 2 : 1))
+                    completed.TrySetResult(true);
+            };
+            SavenManager.Get<Model>().Level = 5;
+            Invoke();
+            await completed.Task;
+            Assert.That(results, Is.All.True);
+            Assert.That(_store.TryLoad<Model>(out var data, out _), Is.True);
+            Assert.That(data.Level, Is.EqualTo(5));
+            Assert.That(File.Exists(_secondStore.FilePath), Is.EqualTo(all));
+
+            results.Clear();
+            completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Force a real worker I/O failure on both destinations. Keep the recovery UI out of this API test.
+            Object.FindFirstObjectByType<SavenLifecycle>().enabled = false;
+            var temporary = _store.TemporaryFilePath;
+            var alternate = Path.Combine(Path.GetDirectoryName(temporary), SaveStore.RecoveryDirectoryName,
+                Path.GetFileName(temporary));
+            var logged = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Application.logMessageReceived += ObserveLog;
+            try
+            {
+                Directory.CreateDirectory(temporary);
+                Directory.CreateDirectory(alternate);
+                LogAssert.Expect(LogType.Exception, new Regex("IOException|UnauthorizedAccessException"));
+                Invoke();
+                var reported = Task.WhenAll(completed.Task, logged.Task);
+                Assert.That(await Task.WhenAny(reported, Task.Delay(5000)), Is.SameAs(reported));
+                Assert.That(results, Is.EquivalentTo(all ? new[] { false, true } : new[] { false }));
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.True);
+            }
+            finally
+            {
+                Application.logMessageReceived -= ObserveLog;
+                if (Directory.Exists(temporary))
+                    Directory.Delete(temporary);
+                if (Directory.Exists(alternate))
+                    Directory.Delete(alternate);
+            }
+
+            void ObserveLog(string message, string stack, LogType type)
+            {
+                if (type == LogType.Exception && SavenManager.PendingStorageSaveError is { } error &&
+                    message.Contains(error.Message))
+                    logged.TrySetResult(true);
+            }
+
+            void Invoke()
+            {
+                if (serviceApi)
+                {
+                    if (all) service.SaveAll();
+                    else service.Save<Model>();
+                }
+                else
+                {
+                    if (all) SavenManager.SaveAll();
+                    else SavenManager.Save<Model>();
+                }
+            }
+        }
+
+        static IEnumerator WaitForSave(Task save)
+        {
+            yield return new WaitUntil(() => save.IsCompleted);
+            save.GetAwaiter().GetResult();
+        }
 
         void RegisterTwoModels()
         {

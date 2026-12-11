@@ -47,6 +47,36 @@ namespace Saven.Tests
             Assert.That(loaded.Data.Level, Is.EqualTo(5));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ManualRequestCompletesOnCallerInEditMode(bool all)
+        {
+            var service = new SavenService();
+            service.Register(_store, () => new Snapshot { Level = 5 });
+            service.Initialize();
+            var path = _store.FilePath;
+            var writtenOn = -1;
+            SaveStoreEditor.EditorActivityObserved += Observe;
+            try
+            {
+                var save = all ? service.SaveAllAsync() : service.SaveAsync<Snapshot>();
+                Assert.That(save.IsCompletedSuccessfully, Is.True);
+                Assert.That(writtenOn, Is.EqualTo(Environment.CurrentManagedThreadId));
+                Assert.That(_store.TryLoad<Snapshot>(out var saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(5));
+            }
+            finally
+            {
+                SaveStoreEditor.EditorActivityObserved -= Observe;
+            }
+
+            void Observe(SaveStoreEditor.EditorSaveActivity activity)
+            {
+                if (activity.Path == path && activity.Trigger == SavenSaveTrigger.Manual)
+                    writtenOn = Environment.CurrentManagedThreadId;
+            }
+        }
+
         [Test]
         public void InitializeReportsRecoveryFromBackupAndFirstSavePreservesIt()
         {
