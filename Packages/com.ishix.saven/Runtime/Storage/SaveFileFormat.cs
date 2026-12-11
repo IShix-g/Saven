@@ -11,7 +11,7 @@ namespace Saven
     sealed class SaveFileFormat
     {
         const uint _magic = 0x4E455653;
-        const int _formatVersion = 1;
+        const int _formatVersion = 3;
         const int _encryptedFormatVersion = 2;
         const int _hashLength = 32;
 
@@ -94,71 +94,71 @@ namespace Saven
         internal bool IsProtected => _encryptWrites;
 #endif
 
+        internal bool RequiresCallerThread => _protector != null || _editorJson;
+
         internal byte[] PrepareSnapshot<T>(T data) where T : class
         {
             if (data == null)
                 throw new ArgumentNullException(nameof(data));
 
             var payload = _editorJson
-                ? ((ISavenJsonSerializer)_serializer).SerializeIndented(new EditorSaveDocument<T> { schemaVersion = _schemaVersion, data = data })
+                ? ((ISavenJsonSerializer)_serializer).SerializeIndented(new EditorSaveBody<T> { data = data })
                 : _serializer.Serialize(data);
             if (payload == null || payload.Length == 0)
                 throw new InvalidDataException("The serializer returned an empty save.");
-            return _encryptWrites ? Protect(payload) : payload;
+            return payload;
         }
 
-        internal void Write(Stream stream, byte[] payload)
+        internal byte[] Encode(byte[] payload, long count)
         {
-            using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+            var utcTicks = DateTime.UtcNow.Ticks;
             if (_editorJson)
-                writer.Write(payload);
-            else if (!_encryptWrites)
-                WritePlain(writer, payload);
-            else
             {
-                writer.Write(_magic);
-                writer.Write(_encryptedFormatVersion);
-                writer.Write(payload);
+                // The captured object already contains the data field (including top-level array models).
+                // Insert the metadata at publication without invoking the model's serializer again.
+                var openingBrace = Array.IndexOf(payload, (byte)'{');
+                if (openingBrace < 0 || Array.IndexOf(payload, (byte)'"', openingBrace + 1) < 0)
+                    throw new InvalidDataException("The Editor JSON serializer returned no data field.");
+                var header = FormattableString.Invariant(
+                    $"{{\n    \"schemaVersion\": {_schemaVersion},\n    \"saveCount\": {count},\n    \"savedUtcTicks\": {utcTicks},");
+                using var document = new MemoryStream();
+                using var writer = new BinaryWriter(document);
+                writer.Write(Encoding.UTF8.GetBytes(header));
+                writer.Write(payload, openingBrace + 1, payload.Length - openingBrace - 1);
+                return document.ToArray();
             }
+
+            var headerLength = sizeof(uint) + 3 * sizeof(int) + 2 * sizeof(long) + sizeof(byte) + _serializerId.Length + _hashLength;
+            var plaintext = new byte[checked(headerLength + payload.Length)];
+            using (var writer = new BinaryWriter(new MemoryStream(plaintext)))
+                WritePlain(writer, payload, count, utcTicks);
+            if (!_encryptWrites)
+                return plaintext;
+
+            var encrypted = _protector.Encrypt(plaintext);
+            if (encrypted == null || encrypted.Length == 0)
+                throw new InvalidDataException("The save protector returned no data.");
+            using var envelope = new MemoryStream(checked(2 * sizeof(int) + encrypted.Length));
+            using var outer = new BinaryWriter(envelope);
+            outer.Write(_magic);
+            outer.Write(_encryptedFormatVersion);
+            outer.Write(encrypted);
+            return envelope.GetBuffer();
         }
 
-        internal T Read<T>(Stream stream) where T : class => Read<T>(stream, out _);
+        internal T Read<T>(Stream stream) where T : class => Read<T>(stream, out _, out _);
 
-        internal T Read<T>(Stream stream, out bool migrated) where T : class
+        internal T Read<T>(Stream stream, out bool migrated, out long count) where T : class
         {
-            using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
-            if (_editorJson)
-                return ReadEditorJson<T>(reader, out migrated);
-
             try
             {
-                var version = ReadVersion(reader);
-                if (version == _formatVersion)
-                    return ReadPlain<T>(reader, out migrated);
+                using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+                if (_editorJson)
+                    return ReadEditorJson<T>(ReadRemaining(reader), out migrated, out count);
 
-                if (version == _encryptedFormatVersion)
-                {
-                    if (_protector == null)
-                        throw new NotSupportedException("This store has no protector for encrypted saves.");
-
-                    var remaining = stream.Length - stream.Position;
-                    if (remaining <= 0 || remaining > int.MaxValue)
-                        throw new InvalidDataException("Invalid encrypted save length.");
-                    var encrypted = reader.ReadBytes((int)remaining);
-                    if (encrypted.Length != remaining)
-                        throw new EndOfStreamException();
-
-                    using var plain = new BinaryReader(new MemoryStream(_protector.Decrypt(encrypted), writable: false));
-                    if (ReadVersion(plain) != _formatVersion)
-                        throw new NotSupportedException("Unsupported encrypted save payload version.");
-                    return ReadPlain<T>(plain, out migrated);
-                }
-
-                throw new NotSupportedException("Unsupported save version.");
-            }
-            catch (DeviceSaveProtector.MissingKeyException ex)
-            {
-                throw new InvalidDataException(ex.Message, ex);
+                using var plain = OpenPlain(reader);
+                count = ReadMetadata(plain).Count;
+                return ReadPlain<T>(plain, out migrated);
             }
             catch (EndOfStreamException ex)
             {
@@ -166,22 +166,83 @@ namespace Saven
             }
         }
 
-        T ReadEditorJson<T>(BinaryReader reader, out bool migrated) where T : class
+        internal (long Count, DateTime SavedUtc) ReadMetadata(Stream stream)
         {
-            var length = checked((int)reader.BaseStream.Length);
-            var payload = reader.ReadBytes(length);
-            if (payload.Length != length)
-                throw new InvalidDataException("The Editor JSON save is incomplete.");
+            try
+            {
+                using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+                if (_editorJson)
+                    return ValidateMetadata(ReadEditorJsonValue<EditorSaveHeader>(ReadRemaining(reader)));
+
+                using var plain = OpenPlain(reader);
+                return ReadMetadata(plain);
+            }
+            catch (EndOfStreamException ex)
+            {
+                throw new InvalidDataException("The save file is incomplete.", ex);
+            }
+        }
+
+        static (long Count, DateTime SavedUtc) ReadMetadata(BinaryReader reader)
+            => ValidateMetadata(reader.ReadInt64(), reader.ReadInt64());
+
+        static (long Count, DateTime SavedUtc) ValidateMetadata(long count, long utcTicks)
+        {
+            if (count < 1 || utcTicks <= 0 || utcTicks > DateTime.MaxValue.Ticks)
+                throw new InvalidDataException("The save count or UTC timestamp is invalid.");
+            return (count, new DateTime(utcTicks, DateTimeKind.Utc));
+        }
+
+        static byte[] ReadRemaining(BinaryReader reader)
+        {
+            var stream = reader.BaseStream;
+            var length = stream.Length - stream.Position;
+            if (length <= 0 || length > int.MaxValue)
+                throw new InvalidDataException("Invalid save length.");
+            var bytes = reader.ReadBytes((int)length);
+            if (bytes.Length != length)
+                throw new EndOfStreamException();
+            return bytes;
+        }
+
+        BinaryReader OpenPlain(BinaryReader reader)
+        {
+            var version = ReadVersion(reader);
+            if (version == _formatVersion)
+                return reader;
+            if (version != _encryptedFormatVersion)
+                throw new NotSupportedException("Unsupported save version.");
+            if (_protector == null)
+                throw new NotSupportedException("This store has no protector for encrypted saves.");
+
+            byte[] plaintext;
+            try
+            {
+                plaintext = _protector.Decrypt(ReadRemaining(reader));
+            }
+            catch (DeviceSaveProtector.MissingKeyException ex)
+            {
+                throw new InvalidDataException(ex.Message, ex);
+            }
+            var plain = new BinaryReader(new MemoryStream(plaintext, writable: false));
+            if (ReadVersion(plain) != _formatVersion)
+                throw new NotSupportedException("Unsupported encrypted save payload version.");
+            return plain;
+        }
+
+        T ReadEditorJson<T>(byte[] payload, out bool migrated, out long count) where T : class
+        {
             migrated = false;
             if (_migrations.Count != 0)
             {
-                var version = ReadEditorJsonValue<EditorSaveVersion>(payload)?.schemaVersion ?? 0;
-                ValidateEditorSchema(version);
-                var migrate = FindMigration<T>(version);
+                var header = ReadEditorJsonValue<EditorSaveHeader>(payload);
+                count = ValidateMetadata(header).Count;
+                ValidateEditorSchema(header.schemaVersion);
+                var migrate = FindMigration<T>(header.schemaVersion);
                 if (migrate != null)
                 {
                     migrated = true;
-                    return Migrate<T>(version, migrate, payload);
+                    return Migrate<T>(header.schemaVersion, migrate, payload);
                 }
             }
 
@@ -189,6 +250,7 @@ namespace Saven
             if (document.schemaVersion != _schemaVersion)
                 throw new NotSupportedException("The save schema version does not match.");
 
+            count = document.saveCount;
             return document.data;
         }
 
@@ -198,6 +260,7 @@ namespace Saven
             if (document == null || document.data == null)
                 throw new InvalidDataException("The Editor JSON save is missing schema version or data.");
             ValidateEditorSchema(document.schemaVersion);
+            ValidateMetadata(document);
             return document;
         }
 
@@ -225,44 +288,36 @@ namespace Saven
 #endif
         }
 
-        [Serializable]
-        sealed class EditorSaveVersion
-        {
-            // Field name matches the Editor JSON key.
-            public int schemaVersion = 0;
-        }
+        static (long Count, DateTime SavedUtc) ValidateMetadata(EditorSaveHeader header)
+            => ValidateMetadata(header?.saveCount ?? 0, header?.savedUtcTicks ?? 0);
 
+        // Field names match the Editor JSON keys.
         [Serializable]
-        sealed class EditorSaveDocument<T> where T : class
+        sealed class EditorSaveBody<T> where T : class
         {
-            // Field names match the Editor JSON keys.
-            // ReSharper disable InconsistentNaming
-            public int schemaVersion;
             public T data;
-            // ReSharper restore InconsistentNaming
         }
 
-        byte[] Protect(byte[] payload)
+        [Serializable]
+        class EditorSaveHeader
         {
-            var headerLength = sizeof(uint) + 3 * sizeof(int) + sizeof(byte) + _serializerId.Length + _hashLength;
-            var plaintext = new byte[checked(headerLength + payload.Length)];
-            using var stream = new MemoryStream(plaintext);
-            using var writer = new BinaryWriter(stream);
-            WritePlain(writer, payload);
-            writer.Flush();
-            if (stream.Position != plaintext.Length)
-                throw new InvalidOperationException("The serialized save length does not match the expected length.");
-
-            var encrypted = _protector.Encrypt(plaintext);
-            if (encrypted == null || encrypted.Length == 0)
-                throw new InvalidDataException("The save protector returned no data.");
-            return encrypted;
+            public int schemaVersion = 0;
+            public long saveCount = 0;
+            public long savedUtcTicks = 0;
         }
 
-        void WritePlain(BinaryWriter writer, byte[] payload)
+        [Serializable]
+        sealed class EditorSaveDocument<T> : EditorSaveHeader where T : class
+        {
+            public T data = null;
+        }
+
+        void WritePlain(BinaryWriter writer, byte[] payload, long count, long utcTicks)
         {
             writer.Write(_magic);
             writer.Write(_formatVersion);
+            writer.Write(count);
+            writer.Write(utcTicks);
             writer.Write(_schemaVersion);
             writer.Write((byte)_serializerId.Length);
             writer.Write(_serializerId);

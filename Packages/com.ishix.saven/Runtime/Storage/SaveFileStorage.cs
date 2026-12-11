@@ -14,7 +14,22 @@ namespace Saven
         internal static object SyncRoot { get; } = new();
         internal static StringComparer PathComparer { get; } =
             Path.DirectorySeparatorChar == '\\' ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        static readonly HashSet<string> s_recoveredBackupPaths = new(PathComparer);
+        static readonly Dictionary<string, (long Count, bool FromBackup)> s_knownCounts = new(PathComparer);
+        // A prepared protected file must be restamped if another operation changes its predecessor.
+        static readonly Dictionary<string, object> s_pendingWrites = new(PathComparer);
+
+        internal object MarkPendingWrite()
+        {
+            var ticket = new object();
+            s_pendingWrites[FilePath] = ticket;
+            return ticket;
+        }
+
+        internal bool TakePendingWrite(object ticket)
+            => s_pendingWrites.TryGetValue(FilePath, out var current) && current == ticket && s_pendingWrites.Remove(FilePath);
+
+        byte[] _publishedHash;
+        long _publishedCount;
 
         readonly string _directory;
         readonly SaveBackupFiles _backups;
@@ -53,19 +68,89 @@ namespace Saven
             lock (SyncRoot)
             {
                 SaveVerification.Reset();
-                s_recoveredBackupPaths.Clear();
+                s_knownCounts.Clear();
+                s_pendingWrites.Clear();
             }
         }
 
-        internal void SetRecoveredFromBackup(bool recovered)
+        bool UsingRecoveredCount => s_knownCounts.TryGetValue(FilePath, out var known) && known.FromBackup;
+
+        internal void RememberCount(long? count, bool fromBackup = false)
         {
-            if (recovered)
-            {
+            if (fromBackup)
                 SaveVerification.Cancel(FilePath);
-                s_recoveredBackupPaths.Add(FilePath);
-            }
+            if (fromBackup || UsingRecoveredCount)
+                s_pendingWrites.Remove(FilePath);
+
+            if (count.HasValue)
+                s_knownCounts[FilePath] = (count.Value, fromBackup);
             else
-                s_recoveredBackupPaths.Remove(FilePath);
+                s_knownCounts.Remove(FilePath);
+        }
+
+        internal void ClearRecoverySelection()
+        {
+            if (UsingRecoveredCount)
+                RememberCount(null);
+        }
+
+        internal long CurrentCount(out ExceptionDispatchInfo readFailure)
+        {
+            readFailure = null;
+            var hasKnownCount = s_knownCounts.TryGetValue(FilePath, out var known);
+            if (known.FromBackup)
+                return known.Count;
+
+            long? primary;
+            try
+            {
+                primary = ReadCount(FilePath);
+            }
+            catch (Exception error) when (hasKnownCount && SaveStore.IsWriteFailure(error))
+            {
+                // Only a confirmed predecessor can be published to Recovery while the primary is inaccessible.
+                readFailure = ExceptionDispatchInfo.Capture(error);
+                return known.Count;
+            }
+
+            RememberCount(primary);
+            if (primary.HasValue)
+                return primary.Value;
+
+            foreach (var path in _backups.GetCandidates().Append(BackupPath))
+            {
+                var count = ReadCount(path);
+                if (count.HasValue)
+                    return count.Value;
+            }
+            return 0;
+        }
+
+        long? ReadCount(string path)
+        {
+            // A directory has no save header. Let the write handle the destination conflict.
+            if (Directory.Exists(path))
+                return null;
+
+            try
+            {
+                using var stream = File.OpenRead(path);
+                // Repeated protected writes need no key access to read back our own unchanged file.
+                if (Format.RequiresCallerThread && _publishedHash != null)
+                {
+                    using var hash = SHA256.Create();
+                    if (hash.ComputeHash(stream).AsSpan().SequenceEqual(_publishedHash))
+                        return _publishedCount;
+                    stream.Position = 0;
+                }
+                return Format.ReadMetadata(stream).Count;
+            }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException
+                or InvalidDataException or NotSupportedException)
+            {
+                // Explicit saves may replace corrupt or incompatible files, keeping the previous bytes as backup.
+                return null;
+            }
         }
 
         internal void Delete()
@@ -83,11 +168,12 @@ namespace Saven
             {
                 // The files share a directory, so there is nothing to delete.
             }
-            s_recoveredBackupPaths.Remove(FilePath);
+            s_knownCounts.Remove(FilePath);
+            s_pendingWrites.Remove(FilePath);
             LoadFailureBlockingSave = null;
         }
 
-        internal void ArchiveAndWrite(byte[] payload)
+        internal void ArchiveAndWrite(byte[] bytes, long count)
         {
             SaveVerification.Cancel(FilePath);
             var backups = _backups.GetCandidates().Append(BackupPath).ToArray();
@@ -118,7 +204,7 @@ namespace Saven
                 }
             }
 
-            Write(payload, archivedBackups: backups);
+            Write(bytes, count, archivedBackups: backups);
         }
 
         internal void ThrowIfLoadBlocksSave()
@@ -127,7 +213,7 @@ namespace Saven
                 LoadFailureBlockingSave.Throw();
         }
 
-        internal void Write(byte[] payload, string editorBackupPath = null, bool completeFile = false,
+        internal void Write(byte[] bytes, long count, string editorBackupPath = null,
             string[] archivedBackups = null, bool validateBeforePublishing = false, bool allowRenameRecovery = false, bool createOnly = false)
         {
             var previousVerification = SaveVerification.Find(FilePath);
@@ -144,20 +230,17 @@ namespace Saven
                     temporaryCreated = true;
                     using var hashingStream = hash == null ? null : new CryptoStream(stream, hash, CryptoStreamMode.Write, leaveOpen: true);
                     var destination = hashingStream ?? (Stream)stream;
-                    if (completeFile)
-                        destination.Write(payload, 0, payload.Length);
-                    else
-                        Format.Write(destination, payload);
+                    destination.Write(bytes, 0, bytes.Length);
                     hashingStream?.FlushFinalBlock();
                     stream.Flush(flushToDisk: true);
                 }
 
                 if (validateBeforePublishing)
-                    ValidateStagedFile(payload, completeFile, hash.Hash);
+                    ValidateStagedFile(bytes, hash.Hash);
 
                 if (!createOnly && File.Exists(FilePath))
                 {
-                    var backupPath = editorBackupPath ?? (archivedBackups != null || s_recoveredBackupPaths.Contains(FilePath) ? null
+                    var backupPath = editorBackupPath ?? (archivedBackups != null || UsingRecoveredCount ? null
                         : _verifyAfterSave ? _backups.NextCandidatePath(previousVerification?.Verified == true)
                         : BackupPath);
                     try
@@ -168,7 +251,7 @@ namespace Saven
                         (error is not IOException ioError || !SavenStorageFullException.IsDiskFull(ioError)))
                     {
                         if (!validateBeforePublishing)
-                            ValidateStagedFile(payload, completeFile, hash?.Hash);
+                            ValidateStagedFile(bytes, hash?.Hash);
 
                         // Keep a normal recovery candidate if the process stops before publishing the staged file.
                         var archive = _backups.NextCandidatePath(previousVerification?.Verified == true);
@@ -196,7 +279,13 @@ namespace Saven
                     }
                 }
 
-                s_recoveredBackupPaths.Remove(FilePath);
+                s_pendingWrites.Remove(FilePath);
+                if (Format.RequiresCallerThread)
+                {
+                    _publishedHash = hash?.Hash ?? SaveFileFormat.ComputeHash(bytes);
+                    _publishedCount = count;
+                }
+                RememberCount(count);
                 LoadFailureBlockingSave = null;
                 SaveVerification.Cancel(FilePath);
                 if (_verifyAfterSave)
@@ -220,26 +309,15 @@ namespace Saven
             }
         }
 
-        void ValidateStagedFile(byte[] payload, bool completeFile, byte[] expectedHash)
+        void ValidateStagedFile(byte[] bytes, byte[] expectedHash)
         {
-            if (expectedHash == null)
-            {
-                using var hash = SHA256.Create();
-                using var stream = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write, leaveOpen: true);
-                if (completeFile)
-                    stream.Write(payload, 0, payload.Length);
-                else
-                    Format.Write(stream, payload);
-                stream.FlushFinalBlock();
-                expectedHash = hash.Hash;
-            }
-
+            expectedHash ??= SaveFileFormat.ComputeHash(bytes);
             if (!SavedFileVerifier.MatchesHash(File.OpenRead(TemporaryPath), expectedHash, () => false))
                 throw new IOException("The staged save failed verification.");
         }
 
         internal T ReadWithRecovery<T>(out SavenLoadStatus status, out InvalidDataException primaryError,
-            out string recoveryPath, out bool migrated, bool recoverOrphanedTemporary) where T : class
+            out string recoveryPath, out bool migrated, out long count, bool recoverOrphanedTemporary) where T : class
         {
             status = SavenLoadStatus.Loaded;
             primaryError = null;
@@ -247,7 +325,7 @@ namespace Saven
             migrated = false;
             try
             {
-                var data = Read<T>(FilePath, out migrated);
+                var data = Read<T>(FilePath, out migrated, out count);
                 if (data != null)
                     return data;
             }
@@ -261,7 +339,7 @@ namespace Saven
             {
                 try
                 {
-                    var recovered = Read<T>(candidate, out migrated);
+                    var recovered = Read<T>(candidate, out migrated, out count);
                     if (recovered != null)
                     {
                         status = SavenLoadStatus.RecoveredFromBackup;
@@ -278,7 +356,7 @@ namespace Saven
 
             try
             {
-                var backup = Read<T>(BackupPath, out migrated);
+                var backup = Read<T>(BackupPath, out migrated, out count);
                 if (backup != null)
                 {
                     status = SavenLoadStatus.RecoveredFromBackup;
@@ -293,13 +371,14 @@ namespace Saven
 
             if (primaryError != null && invalidCandidate)
             {
-                var temporary = ReadTemporary<T>(out migrated);
+                var temporary = ReadTemporary<T>(out migrated, out count);
                 if (temporary != null)
                 {
                     if (File.Exists(FilePath))
                         File.Replace(TemporaryPath, FilePath, null);
                     else
                         File.Move(TemporaryPath, FilePath);
+                    s_pendingWrites.Remove(FilePath);
                     SaveVerification.Cancel(FilePath);
                     status = SavenLoadStatus.RecoveredFromTemporary;
                     recoveryPath = TemporaryPath;
@@ -316,7 +395,7 @@ namespace Saven
                 T staged;
                 try
                 {
-                    staged = Read<T>(TemporaryPath, out migrated);
+                    staged = Read<T>(TemporaryPath, out migrated, out count);
                 }
                 catch (InvalidDataException error) when (error.InnerException is not
                     (DeviceSaveProtector.MissingKeyException or DeviceSaveProtector.AuthenticationException))
@@ -327,11 +406,13 @@ namespace Saven
                     Debug.LogWarning($"Saven: Archived incomplete temporary save '{Path.GetFileName(TemporaryPath)}'.");
                     staged = null;
                     migrated = false;
+                    count = 0;
                 }
 
                 if (staged != null)
                 {
                     File.Move(TemporaryPath, FilePath);
+                    s_pendingWrites.Remove(FilePath);
                     SaveVerification.Cancel(FilePath);
                     status = SavenLoadStatus.RecoveredFromTemporary;
                     recoveryPath = TemporaryPath;
@@ -340,25 +421,28 @@ namespace Saven
             }
 
             status = SavenLoadStatus.NoSave;
+            count = 0;
             return null;
         }
 
-        T ReadTemporary<T>(out bool migrated) where T : class
+        T ReadTemporary<T>(out bool migrated, out long count) where T : class
         {
             try
             {
-                return Read<T>(TemporaryPath, out migrated);
+                return Read<T>(TemporaryPath, out migrated, out count);
             }
             catch (InvalidDataException)
             {
                 migrated = false;
+                count = 0;
                 return null;
             }
         }
 
-        T Read<T>(string path, out bool migrated) where T : class
+        T Read<T>(string path, out bool migrated, out long count) where T : class
         {
             migrated = false;
+            count = 0;
             FileStream stream;
             try
             {
@@ -374,7 +458,7 @@ namespace Saven
             }
 
             using (stream)
-                return Format.Read<T>(stream, out migrated);
+                return Format.Read<T>(stream, out migrated, out count);
         }
     }
 }
