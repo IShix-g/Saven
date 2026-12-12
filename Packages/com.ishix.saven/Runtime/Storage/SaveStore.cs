@@ -195,8 +195,7 @@ namespace Saven
                 if (!_cloudSync.CanConfirm(previous, uploadedBinary, identity))
                     return false;
 
-                if (identity != previous.Base)
-                    _cloudSync.Write(previous, new CloudSyncStorage.State(previous.ResetGeneration, identity));
+                _cloudSync.ConfirmUpload(previous, identity);
                 return true;
             }
         }

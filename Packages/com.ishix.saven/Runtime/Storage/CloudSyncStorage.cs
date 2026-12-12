@@ -146,7 +146,18 @@ namespace Saven
             }
         }
 
-        internal void Write(State previous, State next) => Write(previous.Exists, next);
+        internal void ConfirmUpload(State previous, (long, long) identity)
+        {
+            var pending = IsRestorePending();
+            if (identity == previous.Base)
+            {
+                if (pending)
+                    File.Delete(_restorePendingPath);
+                return;
+            }
+
+            Write(previous.Exists, new State(previous.ResetGeneration, identity), resolvePending: pending);
+        }
 
         internal void Restore(State previous, State next, Action publishSave)
             => Write(previous.Exists, next, publishSave, restoring: true);
@@ -157,11 +168,11 @@ namespace Saven
             Write(exists, new State(Guid.NewGuid(), null), removeSave);
         }
 
-        void Write(bool replace, State next, Action publishSave = null, bool restoring = false)
+        void Write(bool replace, State next, Action publishSave = null, bool restoring = false, bool resolvePending = false)
         {
             Directory.CreateDirectory(_directory);
             var stagingPath = Path.Combine(_directory, Guid.NewGuid().ToString("N") + ".tmp");
-            var rollbackPath = replace && publishSave != null ? stagingPath + ".rollback" : null;
+            var rollbackPath = replace && (publishSave != null || resolvePending) ? stagingPath + ".rollback" : null;
             var created = false;
             var clearPending = false;
             try
@@ -192,15 +203,16 @@ namespace Saven
                 else
                     File.Move(stagingPath, _statePath);
 
-                // Publish the sidecar first, while the existing save is still untouched.
-                // A save failure restores the previous record before leaving the storage lock.
+                // Publish the sidecar first. If completing the operation fails, restore the previous record.
                 try
                 {
                     publishSave?.Invoke();
+                    if (resolvePending)
+                        File.Delete(_restorePendingPath);
                     if (publishSave != null)
                         clearPending = true;
                 }
-                catch (Exception saveError)
+                catch (Exception publishError)
                 {
                     try
                     {
@@ -214,7 +226,7 @@ namespace Saven
                         rollbackPath = null; // Retain the original record for recovery.
                         clearPending = false;
                         throw new IOException("Could not roll back the Saven cloud sync record.",
-                            new AggregateException(saveError, rollbackError));
+                            new AggregateException(publishError, rollbackError));
                     }
                     throw;
                 }

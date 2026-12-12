@@ -554,11 +554,9 @@ namespace Saven.Tests
             var identity = ReadMetadata(downloaded);
 
             // Recreate the on-disk state after publishing the new base, before removing the restore marker.
-            var pendingPath = Path.Combine(Path.GetDirectoryName(SyncRecordPath(store)), "restore-pending");
-            File.WriteAllBytes(pendingPath, Array.Empty<byte>());
             var sync = new CloudSyncStorage(store.FilePath);
-            var previous = sync.Read();
-            sync.Write(previous, new CloudSyncStorage.State(previous.ResetGeneration, (identity.Count, identity.SavedUtc.Ticks)));
+            sync.ConfirmUpload(sync.Read(), (identity.Count, identity.SavedUtc.Ticks));
+            File.WriteAllBytes(RestorePendingPath(store), Array.Empty<byte>());
             if (bodyPublished)
                 File.Copy(sourceStore.FilePath, store.FilePath, overwrite: true);
 
@@ -574,6 +572,82 @@ namespace Saven.Tests
             Assert.That(reopened.GetCloudSyncStatus<Progress>(downloaded), Is.EqualTo(SavenCloudSyncStatus.InSync));
             await reopened.SaveAsync<Progress>();
             Assert.That(reopened.GetCloudSyncStatus<Progress>(downloaded), Is.EqualTo(SavenCloudSyncStatus.LocalAhead));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ConfirmingLocalUploadResolvesAnInterruptedRestore(bool saveBeforeConfirmation)
+        {
+            var downloaded = await MakeBinary();
+            var store = CreateStore("target");
+            var target = Open(store);
+            await target.RestoreFromCloudBinaryAsync<Progress>(downloaded);
+            target.Get<Progress>().Coins = 13;
+            await target.SaveAsync<Progress>();
+            if (!saveBeforeConfirmation)
+            {
+                // Leave the marker with a base that already identifies the chosen local save.
+                Assert.That(target.TryGetCloudSaveBinary<Progress>(out var shared), Is.True);
+                Assert.That(target.MarkCloudSynced<Progress>(shared), Is.True);
+            }
+            var pendingPath = RestorePendingPath(store);
+            File.WriteAllBytes(pendingPath, Array.Empty<byte>());
+
+            var reopened = Open(CreateStore("target"));
+            Assert.That(reopened.GetCloudSyncStatus<Progress>(downloaded), Is.EqualTo(SavenCloudSyncStatus.Conflict));
+            Assert.That(reopened.TryGetCloudSaveBinary<Progress>(out var uploaded), Is.True);
+            reopened.Get<Progress>().Coins = 14;
+            if (saveBeforeConfirmation)
+                await reopened.SaveAsync<Progress>();
+            var before = File.ReadAllBytes(store.FilePath);
+            Assert.That(File.Exists(pendingPath), Is.True);
+            Assert.That(reopened.MarkCloudSynced<Progress>(uploaded), Is.True);
+
+            Assert.That(File.Exists(pendingPath), Is.False);
+            Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(before));
+            if (!saveBeforeConfirmation)
+            {
+                Assert.That(reopened.GetCloudSyncStatus<Progress>(uploaded), Is.EqualTo(SavenCloudSyncStatus.InSync));
+                await reopened.SaveAsync<Progress>();
+            }
+            Assert.That(Open(CreateStore("target")).GetCloudSyncStatus<Progress>(uploaded),
+                Is.EqualTo(SavenCloudSyncStatus.LocalAhead));
+        }
+
+        [Test]
+        public async Task InterruptedRestoreSurvivesRejectedUploadAndConfirmationIoFailure()
+        {
+            var downloaded = await MakeBinary();
+            var store = CreateStore("target");
+            var target = Open(store);
+            await target.SaveAsync<Progress>();
+            Assert.That(target.TryGetCloudSaveBinary<Progress>(out var stale), Is.True);
+            await target.ResetAsync<Progress>();
+            await target.RestoreFromCloudBinaryAsync<Progress>(downloaded);
+            target.Get<Progress>().Coins = 13;
+            await target.SaveAsync<Progress>();
+            var pendingPath = RestorePendingPath(store);
+            Directory.CreateDirectory(pendingPath);
+
+            var reopened = Open(CreateStore("target"));
+            Assert.That(reopened.TryGetCloudSaveBinary<Progress>(out var uploaded), Is.True);
+            var before = CaptureFiles();
+            Assert.That(reopened.MarkCloudSynced<Progress>(stale), Is.False);
+            Assert.That(Directory.Exists(pendingPath), Is.True);
+            Assert.That(CaptureFiles(), Is.EqualTo(before));
+
+            var failure = Assert.Catch<Exception>(() => reopened.MarkCloudSynced<Progress>(uploaded));
+            Assert.That(SaveStore.IsWriteFailure(failure), Is.True);
+            Assert.That(Directory.Exists(pendingPath), Is.True);
+            Assert.That(CaptureFiles(), Is.EqualTo(before));
+            Assert.That(reopened.GetCloudSyncStatus<Progress>(downloaded), Is.EqualTo(SavenCloudSyncStatus.Conflict));
+
+            Directory.Delete(pendingPath);
+            File.WriteAllBytes(pendingPath, Array.Empty<byte>());
+            await reopened.SaveAsync<Progress>();
+            Assert.That(reopened.MarkCloudSynced<Progress>(uploaded), Is.True);
+            Assert.That(File.Exists(pendingPath), Is.False);
+            Assert.That(reopened.GetCloudSyncStatus<Progress>(uploaded), Is.EqualTo(SavenCloudSyncStatus.LocalAhead));
         }
 
         [TestCase("mark", false)]
@@ -825,6 +899,9 @@ namespace Saven.Tests
 
         static string SyncRecordPath(SaveStore store)
             => Path.Combine(Path.GetDirectoryName(store.FilePath), ".saven-cloud-sync", FileName, "state");
+
+        static string RestorePendingPath(SaveStore store)
+            => Path.Combine(Path.GetDirectoryName(SyncRecordPath(store)), "restore-pending");
 
         async Task<byte[]> MakeBinary()
         {
