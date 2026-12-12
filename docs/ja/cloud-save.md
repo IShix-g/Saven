@@ -1,6 +1,9 @@
 # クラウドセーブと連携する
 
-Saven は端末とクラウドのセーブを比較し、送信用のデータを作成したり、受信したデータを復元したりできます。通信と再送はアプリで実装します。
+Saven は端末とクラウドのセーブを比較し、送信用のデータを作成したり、受信したデータを復元したりできます。
+
+> [!NOTE]
+> Saven 自体には、クラウドとのデータ送受信機能はありません。ダウンロード、アップロード、通信失敗時の再試行は、ご利用のクラウド SDK などを使ってアプリ側で実装してください。
 
 [同期状態の一覧](#同期状態の見方) · [送信のタイミング](#アップロード) · [リセット後の扱い](#同期点とリセット) · [旧形式からの移行](#旧形式のクラウドデータから引っ越す)
 
@@ -19,7 +22,7 @@ Saven は端末とクラウドのセーブを比較し、送信用のデータ�
 **転送用のデータは平文です。** 端末の **Encrypt Saves** を有効にしていても同じです。[転送時の暗号化](#暗号化)
 
 ```csharp
-var cloudBinary = await cloud.DownloadAsync(); // 通信失敗時は例外
+var cloudBinary = await cloud.DownloadAsync(); // ご利用のクラウド SDK でセーブデータを取得
 var status = SavenManager.GetCloudSyncStatus<PlayerProgress>(cloudBinary);
 
 if (status is SavenCloudSyncStatus.CloudOnly or SavenCloudSyncStatus.CloudAhead)
@@ -29,7 +32,7 @@ if (status is SavenCloudSyncStatus.CloudOnly or SavenCloudSyncStatus.CloudAhead)
 else if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.LocalAhead)
          && SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
 {
-    await cloud.UploadAsync(binary); // 送信失敗時は例外
+    await cloud.UploadAsync(binary); // ご利用のクラウド SDK でセーブデータを送信
     if (!SavenManager.MarkCloudSynced<PlayerProgress>(binary))
         Debug.LogWarning("同期を記録できませんでした");
 }
