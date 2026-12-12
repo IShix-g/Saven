@@ -311,6 +311,7 @@ namespace Saven.Tests
 
             SavenManager.Register<Model>(_fileName);
             SavenManager.Initialize();
+            Assert.That(SavenManager.TryGetSaveMetadata<Model>(out _, out _), Is.False);
             var lifecycles = Object.FindObjectsByType<SavenLifecycle>(FindObjectsSortMode.None);
             Assert.That(lifecycles, Has.Length.EqualTo(1));
 
@@ -340,6 +341,7 @@ namespace Saven.Tests
                     completions++;
             };
 
+            var beforeSave = DateTime.UtcNow;
             // Simulate Unity's pause callback without changing the Editor's focus.
             lifecycle.SendMessage("OnApplicationPause", false);
             lifecycle.SendMessage("OnApplicationPause", true);
@@ -347,6 +349,10 @@ namespace Saven.Tests
             Assert.That(completions, Is.EqualTo(1));
             Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
             Assert.That(saved.Level, Is.EqualTo(1));
+            Assert.That(SavenManager.TryGetSaveMetadata<Model>(out var count, out var savedUtc), Is.True);
+            Assert.That(count, Is.EqualTo(1));
+            Assert.That(savedUtc.Kind, Is.EqualTo(DateTimeKind.Utc));
+            Assert.That(savedUtc, Is.InRange(beforeSave, DateTime.UtcNow));
 
             lifecycle.SendMessage("OnApplicationPause", false);
             lifecycle.SendMessage("OnApplicationPause", true);

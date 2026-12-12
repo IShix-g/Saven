@@ -223,20 +223,155 @@ namespace Saven.Tests
             AssertLoad(store, 7, recovered: false);
         }
 
-        [TestCase(8)]  // Count follows the inner magic and version.
-        [TestCase(16)] // UTC ticks follow the count.
+        [TestCase(0)] // Count is first in the encrypted header.
+        [TestCase(8)] // UTC ticks follow the count.
         public void EncryptedMetadataTamperingFailsAuthentication(int plaintextOffset)
         {
             var protector = new TestProtector();
             var store = new SaveStore(_directory, _serializer, 1, "save.dat", protector);
             store.Save(new SaveData { Level = 9 });
             var bytes = File.ReadAllBytes(store.FilePath);
-            // The test protector stores a digest followed by the reversed inner file.
-            bytes[bytes.Length - 1 - plaintextOffset] ^= 1;
+            // The test protector stores a digest followed by the reversed plaintext.
+            bytes[EncryptedBodyOffset(bytes) - 1 - plaintextOffset] ^= 1;
             File.WriteAllBytes(store.FilePath, bytes);
+            Assert.That(Assert.Throws<InvalidDataException>(() => Metadata(store.FilePath, protector)).Message,
+                Is.EqualTo("Test ciphertext was modified."));
             var error = Assert.Throws<InvalidDataException>(() => store.TryLoad<SaveData>(out _, out _));
             Assert.That(error.Message, Is.EqualTo("Test ciphertext was modified."));
         }
+
+        [Test]
+        public void EncryptedMetadataOnlyNeedsTheHeaderPrefix()
+        {
+            var protector = new TestProtector();
+            var format = new SaveFileFormat(_serializer, 1, protector, false, true);
+            var now = DateTime.UtcNow;
+            var bytes = format.Encode(format.PrepareSnapshot(new SaveData { Level = 9 }), 12);
+
+            using var prefix = new MemoryStream(bytes, 0, EncryptedBodyOffset(bytes), writable: false);
+            var metadata = format.ReadMetadata(prefix);
+
+            Assert.That(metadata.Count, Is.EqualTo(12));
+            Assert.That(metadata.SavedUtc.Kind, Is.EqualTo(DateTimeKind.Utc));
+            Assert.That(metadata.SavedUtc, Is.InRange(now, DateTime.UtcNow));
+            Assert.That(prefix.Position, Is.EqualTo(prefix.Length));
+            Assert.That(protector.DecryptionCount, Is.EqualTo(1));
+            Assert.That(_serializer.DeserializationCount, Is.Zero);
+        }
+
+        [Test]
+        public void LoadRejectsAnAuthenticHeaderFromADifferentSave()
+        {
+            var protector = new TestProtector();
+            var format = new SaveFileFormat(_serializer, 1, protector, false, true);
+            var first = format.Encode(format.PrepareSnapshot(new SaveData { Level = 7 }), 1);
+            var second = format.Encode(format.PrepareSnapshot(new SaveData { Level = 9 }), 2);
+            var swapped = first.Take(EncryptedBodyOffset(first))
+                .Concat(second.Skip(EncryptedBodyOffset(second))).ToArray();
+
+            using var stream = new MemoryStream(swapped);
+            Assert.That(format.ReadMetadata(stream).Count, Is.EqualTo(1));
+            stream.Position = 0;
+            var error = Assert.Throws<InvalidDataException>(() => format.Read<SaveData>(stream));
+            Assert.That(error.Message, Does.Contain("different save IDs"));
+            Assert.That(_serializer.DeserializationCount, Is.Zero);
+        }
+
+        [Test]
+        public void PublicMetadataQueryAuthenticatesOnlyTheEncryptedHeader()
+        {
+            var protector = new TestProtector();
+            var store = new SaveStore(_directory, _serializer, 1, "metadata.dat", protector);
+            Assert.That(store.TryGetSaveMetadata(out _, out _), Is.False);
+
+            var earliest = DateTime.UtcNow;
+            store.Save(new SaveData { Level = 9 });
+            var bytes = File.ReadAllBytes(store.FilePath);
+            var prefix = bytes.Take(EncryptedBodyOffset(bytes)).ToArray();
+            File.WriteAllBytes(store.FilePath, prefix);
+
+            Assert.That(store.TryGetSaveMetadata(out var count, out var savedUtc), Is.True);
+            Assert.That(count, Is.EqualTo(1));
+            Assert.That(savedUtc.Kind, Is.EqualTo(DateTimeKind.Utc));
+            Assert.That(savedUtc, Is.InRange(earliest, DateTime.UtcNow));
+            Assert.That(protector.DecryptionCount, Is.EqualTo(1));
+            Assert.That(_serializer.DeserializationCount, Is.Zero);
+
+            prefix[^1] ^= 1;
+            File.WriteAllBytes(store.FilePath, prefix);
+            Assert.Throws<InvalidDataException>(() => store.TryGetSaveMetadata(out _, out _));
+        }
+
+        [TestCase(-1)]
+        [TestCase(0)]
+        [TestCase(4097)]
+        public void InvalidEncryptedHeaderLengthIsRejectedBeforeDecryption(int length)
+        {
+            var protector = new TestProtector();
+            var format = new SaveFileFormat(_serializer, 1, protector, false, true);
+            var bytes = format.Encode(format.PrepareSnapshot(new SaveData { Level = 9 }), 1);
+            using (var writer = new BinaryWriter(new MemoryStream(bytes)))
+            {
+                writer.BaseStream.Position = 8;
+                writer.Write(length);
+            }
+
+            AssertInvalidHeader(format, bytes);
+            Assert.That(protector.DecryptionCount, Is.Zero);
+        }
+
+        [Test]
+        public void TruncatedEncryptedHeaderIsRejectedBeforeDecryption()
+        {
+            var protector = new TestProtector();
+            var format = new SaveFileFormat(_serializer, 1, protector, false, true);
+            var bytes = format.Encode(format.PrepareSnapshot(new SaveData { Level = 9 }), 1);
+            var truncated = bytes.Take(EncryptedBodyOffset(bytes) - 1).ToArray();
+
+            AssertInvalidHeader(format, truncated);
+            Assert.That(protector.DecryptionCount, Is.Zero);
+        }
+
+        [Test]
+        public void AuthenticatedHeaderWithWrongPlaintextLengthIsRejected()
+        {
+            var protector = new TestProtector();
+            var format = new SaveFileFormat(_serializer, 1, protector, false, true);
+            var bytes = format.Encode(format.PrepareSnapshot(new SaveData { Level = 9 }), 1);
+            var headerWithMissingByte = protector.Encrypt(new byte[31]);
+            using var envelope = new MemoryStream();
+            using var writer = new BinaryWriter(envelope);
+            writer.Write(bytes, 0, 8);
+            writer.Write(headerWithMissingByte.Length);
+            writer.Write(headerWithMissingByte);
+
+            AssertInvalidHeader(format, envelope.ToArray());
+            Assert.That(protector.DecryptionCount, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void MissingEncryptedBodyIsRejectedWithoutDecryptingIt()
+        {
+            var protector = new TestProtector();
+            var format = new SaveFileFormat(_serializer, 1, protector, false, true);
+            var bytes = format.Encode(format.PrepareSnapshot(new SaveData { Level = 9 }), 1);
+
+            using var prefix = new MemoryStream(bytes, 0, EncryptedBodyOffset(bytes), writable: false);
+            Assert.Throws<InvalidDataException>(() => format.Read<SaveData>(prefix));
+            Assert.That(protector.DecryptionCount, Is.EqualTo(1));
+            Assert.That(_serializer.DeserializationCount, Is.Zero);
+        }
+
+        static void AssertInvalidHeader(SaveFileFormat format, byte[] bytes)
+        {
+            using var stream = new MemoryStream(bytes);
+            Assert.Throws<InvalidDataException>(() => format.ReadMetadata(stream));
+            stream.Position = 0;
+            Assert.Throws<InvalidDataException>(() => format.Read<SaveData>(stream));
+        }
+
+        // The outer magic and version take 8 bytes, followed by the 4-byte header length.
+        static int EncryptedBodyOffset(byte[] bytes) => 12 + BitConverter.ToInt32(bytes, 8);
 
         [TestCase(false)]
         [TestCase(true)]
@@ -252,10 +387,15 @@ namespace Saven.Tests
             File.WriteAllBytes(store.FilePath, damaged);
             var reopened = new SaveStore(_directory, _serializer, 1, "save.dat", protector);
             AssertLoad(reopened, 4, recovered: true);
+            Assert.That(reopened.TryGetSaveMetadata(out var recoveredCount, out var recoveredUtc), Is.True);
+            Assert.That((recoveredCount, recoveredUtc), Is.EqualTo(original));
             Assert.That(Metadata(store.BackupFilePath, protector), Is.EqualTo(original));
             var now = DateTime.UtcNow;
             store.Save(new SaveData { Level = 6 });
             AssertMetadata(store.FilePath, original.Count + 1, now, protector);
+            Assert.That(reopened.TryGetSaveMetadata(out var currentCount, out var currentUtc), Is.True);
+            Assert.That(currentCount, Is.EqualTo(original.Count + 1));
+            Assert.That(currentUtc, Is.InRange(now, DateTime.UtcNow));
             Assert.That(Metadata(store.BackupFilePath, protector), Is.EqualTo(original));
         }
 
@@ -1234,7 +1374,7 @@ namespace Saven.Tests
             Assert.That(protector.DecryptionCount, Is.Zero);
 
             foreach (var path in new[] { store.FilePath, store.BackupFilePath })
-                Assert.That(BitConverter.ToInt32(File.ReadAllBytes(path), 4), Is.EqualTo(2));
+                Assert.That(BitConverter.ToInt32(File.ReadAllBytes(path), 4), Is.EqualTo(4));
 
             var reopened = new SaveStore(_directory, _serializer, 1, "save.dat", protector);
             AssertLoad(reopened, 11, recovered: false);
@@ -1256,15 +1396,15 @@ namespace Saven.Tests
             var current = CreateSwitchableStore(protector, encryptWrites);
             AssertLoad(current, 7, recovered: false);
             current.Save(new SaveData { Level = 11 });
-            Assert.That(ReadFormatVersion(current.FilePath), Is.EqualTo(encryptWrites ? 2 : 3));
-            Assert.That(ReadFormatVersion(current.BackupFilePath), Is.EqualTo(encryptWrites ? 3 : 2));
+            Assert.That(ReadFormatVersion(current.FilePath), Is.EqualTo(encryptWrites ? 4 : 3));
+            Assert.That(ReadFormatVersion(current.BackupFilePath), Is.EqualTo(encryptWrites ? 3 : 4));
 
             File.WriteAllBytes(current.FilePath, new byte[] { 0 });
             AssertLoad(current, 7, recovered: true);
 
             current.Save(new SaveData { Level = 13 });
             AssertLoad(current, 13, recovered: false);
-            Assert.That(ReadFormatVersion(current.BackupFilePath), Is.EqualTo(encryptWrites ? 3 : 2));
+            Assert.That(ReadFormatVersion(current.BackupFilePath), Is.EqualTo(encryptWrites ? 3 : 4));
         }
 
         [TestCase(false)]

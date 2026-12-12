@@ -186,6 +186,10 @@ namespace Saven
             return GetEntry<T>().RestoreFromCloudAsync(model);
         }
 
+        /// <inheritdoc cref="SaveStore.TryGetSaveMetadata"/>
+        public bool TryGetSaveMetadata<T>(out long saveCount, out DateTime savedUtc) where T : class
+            => GetEntry<T>().Store.TryGetSaveMetadata(out saveCount, out savedUtc);
+
         public T Get<T>() where T : class => GetState<T>().Model;
 
         public SaveState<T> GetState<T>() where T : class => GetEntry<T>().State;

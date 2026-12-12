@@ -165,6 +165,10 @@ namespace Saven
         /// <inheritdoc cref="SavenService.RestoreFromCloudAsync{T}"/>
         public static Task RestoreFromCloudAsync<T>(T model) where T : class => s_saves.RestoreFromCloudAsync(model);
 
+        /// <inheritdoc cref="SavenService.TryGetSaveMetadata{T}"/>
+        public static bool TryGetSaveMetadata<T>(out long saveCount, out DateTime savedUtc) where T : class
+            => s_saves.TryGetSaveMetadata<T>(out saveCount, out savedUtc);
+
         /// <summary>Waits for initialization without starting it. Call from the Unity main thread.</summary>
         /// <remarks>If initialization fails, the task reports the failure. A retry starts a new completion task.</remarks>
         public static Task WhenInitializedAsync() => s_initialization.Task;

@@ -122,6 +122,18 @@ namespace Saven
                 return (_recoveryStore?.HasSave() ?? false) || _file.HasSave();
         }
 
+        /// <summary>Reads the save count and UTC timestamp from the current on-disk save header.</summary>
+        /// <remarks>
+        /// Call from the game thread. Uses the backup already selected by load recovery, if any.
+        /// For encrypted saves, authenticates only the header. Use a normal load to validate the body.
+        /// Returns false when the selected file is missing. Invalid headers and other read errors are reported as exceptions.
+        /// </remarks>
+        public bool TryGetSaveMetadata(out long saveCount, out DateTime savedUtc)
+        {
+            lock (SaveFileStorage.SyncRoot)
+                return ActiveStore._file.TryGetSaveMetadata(out saveCount, out savedUtc);
+        }
+
         /// <summary>Result of the latest verification, or null before the first verified-mode save.</summary>
         /// <remarks>False indicates a verification or filesystem failure. A superseded pending result is canceled.</remarks>
         public Task<bool> LatestVerification
@@ -443,10 +455,13 @@ namespace Saven
                             return _recoveryStore.Load(out data, out loadError, recoverOrphanedTemporary: true);
                     }
 
-                    _file.RememberCount(data == null ? null : count, status == SavenLoadStatus.RecoveredFromBackup);
+                    var recoveredFromBackup = status == SavenLoadStatus.RecoveredFromBackup;
+                    var metadataPath = recoveredFromBackup ? recoveryPath : _file.FilePath;
+                    _file.RememberCount(data == null ? null : count, recoveredFromBackup,
+                        recoveredFromBackup ? metadataPath : null);
                     // The next save still targets the recovery directory if its files exist but failed to load.
                     if (active != this && data != null)
-                        active._file.RememberCount(count, fromBackup: true);
+                        active._file.RememberCount(count, fromBackup: true, metadataPath: metadataPath);
                     _file.LoadFailureBlockingSave = null;
 #if UNITY_EDITOR
                     // The on-disk file still uses the older model until the next write.

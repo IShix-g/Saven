@@ -12,7 +12,10 @@ namespace Saven
     {
         const uint _magic = 0x4E455653;
         const int _formatVersion = 3;
-        const int _encryptedFormatVersion = 2;
+        const int _encryptedFormatVersion = 4;
+        const int _saveIdLength = 16;
+        const int _encryptedHeaderPlainLength = 2 * sizeof(long) + _saveIdLength;
+        const int _maxEncryptedHeaderLength = 4096;
         const int _hashLength = 32;
 
         readonly ISavenSerializer _serializer;
@@ -128,22 +131,58 @@ namespace Saven
                 return document.ToArray();
             }
 
-            var headerLength = sizeof(uint) + 3 * sizeof(int) + 2 * sizeof(long) + sizeof(byte) + _serializerId.Length + _hashLength;
-            var plaintext = new byte[checked(headerLength + payload.Length)];
-            using (var writer = new BinaryWriter(new MemoryStream(plaintext)))
-                WritePlain(writer, payload, count, utcTicks);
+            var payloadHeaderLength = 2 * sizeof(int) + sizeof(byte) + _serializerId.Length + _hashLength;
             if (!_encryptWrites)
+            {
+                var prefixLength = sizeof(uint) + sizeof(int) + 2 * sizeof(long);
+                var plaintext = new byte[checked(prefixLength + payloadHeaderLength + payload.Length)];
+                using var writer = new BinaryWriter(new MemoryStream(plaintext));
+                writer.Write(_magic);
+                writer.Write(_formatVersion);
+                writer.Write(count);
+                writer.Write(utcTicks);
+                WritePayload(writer, payload);
                 return plaintext;
+            }
 
-            var encrypted = _protector.Encrypt(plaintext);
-            if (encrypted == null || encrypted.Length == 0)
-                throw new InvalidDataException("The save protector returned no data.");
-            using var envelope = new MemoryStream(checked(2 * sizeof(int) + encrypted.Length));
+            // Both authenticated records carry the same ID so a full load can reject a swapped record.
+            var saveId = Guid.NewGuid().ToByteArray();
+            var headerPlaintext = new byte[_encryptedHeaderPlainLength];
+            using (var writer = new BinaryWriter(new MemoryStream(headerPlaintext)))
+            {
+                writer.Write(count);
+                writer.Write(utcTicks);
+                writer.Write(saveId);
+            }
+
+            var encryptedHeader = Encrypt(headerPlaintext);
+            if (encryptedHeader.Length > _maxEncryptedHeaderLength)
+                throw new InvalidDataException("The encrypted save header is too large.");
+
+            var body = new byte[checked(_saveIdLength + payloadHeaderLength + payload.Length)];
+            using (var writer = new BinaryWriter(new MemoryStream(body)))
+            {
+                writer.Write(saveId);
+                WritePayload(writer, payload);
+            }
+            var encryptedBody = Encrypt(body);
+            var envelopeLength = checked(sizeof(uint) + 2 * sizeof(int) + encryptedHeader.Length + encryptedBody.Length);
+            using var envelope = new MemoryStream(envelopeLength);
             using var outer = new BinaryWriter(envelope);
             outer.Write(_magic);
             outer.Write(_encryptedFormatVersion);
-            outer.Write(encrypted);
+            outer.Write(encryptedHeader.Length);
+            outer.Write(encryptedHeader);
+            outer.Write(encryptedBody);
             return envelope.GetBuffer();
+        }
+
+        byte[] Encrypt(byte[] plaintext)
+        {
+            var encrypted = _protector.Encrypt(plaintext);
+            if (encrypted == null || encrypted.Length == 0)
+                throw new InvalidDataException("The save protector returned no data.");
+            return encrypted;
         }
 
         internal T Read<T>(Stream stream) where T : class => Read<T>(stream, out _, out _);
@@ -156,9 +195,20 @@ namespace Saven
                 if (_editorJson)
                     return ReadEditorJson<T>(ReadRemaining(reader), out migrated, out count);
 
-                using var plain = OpenPlain(reader);
-                count = ReadMetadata(plain).Count;
-                return ReadPlain<T>(plain, out migrated);
+                var version = ReadVersion(reader);
+                if (version == _formatVersion)
+                {
+                    count = ReadMetadata(reader).Count;
+                    return ReadPlain<T>(reader, out migrated);
+                }
+
+                ValidateEncryptedVersion(version);
+                var (metadata, saveId) = ReadEncryptedHeader(reader);
+                using var body = new BinaryReader(new MemoryStream(Decrypt(ReadRemaining(reader)), writable: false));
+                if (ReadSaveId(body) != saveId)
+                    throw new InvalidDataException("The encrypted save header and body have different save IDs.");
+                count = metadata.Count;
+                return ReadPlain<T>(body, out migrated);
             }
             catch (EndOfStreamException ex)
             {
@@ -166,6 +216,7 @@ namespace Saven
             }
         }
 
+        // Authenticates the encrypted header only. Loading also authenticates and pairs the body.
         internal (long Count, DateTime SavedUtc) ReadMetadata(Stream stream)
         {
             try
@@ -174,8 +225,12 @@ namespace Saven
                 if (_editorJson)
                     return ValidateMetadata(ReadEditorJsonValue<EditorSaveHeader>(ReadRemaining(reader)));
 
-                using var plain = OpenPlain(reader);
-                return ReadMetadata(plain);
+                var version = ReadVersion(reader);
+                if (version == _formatVersion)
+                    return ReadMetadata(reader);
+
+                ValidateEncryptedVersion(version);
+                return ReadEncryptedHeader(reader).Metadata;
             }
             catch (EndOfStreamException ex)
             {
@@ -205,29 +260,53 @@ namespace Saven
             return bytes;
         }
 
-        BinaryReader OpenPlain(BinaryReader reader)
+        void ValidateEncryptedVersion(int version)
         {
-            var version = ReadVersion(reader);
-            if (version == _formatVersion)
-                return reader;
             if (version != _encryptedFormatVersion)
                 throw new NotSupportedException("Unsupported save version.");
             if (_protector == null)
                 throw new NotSupportedException("This store has no protector for encrypted saves.");
+        }
 
-            byte[] plaintext;
+        ((long Count, DateTime SavedUtc) Metadata, Guid SaveId) ReadEncryptedHeader(BinaryReader reader)
+        {
+            var length = reader.ReadInt32();
+            if (length <= 0 || length > _maxEncryptedHeaderLength)
+                throw new InvalidDataException("Invalid encrypted save header length.");
+
+            var ciphertext = reader.ReadBytes(length);
+            if (ciphertext.Length != length)
+                throw new EndOfStreamException();
+
+            var plaintext = Decrypt(ciphertext);
+            if (plaintext.Length != _encryptedHeaderPlainLength)
+                throw new InvalidDataException("Invalid encrypted save header.");
+
+            using var header = new BinaryReader(new MemoryStream(plaintext, writable: false));
+            return (ReadMetadata(header), ReadSaveId(header));
+        }
+
+        static Guid ReadSaveId(BinaryReader reader)
+        {
+            var bytes = reader.ReadBytes(_saveIdLength);
+            if (bytes.Length != _saveIdLength)
+                throw new EndOfStreamException();
+            return new Guid(bytes);
+        }
+
+        byte[] Decrypt(byte[] ciphertext)
+        {
             try
             {
-                plaintext = _protector.Decrypt(ReadRemaining(reader));
+                var plaintext = _protector.Decrypt(ciphertext);
+                if (plaintext == null || plaintext.Length == 0)
+                    throw new InvalidDataException("The save protector returned no data.");
+                return plaintext;
             }
             catch (DeviceSaveProtector.MissingKeyException ex)
             {
                 throw new InvalidDataException(ex.Message, ex);
             }
-            var plain = new BinaryReader(new MemoryStream(plaintext, writable: false));
-            if (ReadVersion(plain) != _formatVersion)
-                throw new NotSupportedException("Unsupported encrypted save payload version.");
-            return plain;
         }
 
         T ReadEditorJson<T>(byte[] payload, out bool migrated, out long count) where T : class
@@ -312,12 +391,8 @@ namespace Saven
             public T data = null;
         }
 
-        void WritePlain(BinaryWriter writer, byte[] payload, long count, long utcTicks)
+        void WritePayload(BinaryWriter writer, byte[] payload)
         {
-            writer.Write(_magic);
-            writer.Write(_formatVersion);
-            writer.Write(count);
-            writer.Write(utcTicks);
             writer.Write(_schemaVersion);
             writer.Write((byte)_serializerId.Length);
             writer.Write(_serializerId);

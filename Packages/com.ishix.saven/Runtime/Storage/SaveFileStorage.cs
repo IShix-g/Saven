@@ -14,7 +14,7 @@ namespace Saven
         internal static object SyncRoot { get; } = new();
         internal static StringComparer PathComparer { get; } =
             Path.DirectorySeparatorChar == '\\' ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        static readonly Dictionary<string, (long Count, bool FromBackup)> s_knownCounts = new(PathComparer);
+        static readonly Dictionary<string, (long Count, bool FromBackup, string MetadataPath)> s_knownCounts = new(PathComparer);
         // A prepared protected file must be restamped if another operation changes its predecessor.
         static readonly Dictionary<string, object> s_pendingWrites = new(PathComparer);
 
@@ -75,7 +75,7 @@ namespace Saven
 
         bool UsingRecoveredCount => s_knownCounts.TryGetValue(FilePath, out var known) && known.FromBackup;
 
-        internal void RememberCount(long? count, bool fromBackup = false)
+        internal void RememberCount(long? count, bool fromBackup = false, string metadataPath = null)
         {
             if (fromBackup)
                 SaveVerification.Cancel(FilePath);
@@ -83,7 +83,7 @@ namespace Saven
                 s_pendingWrites.Remove(FilePath);
 
             if (count.HasValue)
-                s_knownCounts[FilePath] = (count.Value, fromBackup);
+                s_knownCounts[FilePath] = (count.Value, fromBackup, metadataPath);
             else
                 s_knownCounts.Remove(FilePath);
         }
@@ -124,6 +124,27 @@ namespace Saven
                     return count.Value;
             }
             return 0;
+        }
+
+        internal bool TryGetSaveMetadata(out long saveCount, out DateTime savedUtc)
+        {
+            s_knownCounts.TryGetValue(FilePath, out var known);
+            var path = known.MetadataPath ?? FilePath;
+            FileStream stream;
+            try
+            {
+                stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1);
+            }
+            catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException)
+            {
+                saveCount = default;
+                savedUtc = default;
+                return false;
+            }
+
+            using (stream)
+                (saveCount, savedUtc) = Format.ReadMetadata(stream);
+            return true;
         }
 
         long? ReadCount(string path)

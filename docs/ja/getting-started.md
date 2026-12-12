@@ -82,6 +82,17 @@ SavenManager.SaveCompleted += (type, succeeded) =>
 };
 ```
 
+### 保存回数と UTC の保存時刻を取得する
+
+初期化した後、ゲームスレッドから `TryGetSaveMetadata<T>()` を呼びます。直前の保存の値が必要な場合は、`SaveAsync<T>()` の完了を待ってから取得します。
+
+```csharp
+if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var saveCount, out var savedUtc))
+    Debug.Log($"保存 {saveCount} 回目、UTC {savedUtc:O}");
+```
+
+ファイルがまだなければ `false` が返ります。ヘッダーの破損や読み取りエラーは例外で通知されます。バックアップからロード済みの場合は、そのバックアップの値を返します。暗号化セーブではヘッダーだけを認証・復号します。データ本体の検証は通常のロードで行います。DI で利用する `SavenService` にも同じ API があります。
+
 ### SaveAsync で完了を待つ
 
 次のような場面では、`SaveAsync<T>()` / `SaveAllAsync()` を `await` してください。
