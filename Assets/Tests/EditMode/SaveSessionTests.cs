@@ -286,8 +286,13 @@ namespace Saven.Tests
         public async Task PendingSaveLogsOneFailureAndTheSuccessfulRetry()
         {
             File.WriteAllText(_directory, "blocks directory creation");
-            var session = new SaveSession<Snapshot>(_store, () => new Snapshot { Level = 5 });
+            var captures = 0;
+            var session = new SaveSession<Snapshot>(_store, () => new Snapshot { Level = 4 + ++captures });
             session.Initialize();
+            var failures = new List<Exception>();
+            var completions = new List<bool>();
+            session.SaveFailed += failures.Add;
+            session.SaveCompleted += completions.Add;
             var messages = new List<LogType>();
             var fileName = Path.GetFileName(_store.FilePath);
             void Record(string message, string stackTrace, LogType type)
@@ -299,9 +304,12 @@ namespace Saven.Tests
             Application.logMessageReceived += Record;
             try
             {
-                Assert.CatchAsync<IOException>(async () => await session.RequestSaveAsync());
-                Assert.CatchAsync<IOException>(async () => await session.RetryPendingStorageSaveAsync());
+                var first = Assert.CatchAsync<IOException>(async () => await session.RequestSaveAsync());
+                var retry = Assert.CatchAsync<IOException>(async () => await session.RetryPendingStorageSaveAsync());
                 Assert.That(session.HasPendingStorageSave, Is.True);
+                Assert.That(failures, Has.Count.EqualTo(2));
+                Assert.That(failures[0], Is.SameAs(first));
+                Assert.That(failures[1], Is.SameAs(retry));
 
                 File.Delete(_directory);
                 await session.RetryPendingStorageSaveAsync();
@@ -317,6 +325,8 @@ namespace Saven.Tests
             }
 
             Assert.That(messages, Is.EqualTo(new[] { LogType.Warning, LogType.Log }));
+            Assert.That(completions, Is.EqualTo(new[] { false, false, true }));
+            Assert.That(captures, Is.EqualTo(1));
         }
 
         [Test]
@@ -454,15 +464,15 @@ namespace Saven.Tests
             var session = new SaveSession<Snapshot>(_store, () => new Snapshot { Level = ++captures }, interval);
             session.Initialize();
 
-            session.UpdateAutoSave(seconds).GetAwaiter().GetResult();
+            session.TickAutoSave(seconds);
             Assert.That(captures, Is.Zero);
             session.MarkDirty();
-            session.UpdateAutoSave(seconds - 1).GetAwaiter().GetResult();
+            session.TickAutoSave(seconds - 1);
             session.MarkDirty();
             Assert.That(captures, Is.Zero);
 
-            session.UpdateAutoSave(1).GetAwaiter().GetResult();
-            session.UpdateAutoSave(seconds).GetAwaiter().GetResult();
+            session.TickAutoSave(1);
+            session.TickAutoSave(seconds);
             Assert.That(captures, Is.EqualTo(enabled ? 1 : 0));
         }
 
@@ -488,7 +498,8 @@ namespace Saven.Tests
 
                 level = 2;
                 session.MarkDirty();
-                firstQueued = autoSaveFirst ? session.RequestSaveAsync() : session.UpdateAutoSave(30);
+                session.TickAutoSave(30);
+                firstQueued = session.RequestSaveAsync();
                 level = 3;
                 session.MarkDirty();
                 secondQueued = session.RequestSaveAsync();
@@ -497,8 +508,10 @@ namespace Saven.Tests
             };
 
             session.MarkDirty();
-            var initial = autoSaveFirst ? session.UpdateAutoSave(30) : session.RequestSaveAsync();
-            initial.GetAwaiter().GetResult();
+            if (autoSaveFirst)
+                session.TickAutoSave(30);
+            else
+                session.RequestSaveAsync().GetAwaiter().GetResult();
             firstQueued.GetAwaiter().GetResult();
 
             Assert.That(writes, Is.EqualTo(new[] { 1, 3 }));
@@ -571,21 +584,90 @@ namespace Saven.Tests
         public void AutoSaveFailureRetriesAfterAnotherInterval()
         {
             var captures = 0;
+            var expected = new IOException("Snapshot capture failed.");
+            var failures = new List<Exception>();
+            var completions = new List<bool>();
             var session = new SaveSession<Snapshot>(_store, () =>
             {
                 if (++captures == 1)
-                    throw new IOException("Snapshot capture failed.");
+                    throw expected;
 
                 return new Snapshot { Level = 2 };
             }, SavenAutoSaveInterval.ThirtySeconds);
             session.Initialize();
+            session.SaveFailed += failures.Add;
+            session.SaveCompleted += completions.Add;
             session.MarkDirty();
 
-            Assert.Throws<IOException>(() => session.UpdateAutoSave(30).GetAwaiter().GetResult());
-            session.UpdateAutoSave(29).GetAwaiter().GetResult();
+            session.TickAutoSave(30);
+            Assert.That(failures, Has.Count.EqualTo(1));
+            Assert.That(failures[0], Is.SameAs(expected));
+            Assert.That(completions, Is.EqualTo(new[] { false }));
+            session.TickAutoSave(29);
             Assert.That(captures, Is.EqualTo(1));
-            session.UpdateAutoSave(1).GetAwaiter().GetResult();
+            session.TickAutoSave(1);
             Assert.That(captures, Is.EqualTo(2));
+            Assert.That(completions, Is.EqualTo(new[] { false, true }));
+            Assert.That(_store.TryLoad<Snapshot>(out var saved, out _), Is.True);
+            Assert.That(saved.Level, Is.EqualTo(2));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task ThrowingSaveHandlersDoNotReplaceTheOriginalFailure(bool failBeforeSave)
+        {
+            var expected = new IOException("Original save failure.");
+            var session = new SaveSession<Snapshot>(_store, () => throw expected);
+            session.Initialize();
+            if (failBeforeSave)
+                session.BeforeSave += FailBeforeSave;
+            var completions = new List<bool>();
+            Exception notified = null;
+            session.SaveCompleted += _ => throw new InvalidOperationException("Completion handler failed.");
+            session.SaveCompleted += completions.Add;
+            session.SaveFailed += _ => throw new ArgumentException("Failure handler failed.");
+            session.SaveFailed += error => notified = error;
+            var warnings = new List<string>();
+
+            Application.logMessageReceived += Record;
+            Task save;
+            try
+            {
+                save = session.RequestSaveAsync();
+            }
+            finally
+            {
+                Application.logMessageReceived -= Record;
+            }
+
+            IOException awaited = null;
+            try
+            {
+                await save;
+            }
+            catch (IOException error)
+            {
+                awaited = error;
+            }
+
+            Assert.That(awaited, Is.SameAs(expected));
+            Assert.That(notified, Is.SameAs(expected));
+            Assert.That(completions, Is.EqualTo(new[] { false }));
+            Assert.That(session.HasPendingStorageSave, Is.False);
+            Assert.That(warnings, Is.EqualTo(new[]
+            {
+                $"Saven: Save failed for '{Path.GetFileName(_store.FilePath)}' (IOException).",
+                "Saven: SaveCompleted handler threw InvalidOperationException.",
+                "Saven: SaveFailed handler threw ArgumentException."
+            }));
+
+            void FailBeforeSave() => throw expected;
+
+            void Record(string message, string stack, LogType type)
+            {
+                if (type == LogType.Warning && message.StartsWith("Saven:", StringComparison.Ordinal))
+                    warnings.Add(message);
+            }
         }
 
         [Test]

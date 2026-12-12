@@ -274,6 +274,10 @@ namespace Saven.Tests
 
             var session = new SaveSession<Progress>(store, () => model, SavenAutoSaveInterval.ThirtySeconds);
             session.Initialize();
+            bool? saveSucceeded = null;
+            Exception saveError = null;
+            session.SaveCompleted += succeeded => saveSucceeded = succeeded;
+            session.SaveFailed += error => saveError = error;
             var serializationTimes = new double[_samples];
             var serializationAllocations = new double[_samples];
             var saveTimes = new double[_samples];
@@ -290,19 +294,21 @@ namespace Saven.Tests
                     var idleFrameMilliseconds = Time.unscaledDeltaTime * 1000;
                     session.MarkDirty();
                     model.coins++;
+                    saveSucceeded = null;
+                    saveError = null;
                     var stopwatch = Stopwatch.StartNew();
-                    var save = session.UpdateAutoSave(30);
+                    session.TickAutoSave(30);
                     var saveMilliseconds = stopwatch.Elapsed.TotalMilliseconds;
 
                     yield return null;
                     var saveFrameMilliseconds = Time.unscaledDeltaTime * 1000;
-                    while (!save.IsCompleted && stopwatch.Elapsed.TotalSeconds < 10)
+                    while (!saveSucceeded.HasValue && stopwatch.Elapsed.TotalSeconds < 10)
                     {
                         yield return null;
                         saveFrameMilliseconds = Math.Max(saveFrameMilliseconds, Time.unscaledDeltaTime * 1000);
                     }
 
-                    Assert.That(save.IsCompletedSuccessfully, Is.True, save.Exception?.ToString());
+                    Assert.That(saveSucceeded, Is.True, saveError?.ToString());
                     var saveObservedMilliseconds = stopwatch.Elapsed.TotalMilliseconds;
                     var verification = session.LatestVerification;
                     if (verifyAfterSave)

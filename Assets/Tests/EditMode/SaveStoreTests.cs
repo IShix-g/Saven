@@ -1794,7 +1794,7 @@ namespace Saven.Tests
             {
                 Save(3);
                 session.MarkDirty();
-                session.UpdateAutoSave(30).GetAwaiter().GetResult();
+                session.TickAutoSave(30);
                 Assert.That(new SaveOnPause<SaveData>(session).HandlePause(true), Is.True);
                 session.RequestNamedSnapshotAsync("Checkpoint").GetAwaiter().GetResult();
 

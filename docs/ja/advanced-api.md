@@ -43,8 +43,8 @@ session.Save();
 ```
 
 - `Initialize()` は、データなし・通常の読み込み・バックアップから復旧・一時ファイルから復旧（`RecoveredFromTemporary`）のいずれかを返します。読み込みに失敗すると例外になり、初期化に成功するまで保存できません。`SavenManager` や `SavenService` と違い、`SaveSession<T>` は初期データでの自動完了を行いません。
-- `Save()` は `BeforeSave` の後にスナップショットを 1 回取得します。`SaveCompleted` には成功なら `true` が渡ります。
-- 保存イベントの中から同じセッションの保存を呼ぶと例外になります。
+- `Save()` は `BeforeSave` の後にスナップショットを 1 回取得し、同期で書き込みます。`SaveCompleted` には書き込みが成功すると `true`、失敗すると `false` が渡ります。
+- 保存イベントの中から同じセッションの同期保存 `Save()` を呼ぶと例外になります。
 
 ### 起動時の復旧を自前で行う
 
@@ -52,22 +52,43 @@ session.Save();
 
 ### 保存に失敗したとき
 
-- 容量不足では `SavenStorageFullException` が発生します。一時停止と復帰はゲーム側で管理します。
-- `HasPendingStorageSave` が `true` の間に `RetryPendingStorageSaveAsync()` を呼ぶと、保持中のデータで再試行します。
+- `SaveFailed` には各保存試行が失敗した原因の例外が渡ります。容量不足では `SavenStorageFullException` を受け取れます。一時停止と復帰はゲーム側で管理します。
+- `HasPendingStorageSave` が `true` のときに `await session.RetryPendingStorageSaveAsync()` を使うと、保持中のスナップショットで再試行できます。失敗した場合は `await` からも原因の例外を受け取れます。
 
 ## 自動保存
 
-設定の **Save Interval** をセッションに渡します。
+設定の **Save Interval** をセッションに渡します。次の例は `MonoBehaviour` のメンバーです。
 
 ```csharp
-var session = new SaveSession<GameSaveData>(store, CaptureSnapshot, settings.AutoSaveInterval);
+SaveSession<GameSaveData> _session;
+
+void Awake()
+{
+    var settings = SavenSettings.LoadFromResources();
+    var store = settings.CreateSaveStore(schemaVersion: 1);
+    _session = new SaveSession<GameSaveData>(store, CaptureSnapshot, settings.AutoSaveInterval);
+    var (_, data) = _session.Initialize();
+    ApplySaveData(data ?? new GameSaveData { level = 1 });
+}
+
+void OnEnable() => _session.SaveFailed += OnSaveFailed;
+
+void OnDisable() => _session.SaveFailed -= OnSaveFailed;
+
+void Update() => _session.TickAutoSave(Time.unscaledDeltaTime);
+
+void OnSaveFailed(Exception error)
+{
+    if (error is SavenStorageFullException)
+        ShowStorageFullMessage();
+}
 ```
 
 - ゲーム状態を変えたら、メインスレッドで `session.MarkDirty()` を呼びます。
-- `Update` から `await session.UpdateAutoSave(Time.unscaledDeltaTime)` を呼び、例外を処理します。最初の変更から間隔が経つと保存します。失敗した場合は、次の間隔で再試行します。
-- 手動で保存する場合は `await session.RequestSaveAsync()` を使います。書き込み中の要求は次の 1 回にまとめられます。
+- 最初の変更から間隔が経つと保存します。書き込み中に発生した変更は次の保存対象になります。失敗した場合は、次の間隔で再試行します。
+- 定期保存の結果は `SaveCompleted` と `SaveFailed` で受け取れます。画面遷移などで保存完了を待つときは、`try` / `catch` 内で `await session.RequestSaveAsync()` を使います。書き込み中の手動保存要求は次の 1 回にまとめられ、失敗した場合は `await` から原因の例外を受け取れます。
 
-シリアライズと暗号化はゲームスレッド、ファイルの書き込みはワーカースレッドで行います。
+シリアライズはゲームスレッドで行います。ワーカースレッドが使えるプレイ環境ではファイルの書き込みをワーカーに渡します。
 
 ## バックグラウンド移行時の保存
 

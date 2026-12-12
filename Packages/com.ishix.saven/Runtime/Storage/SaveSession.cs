@@ -40,6 +40,9 @@ namespace Saven
         /// </summary>
         public event Action<bool> SaveCompleted;
 
+        /// <summary>Raised on the game thread with the original exception for each failed save attempt.</summary>
+        public event Action<Exception> SaveFailed;
+
         /// <inheritdoc cref="SaveStore.LatestVerification"/>
         public Task<bool> LatestVerification => _store.LatestVerification;
 
@@ -63,8 +66,8 @@ namespace Saven
         double _elapsed;
         readonly Queue<Action> _requests = new();
         (TaskCompletionSource<bool> Completion, bool RetryPending)? _lastQueuedSave;
-        Task _activeAutoSave;
         Action _finishBackgroundWrite;
+        long? _backgroundWriteVersion;
         (byte[] Payload, long Version, Exception Error)? _pendingStorageSave;
 
         public SaveSession(
@@ -308,24 +311,30 @@ namespace Saven
         /// <summary>Call on the game thread when the game state changes.</summary>
         public void MarkDirty() => _changeVersion++;
 
-        /// <summary>Call on the game thread with unscaled elapsed seconds during play.</summary>
-        public Task UpdateAutoSave(double unscaledDeltaSeconds)
+        /// <summary>
+        /// Advances interval saving on the game thread. Observe the result through
+        /// <see cref="SaveCompleted"/> and <see cref="SaveFailed"/>.
+        /// </summary>
+        public void TickAutoSave(double unscaledDeltaSeconds)
         {
-            if (_autoSaveSeconds == 0 || !_initialLoad.HasValue || _changeVersion == _savedVersion)
-                return Task.CompletedTask;
+            // Once a snapshot is in flight, only later changes start the next interval.
+            if (_autoSaveSeconds == 0 || !_initialLoad.HasValue ||
+                _changeVersion == (_backgroundWriteVersion ?? _savedVersion))
+                return;
 
             _elapsed += unscaledDeltaSeconds;
-            if (_elapsed < _autoSaveSeconds)
-                return Task.CompletedTask;
+            if (_elapsed < _autoSaveSeconds || Interlocked.CompareExchange(ref _operationInProgress, 1, 0) != 0)
+                return;
 
-            if (!CanWriteInBackground())
-                return RequestSaveAsync(SavenSaveTrigger.AutoSave);
-            if (_activeAutoSave is { IsCompleted: false })
-                return _activeAutoSave;
-            if (Volatile.Read(ref _operationInProgress) != 0)
-                return Task.CompletedTask;
-
-            return _activeAutoSave = RequestSaveAsync(SavenSaveTrigger.AutoSave);
+            try
+            {
+                WriteSnapshot(SavenSaveTrigger.AutoSave, autoSaveTick: true);
+            }
+            finally
+            {
+                if (_finishBackgroundWrite == null)
+                    RunPendingRequests();
+            }
         }
 
         internal bool SynchronousWrites { get; set; }
@@ -346,7 +355,7 @@ namespace Saven
         /// </summary>
         public Task RequestSaveAsync() => RequestSaveAsync(SavenSaveTrigger.Manual);
 
-        /// <summary>Retries the held snapshot without recapturing game state.</summary>
+        /// <summary>Retries the held snapshot without recapturing. Await for write completion or failure.</summary>
         public Task RetryPendingStorageSaveAsync() => HasPendingStorageSave
             ? RequestSaveAsync(SavenSaveTrigger.Manual, retryPending: true)
             : Task.CompletedTask;
@@ -548,7 +557,7 @@ namespace Saven
 #if UNITY_EDITOR
             string title = null,
 #endif
-            bool retryPending = false, PreparedBatchSave? batchSave = null)
+            bool retryPending = false, PreparedBatchSave? batchSave = null, bool autoSaveTick = false)
         {
             _elapsed = 0;
             try
@@ -568,9 +577,8 @@ namespace Saven
                     var save = usePending ? _pendingStorageSave.Value : ResolveSnapshot(batchSave);
                     // Interval batches write on the game thread, even when they start after a queued save.
                     // A session's own interval save has no prepared batch and can use the worker.
-                    var workerEligible = trigger == SavenSaveTrigger.Manual ||
-                        (trigger == SavenSaveTrigger.AutoSave && !batchSave.HasValue);
-                    if (request != null && workerEligible && CanWriteInBackground())
+                    if ((autoSaveTick || (request != null && trigger == SavenSaveTrigger.Manual)) &&
+                        CanWriteInBackground())
                     {
                         // The next capture (even for another store) can reuse the serializer's buffer.
                         if (!usePending && !batchSave.HasValue)
@@ -586,9 +594,11 @@ namespace Saven
             catch (Exception error)
             {
                 NotifySaveFailed(error);
-                throw;
+                if (!autoSaveTick)
+                    throw;
+                return;
             }
-            SaveCompleted?.Invoke(true);
+            NotifySaveHandlers(SaveCompleted, true, nameof(SaveCompleted));
         }
 
         void StartBackgroundWrite((byte[] Payload, long Version, Exception Error) save, SavenSaveTrigger trigger,
@@ -604,6 +614,7 @@ namespace Saven
                 // Preparation can fail before dispatch, and follows the same pending-save path as failed I/O.
                 worker = Task.FromException<bool>(error);
             }
+            _backgroundWriteVersion = save.Version;
             _finishBackgroundWrite = Finish;
             worker.GetAwaiter().OnCompleted(Finish);
 
@@ -613,29 +624,26 @@ namespace Saven
                 if (_finishBackgroundWrite != Finish)
                     return;
                 _finishBackgroundWrite = null;
+                _backgroundWriteVersion = null;
                 try
                 {
-                    try
+                    CompleteStorageWrite(() =>
                     {
-                        CompleteStorageWrite(() =>
-                        {
-                            if (!worker.GetAwaiter().GetResult())
-                                _store.WritePrepared<T>(save.Payload, trigger);
-                        }, save, ownsPayload: true);
-                    }
-                    catch (Exception error)
-                    {
-                        NotifySaveFailed(error);
-                        throw;
-                    }
-                    SaveCompleted?.Invoke(true);
-                    request.SetResult(true);
+                        if (!worker.GetAwaiter().GetResult())
+                            _store.WritePrepared<T>(save.Payload, trigger);
+                    }, save, ownsPayload: true);
+                    NotifySaveHandlers(SaveCompleted, true, nameof(SaveCompleted));
+                    request?.SetResult(true);
                 }
                 catch (Exception error)
                 {
-                    request.SetException(error);
+                    NotifySaveFailed(error);
+                    request?.SetException(error);
                 }
-                RunPendingRequests();
+                finally
+                {
+                    RunPendingRequests();
+                }
             }
         }
 
@@ -663,15 +671,29 @@ namespace Saven
 
         void NotifySaveFailed(Exception error)
         {
+            // Schedule the next interval from the failure, even if the write took several frames.
+            _elapsed = 0;
             if (!ReferenceEquals(_pendingStorageSave?.Error, error))
                 _store.LogSaveFailure(error);
-            try
+            NotifySaveHandlers(SaveCompleted, false, nameof(SaveCompleted));
+            NotifySaveHandlers(SaveFailed, error, nameof(SaveFailed));
+        }
+
+        static void NotifySaveHandlers<TValue>(Action<TValue> handlers, TValue value, string eventName)
+        {
+            if (handlers == null)
+                return;
+
+            foreach (Action<TValue> handler in handlers.GetInvocationList())
             {
-                SaveCompleted?.Invoke(false);
-            }
-            catch (Exception notificationError)
-            {
-                throw new AggregateException(error, notificationError);
+                try
+                {
+                    handler(value);
+                }
+                catch (Exception notificationError)
+                {
+                    Debug.LogWarning($"Saven: {eventName} handler threw {notificationError.GetType().Name}.");
+                }
             }
         }
 
