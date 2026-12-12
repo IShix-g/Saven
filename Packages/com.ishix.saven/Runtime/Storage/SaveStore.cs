@@ -167,13 +167,17 @@ namespace Saven
                 if (sync.WasReset)
                     return SavenCloudSyncStatus.Reset;
 
-                if (!TryGetSaveMetadata(out var count, out var utc))
+                var hasLocal = TryGetSaveMetadata(out var count, out var utc);
+                var localMatches = hasLocal && (count, utc.Ticks) == sync.Base;
+                var cloudMatches = cloud.HasValue && cloud == sync.Base;
+                if (_cloudSync.IsRestorePending())
+                    return localMatches && cloudMatches ? SavenCloudSyncStatus.InSync : SavenCloudSyncStatus.Conflict;
+
+                if (!hasLocal)
                     return cloud.HasValue ? SavenCloudSyncStatus.CloudOnly : SavenCloudSyncStatus.NoData;
                 if (!cloud.HasValue)
                     return SavenCloudSyncStatus.LocalOnly;
 
-                var localMatches = (count, utc.Ticks) == sync.Base;
-                var cloudMatches = cloud == sync.Base;
                 if (localMatches && cloudMatches)
                     return SavenCloudSyncStatus.InSync;
                 if (cloudMatches)
@@ -208,7 +212,7 @@ namespace Saven
                 var bytes = _file.Format.Encode(PrepareSnapshot(model), count, savedUtc);
                 var previous = _cloudSync.Read();
                 var next = new CloudSyncStorage.State(previous.ResetGeneration, (count, savedUtc.Ticks));
-                _cloudSync.Write(previous, next, () =>
+                _cloudSync.Restore(previous, next, () =>
                 {
                     if (archive)
                     {
@@ -287,11 +291,7 @@ namespace Saven
         internal void Reset()
         {
             lock (SaveFileStorage.SyncRoot)
-            {
-                var previous = _cloudSync.Read();
-                var next = new CloudSyncStorage.State(Guid.NewGuid(), null);
-                _cloudSync.Write(previous, next, RemoveSaveFilesForReset);
-            }
+                _cloudSync.Reset(RemoveSaveFilesForReset);
         }
 
         void RemoveSaveFilesForReset()

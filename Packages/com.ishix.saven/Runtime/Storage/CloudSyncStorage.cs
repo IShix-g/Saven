@@ -28,6 +28,7 @@ namespace Saven
         readonly string _namespacePath;
         readonly string _directory;
         readonly string _statePath;
+        readonly string _restorePendingPath;
         readonly ConditionalWeakTable<byte[], Export> _exports = new();
 
         internal CloudSyncStorage(string savePath)
@@ -35,6 +36,7 @@ namespace Saven
             _namespacePath = Path.Combine(Path.GetDirectoryName(savePath), _directoryName);
             _directory = Path.Combine(_namespacePath, Path.GetFileName(savePath));
             _statePath = Path.Combine(_directory, "state");
+            _restorePendingPath = Path.Combine(_directory, "restore-pending");
         }
 
         internal readonly struct State
@@ -68,15 +70,18 @@ namespace Saven
             => string.Equals(path, _namespacePath, StringComparison.OrdinalIgnoreCase)
                 || path.StartsWith(_namespacePath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-        internal State Read()
+        internal State Read() => Read(forReset: false, out _);
+
+        State Read(bool forReset, out bool exists)
         {
+            exists = false;
             if (Directory.Exists(_statePath))
                 throw new IOException("A directory occupies the Saven cloud sync record path.");
 
             FileStream stream;
             try
             {
-                stream = File.OpenRead(_statePath);
+                stream = new FileStream(_statePath, FileMode.Open, forReset ? FileAccess.ReadWrite : FileAccess.Read, FileShare.Read);
             }
             catch (FileNotFoundException)
             {
@@ -87,21 +92,27 @@ namespace Saven
                 return default;
             }
 
+            exists = true;
             using var reader = new BinaryReader(stream);
-            if (stream.Length != 2 * sizeof(int) + 16 + 2 * sizeof(long) || reader.ReadUInt32() != _magic)
+            if (stream.Length < 2 * sizeof(int) || reader.ReadUInt32() != _magic)
                 throw new InvalidDataException("Invalid Saven cloud sync record.");
             if (reader.ReadInt32() != _version)
                 throw new NotSupportedException("Unsupported Saven cloud sync record version.");
 
-            var generation = new Guid(reader.ReadBytes(16));
-            var count = reader.ReadInt64();
-            var ticks = reader.ReadInt64();
-            if (count > 0 && ticks > 0 && ticks <= DateTime.MaxValue.Ticks)
-                return new State(generation, (count, ticks));
-            if (count == 0 && ticks == 0 && generation != Guid.Empty)
-                return new State(generation, null);
+            if (stream.Length == 2 * sizeof(int) + 16 + 2 * sizeof(long))
+            {
+                var generation = new Guid(reader.ReadBytes(16));
+                var count = reader.ReadInt64();
+                var ticks = reader.ReadInt64();
+                if (count > 0 && ticks > 0 && ticks <= DateTime.MaxValue.Ticks)
+                    return new State(generation, (count, ticks));
+                if (count == 0 && ticks == 0 && generation != Guid.Empty)
+                    return new State(generation, null);
+            }
 
-            throw new InvalidDataException("Invalid save identity in the Saven cloud sync record.");
+            if (forReset)
+                return default; // Keep the existing record available for rollback even if its payload is invalid.
+            throw new InvalidDataException("Invalid payload in the Saven cloud sync record.");
         }
 
         internal void RememberExport(byte[] binary, (long, long) identity)
@@ -122,12 +133,37 @@ namespace Saven
             => state.ResetGeneration == Guid.Empty || (_exports.TryGetValue(binary, out var export)
                 && export.Generation == state.ResetGeneration && export.Identity == identity);
 
-        internal void Write(State previous, State next, Action publishSave = null)
+        internal bool IsRestorePending()
+        {
+            try
+            {
+                File.GetAttributes(_restorePendingPath);
+                return true;
+            }
+            catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return false;
+            }
+        }
+
+        internal void Write(State previous, State next) => Write(previous.Exists, next);
+
+        internal void Restore(State previous, State next, Action publishSave)
+            => Write(previous.Exists, next, publishSave, restoring: true);
+
+        internal void Reset(Action removeSave)
+        {
+            Read(forReset: true, out var exists);
+            Write(exists, new State(Guid.NewGuid(), null), removeSave);
+        }
+
+        void Write(bool replace, State next, Action publishSave = null, bool restoring = false)
         {
             Directory.CreateDirectory(_directory);
             var stagingPath = Path.Combine(_directory, Guid.NewGuid().ToString("N") + ".tmp");
-            var rollbackPath = previous.Exists && publishSave != null ? stagingPath + ".rollback" : null;
+            var rollbackPath = replace && publishSave != null ? stagingPath + ".rollback" : null;
             var created = false;
+            var clearPending = false;
             try
             {
                 using (var stream = new FileStream(stagingPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -143,7 +179,15 @@ namespace Saven
                     stream.Flush(flushToDisk: true);
                 }
 
-                if (previous.Exists)
+                // Keep the pending marker across both publications so a restart cannot mistake an older save for new progress.
+                if (restoring && !IsRestorePending())
+                {
+                    using var marker = new FileStream(_restorePendingPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    clearPending = true;
+                    marker.Flush(flushToDisk: true);
+                }
+
+                if (replace)
                     File.Replace(stagingPath, _statePath, rollbackPath);
                 else
                     File.Move(stagingPath, _statePath);
@@ -153,6 +197,8 @@ namespace Saven
                 try
                 {
                     publishSave?.Invoke();
+                    if (publishSave != null)
+                        clearPending = true;
                 }
                 catch (Exception saveError)
                 {
@@ -166,6 +212,7 @@ namespace Saven
                     catch (Exception rollbackError) when (SaveStore.IsWriteFailure(rollbackError))
                     {
                         rollbackPath = null; // Retain the original record for recovery.
+                        clearPending = false;
                         throw new IOException("Could not roll back the Saven cloud sync record.",
                             new AggregateException(saveError, rollbackError));
                     }
@@ -178,6 +225,8 @@ namespace Saven
                     DeleteStagedFile(stagingPath);
                 if (rollbackPath != null)
                     DeleteStagedFile(rollbackPath);
+                if (clearPending)
+                    DeleteStagedFile(_restorePendingPath);
             }
         }
 
