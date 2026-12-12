@@ -126,7 +126,7 @@ namespace Saven
         /// <summary>Reads the save count and UTC timestamp from the current on-disk save header.</summary>
         /// <remarks>
         /// Call from the game thread. Uses the backup already selected by load recovery, if any.
-        /// For encrypted saves, authenticates only the header. Use a normal load to validate the body.
+        /// For encrypted saves, validates only the header. Use a normal load to validate the body.
         /// Returns false when the selected file is missing. Invalid headers and other read errors are reported as exceptions.
         /// </remarks>
         public bool TryGetSaveMetadata(out long saveCount, out DateTime savedUtc)
@@ -304,6 +304,7 @@ namespace Saven
                     return;
                 }
 
+                _file.Format.ValidateProtector();
                 var count = checked(_file.CurrentCount(out var readFailure) + 1);
                 readFailure?.Throw();
                 _file.ArchiveAndWrite(_file.Format.Encode(PrepareSnapshot(data), count), count);
@@ -321,6 +322,7 @@ namespace Saven
             lock (SaveFileStorage.SyncRoot)
             {
                 var active = WritableStore();
+                _file.Format.ValidateProtector();
                 var count = checked(active._file.CurrentCount(out var readFailure) + 1);
                 Publish<T>(active, _file.Format.Encode(payload, count), count, trigger, createOnly, readFailure);
             }
@@ -347,6 +349,7 @@ namespace Saven
             lock (SaveFileStorage.SyncRoot)
             {
                 var active = WritableStore();
+                _file.Format.ValidateProtector();
                 var count = checked(active._file.CurrentCount(out var readFailure) + 1);
                 var bytes = _file.Format.Encode(payload, count);
                 var ticket = active._file.MarkPendingWrite();
@@ -512,8 +515,9 @@ namespace Saven
                     loadError = recoveryError;
                     return status;
                 }
-                catch (Exception error) when (error is not OutOfMemoryException &&
-                    (reportFailure || error is InvalidDataException or NotSupportedException or CryptographicException))
+                catch (Exception error) when (error is not (OutOfMemoryException or SaveFileFormat.SaveProtectorValidationException) &&
+                    (reportFailure || error is InvalidDataException or NotSupportedException or CryptographicException
+                        or SaveFileFormat.SaveProtectorReadException))
                 {
                     _file.LoadFailureBlockingSave = error is InvalidDataException ? null : ExceptionDispatchInfo.Capture(error);
                     var throwError = !reportFailure && error.InnerException is not DeviceSaveProtector.MissingKeyException;

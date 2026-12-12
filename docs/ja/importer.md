@@ -68,7 +68,7 @@ SavenManager.Initialize(configuration);
 
 ## クラウドセーブと連携する
 
-Saven はクラウドセーブの利用を推奨します。ローカルのセーブは、機種変更、アンインストール、端末の故障で失われることがあります。暗号化したローカルセーブは端末の鍵に結びつくため、別の端末へ移せません。
+Saven はクラウドセーブの利用を推奨します。ローカルのセーブは、機種変更、アンインストール、端末の故障で失われることがあります。**Encrypt Saves** で暗号化したファイルは端末の鍵に結び付きます。Steam Cloud などでファイルを直接同期する場合は、別端末から利用できる鍵を独自の暗号化で指定できます。
 
 Saven は送信用バイナリの取得・復元、保存回数と UTC の保存時刻の取得、新しさの判定を提供します。SDK での送受信、タイミング、再送、受信したセーブを採用するかの判断はアプリで実装します。
 
@@ -127,4 +127,28 @@ if (downloaded != null && !SavenManager.TryGetCloudSaveMetadata(downloaded, out 
 
 ### 暗号化
 
-Saven が取得 API で返すバイナリは暗号化されていません。iOS Keychain や Android Keystore にある端末の鍵は別の端末へ移せません。その鍵でクラウドのデータを暗号化すると、機種変更や再インストールの後に読めなくなることがあります。暗号化が必要なら、アプリで管理する鍵と処理を使って送信前に暗号化し、受信後に復号してください。クラウド用の暗号化処理はアプリが提供します。[ローカルセーブの暗号化](encryption.md)
+Saven の取得 API が返す転送バイナリは平文です。アプリが送信前に暗号化し、受信後に認証・復号します。暗号化用と認証用の鍵は、同じアカウントで利用する各端末で取得できるようにし、ローカルセーブ用の鍵とは別に管理します。次の例はローカルセーブと同じ `CbcHmacSaveProtector` をクラウド SDK の呼び出し前後に使います。[プロテクターの実装例](encryption.md#aes-cbc-と-hmac-sha256-の実装例)
+
+```csharp
+var keys = cloudKeys.LoadForCurrentAccount(); // アプリの鍵管理で実装
+var transfer = new CbcHmacSaveProtector(0x10001u, keys.EncryptionKey, keys.AuthenticationKey);
+
+// アップロード時
+await SavenManager.SaveAsync<PlayerProgress>();
+if (SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
+    await cloud.UploadAsync(transfer.Encrypt(binary));
+
+// ダウンロード時。認証・復号に失敗した場合は例外が発生します。
+var packet = await cloud.DownloadAsync();
+var downloaded = transfer.Decrypt(packet);
+if (SavenManager.TryGetCloudSaveMetadata(downloaded, out var count, out var utc))
+{
+    (long Count, DateTime SavedUtc)? local = null;
+    if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var localCount, out var localUtc))
+        local = (localCount, localUtc);
+    if (SavenManager.ShouldUseCloudSave(local, (count, utc)))
+        await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(downloaded);
+}
+```
+
+転送用のパケットにはプロテクターの `EncryptionId` が入らないため、複数の鍵や方式を併用する場合はアプリの転送形式で識別します。認証・復号に失敗した場合は SDK 側でエラーを扱い、取得したパケットをそのまま Saven に渡す処理へ進まないでください。

@@ -26,6 +26,8 @@
 
 コードから設定を読む場合は `SavenSettings.LoadFromResources()` を使います。アセットがなければ `null` を返します。
 
+アプリで独自の暗号化を使う場合は、**Encrypt Saves** をオフにして `SavenConfiguration.SetSaveProtectorFactory` で設定します。Editor のテキスト JSON 保存を有効にすると、Editor 専用ファイルが平文で保存されます。[独自の暗号化](encryption.md#独自の暗号化)
+
 ## Release モード
 
 リリース後に保存先や保存形式を変えてしまうと、既存のセーブが読めなくなります。**Settings Mode** を **Release** にすると、次の設定が変更できなくなります。

@@ -10,6 +10,7 @@ namespace Saven
         readonly Dictionary<Type, Registration> _registrationsByType = new();
         readonly List<Registration> _registrations = new();
         bool _applied;
+        Func<string, ISaveProtector> _createSaveProtector;
 
         internal bool RequiresAsyncInitialization { get; private set; }
 
@@ -25,6 +26,35 @@ namespace Saven
                 throw new ArgumentException("A save directory root is required.", nameof(saveDirectoryRoot));
 
             SaveDirectoryRoot = Path.GetFullPath(saveDirectoryRoot);
+        }
+
+        /// <summary>Sets the local save protector factory for the saves registered with this configuration.</summary>
+        /// <remarks>Set before initialization. The factory runs on the game thread with each registered file name.
+        /// Turn off Encrypt Saves in Saven Settings. An Editor text JSON override takes priority.</remarks>
+        public void SetSaveProtectorFactory(Func<string, ISaveProtector> createSaveProtector)
+        {
+            if (createSaveProtector == null)
+                throw new ArgumentNullException(nameof(createSaveProtector));
+            if (_applied)
+                throw new InvalidOperationException("Set the save protector factory before initializing Saven.");
+
+            _createSaveProtector = createSaveProtector;
+        }
+
+        internal Func<string, int, SaveStore> CreateSettingsStoreFactory(Func<SavenSettings> getSettings)
+        {
+            var createProtector = _createSaveProtector;
+            if (createProtector != null && getSettings().EncryptLocalSaves)
+                throw new InvalidOperationException("Turn off Encrypt Saves in Saven Settings before configuring a custom save protector.");
+
+            return (fileName, schemaVersion) =>
+                getSettings().CreateSaveStore(fileName, schemaVersion, SaveDirectoryRoot, createProtector);
+        }
+
+        internal void ValidateExplicitStoreFactory()
+        {
+            if (_createSaveProtector != null)
+                throw new InvalidOperationException("Use Saven Settings to create stores when configuring a custom save protector factory.");
         }
 
         public SaveRegistration<T> Register<T>(string fileName, int schemaVersion = 1) where T : class, new()

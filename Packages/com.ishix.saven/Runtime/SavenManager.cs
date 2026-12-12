@@ -122,8 +122,13 @@ namespace Saven
         public static Task InitializeAsync(SavenConfiguration configuration)
             => InitializeCoreAsync(useAsync: true, () => ApplyConfiguration(configuration));
 
-        static void ApplyConfiguration(SavenConfiguration configuration, bool synchronous = false) => s_saves.ApplyConfiguration(configuration,
-            (fileName, schemaVersion) => GetSettings().CreateSaveStore(fileName, schemaVersion, configuration.SaveDirectoryRoot), synchronous);
+        static void ApplyConfiguration(SavenConfiguration configuration, bool synchronous = false)
+        {
+            if (configuration == null)
+                throw new ArgumentNullException(nameof(configuration));
+
+            s_saves.ApplyConfiguration(configuration, configuration.CreateSettingsStoreFactory(GetSettings), synchronous);
+        }
 
         /// <summary>Synchronously loads registered saves and makes their states available for DI.</summary>
         public static void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();

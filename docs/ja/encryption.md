@@ -1,5 +1,7 @@
 # 暗号化
 
+## 端末の鍵で暗号化する
+
 **Window → Saven → Settings → Encrypt Saves** をオンにすると、セーブを AES-256-GCM で暗号化します（既定はオフ）。鍵は OS の安全な領域に保存されるので、アプリ側で鍵を管理する必要はありません。
 
 | OS | 鍵の保管 |
@@ -7,15 +9,15 @@
 | iOS 13 以降 | Keychain + CryptoKit |
 | Android API 23 以降 | Android Keystore |
 
-暗号化されるのは iOS・Android の Player だけです。
+端末の鍵を使えるのは iOS・Android の Player です。
 
 ## Editor で確認する
 
-Editor では暗号化されません。**Editor Serializer Override** を設定すると、Editor 専用のファイルで動作を確認できます。[シリアライザ](serializers.md#editor-だけ別の形式で保存する)
+**Editor Serializer Override** でテキスト JSON 保存を有効にすると、暗号化を使う設定でも、Editor 専用の `.editor.json` が平文で保存されます。Editor で暗号化自体を確認するときは、独自のプロテクターを登録してテキスト JSON 保存を無効にします。[シリアライザ](serializers.md#editor-だけ別の形式で保存する)
 
 ## オン・オフを切り替える
 
-リリース後に切り替えても、既存のセーブは読み込めます。
+iOS・Android の Player では、端末の鍵へのアクセスを維持していれば **Encrypt Saves** を切り替えた後も既存のセーブを読み込めます。
 
 - ファイルごとにヘッダーで暗号化の有無を判断して読み込みます。
 - 次の保存から、現在の設定で書き込みます。
@@ -43,8 +45,136 @@ Editor では暗号化されません。**Editor Serializer Override** を設定
 - **iOS**：署名の Team ID や Keychain Sharing を変えると、旧バージョンの鍵にアクセスできなくなるおそれがあります。[Release モード](settings.md#release-基準値)では、Team ID の変更をビルド時に警告します。
 - **Android**：R8 の Minify を有効にしても、Saven が同梱する保持ルールが適用されます。
 
+## 独自の暗号化
+
+**Encrypt Saves** をオフにし、Unity のメインスレッドで `SavenConfiguration.SetSaveProtectorFactory` を呼んでから初期化します。`SavenManager.Initialize` / `InitializeAsync` はこの構成で登録したセーブにプロテクターを使います。Edit Mode では同じ構成を `SavenInitializer.Initialize` / `InitializeAsync` に渡します。Saven Settings でストアを作るオーバーロードを使ってください。
+
+```csharp
+var configuration = new SavenConfiguration();
+configuration.Register<PlayerProgress>("progress.dat");
+configuration.SetSaveProtectorFactory(fileName =>
+{
+    var keys = localKeys.LoadForFile(fileName); // アプリの鍵管理で実装
+    return new CbcHmacSaveProtector(0x10000u, keys.EncryptionKey, keys.AuthenticationKey);
+});
+await SavenManager.InitializeAsync(configuration);
+```
+
+ファクトリーは初期化時に、`Register<T>` で指定したファイル名を受け取ります。ファイルごとに対応する鍵を選んで `ISaveProtector` を返します。**Encrypt Saves** との併用や、`null`、利用者範囲外の ID を返す設定は初期化でエラーになります。テキスト JSON の Editor オーバーライドでは、設定を検証したうえで平文の JSON 保存を優先します。独自の暗号化は PC や Editor でも利用できます。
+
+### プロテクターの約束
+
+- `EncryptionId` は `65536`（`0x10000`）以上を割り当てます。`0` は使用せず、`1`〜`65535` は Saven 用の予約範囲です。端末の鍵による方式は `1` を使います。
+- 同じセーブを読み書きできる鍵と方式の間は ID を維持します。鍵の切り替えや方式変更で既存のセーブが読めなくなる場合は、新しい ID を割り当てます。設定とファイルの ID が違うと `SavenEncryptionMismatchException` が発生し、書き換えやバックアップからの自動復旧に進みません。
+- `Encrypt` / `Decrypt` は空の配列や `null` を返さず、暗号化したヘッダーは 4096 バイト以内に収めます。最初の暗号化・復号時に、Saven がテスト用データの往復を確認します。失敗したファイルの差し替えや、そのモデルの公開に進みません。
+- 鍵の不一致や改ざんを検出したときは `InvalidDataException` を投げます。通常の読み込みでこの例外が出ると Saven がバックアップからの復旧を試みます。他の例外は一時的な読み込み失敗として扱い、元の例外を内部例外に残して自動復旧を止めます。
+- Saven はファクトリーとプロテクターを Unity のメインスレッドで呼びます。保存 API と `TryGetSaveMetadata` もメインスレッドから呼んでください。
+
+Saven は `TryGetSaveMetadata` でも復号したヘッダーの SHA-256 チェックサムを検証してから、保存回数と UTC の保存時刻を返します。鍵の不一致や改ざんによって復号結果が壊れた場合に検出できます。チェックサムに加え、暗号文には鍵を使った認証を実装してください。鍵の管理と暗号化の強さはアプリの責任です。Saven は独自方式の鍵を同梱しません。
+
+### AES-CBC と HMAC-SHA256 の実装例
+
+暗号化用と認証用に独立した 32 バイトの鍵を用意し、ペアとして選択します。AES-256-CBC には保存のたびに新しい IV を使います。HMAC はバージョン、IV、暗号文をまとめて認証し、復号前に固定時間比較で検証します。コードは Unity の .NET Standard 2.1 API を使います。サンプルに鍵やセーブデータは含まれません。
+
+```csharp
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using Saven;
+
+public sealed class CbcHmacSaveProtector : ISaveProtector
+{
+    const byte Version = 1;
+    const int BlockSize = 16;
+    const int PrefixSize = 1 + BlockSize;
+    const int KeySize = 32;
+    const int TagSize = 32;
+
+    readonly byte[] _encryptionKey;
+    readonly byte[] _authenticationKey;
+
+    public uint EncryptionId { get; }
+
+    public CbcHmacSaveProtector(uint encryptionId, byte[] encryptionKey, byte[] authenticationKey)
+    {
+        if (encryptionId < 0x10000u)
+            throw new ArgumentOutOfRangeException(nameof(encryptionId));
+        if (encryptionKey == null || encryptionKey.Length != KeySize)
+            throw new ArgumentException("A 32-byte AES key is required.", nameof(encryptionKey));
+        if (authenticationKey == null || authenticationKey.Length != KeySize)
+            throw new ArgumentException("A 32-byte HMAC key is required.", nameof(authenticationKey));
+        if (CryptographicOperations.FixedTimeEquals(encryptionKey, authenticationKey))
+            throw new ArgumentException("Use independent AES and HMAC keys.", nameof(authenticationKey));
+
+        EncryptionId = encryptionId;
+        _encryptionKey = (byte[])encryptionKey.Clone();
+        _authenticationKey = (byte[])authenticationKey.Clone();
+    }
+
+    public byte[] Encrypt(byte[] plaintext)
+    {
+        if (plaintext == null || plaintext.Length == 0)
+            throw new ArgumentException("The plaintext is empty.", nameof(plaintext));
+
+        using var aes = Aes.Create();
+        ConfigureAes(aes);
+        aes.GenerateIV();
+        using var encryptor = aes.CreateEncryptor();
+        var ciphertext = encryptor.TransformFinalBlock(plaintext, 0, plaintext.Length);
+
+        var authenticatedLength = checked(PrefixSize + ciphertext.Length);
+        var packet = new byte[checked(authenticatedLength + TagSize)];
+        packet[0] = Version;
+        aes.IV.CopyTo(packet, 1);
+        ciphertext.CopyTo(packet, PrefixSize);
+        using var hmac = new HMACSHA256(_authenticationKey);
+        hmac.ComputeHash(packet, 0, authenticatedLength).CopyTo(packet, authenticatedLength);
+        return packet;
+    }
+
+    public byte[] Decrypt(byte[] packet)
+    {
+        if (packet == null || packet.Length < PrefixSize + BlockSize + TagSize ||
+            (packet.Length - PrefixSize - TagSize) % BlockSize != 0)
+            throw new InvalidDataException("Invalid encrypted data length.");
+
+        var authenticatedLength = packet.Length - TagSize;
+        using var hmac = new HMACSHA256(_authenticationKey);
+        var expectedTag = hmac.ComputeHash(packet, 0, authenticatedLength);
+        if (!CryptographicOperations.FixedTimeEquals(expectedTag, packet.AsSpan(authenticatedLength, TagSize)))
+            throw new InvalidDataException("Encrypted data failed authentication.");
+        if (packet[0] != Version)
+            throw new InvalidDataException("Unsupported encrypted data version.");
+
+        using var aes = Aes.Create();
+        ConfigureAes(aes);
+        aes.IV = packet.AsSpan(1, BlockSize).ToArray();
+        using var decryptor = aes.CreateDecryptor();
+        byte[] plaintext;
+        try
+        {
+            plaintext = decryptor.TransformFinalBlock(packet, PrefixSize, authenticatedLength - PrefixSize);
+        }
+        catch (CryptographicException error)
+        {
+            throw new InvalidDataException("Authenticated data could not be decrypted.", error);
+        }
+        if (plaintext.Length == 0)
+            throw new InvalidDataException("The plaintext is empty.");
+        return plaintext;
+    }
+
+    void ConfigureAes(Aes aes)
+    {
+        aes.Mode = CipherMode.CBC;
+        aes.Padding = PaddingMode.PKCS7;
+        aes.Key = _encryptionKey;
+    }
+}
+```
+
 ## クラウドと組み合わせる
 
 Saven は機種変更、アンインストール、端末の故障に備えてクラウドセーブを推奨します。iOS Keychain や Android Keystore の端末の鍵は別の端末へ移せず、その鍵で暗号化したデータは再インストール後も読めなくなることがあります。
 
-クラウドへは `TryGetCloudSaveBinary<T>` が返す暗号化なしの転送バイナリを送ります。暗号化が必要な場合は、アプリで管理する鍵を使い、SDK で送る前の暗号化と受信後の復号をアプリ側で実装してください。[クラウドセーブとの連携](importer.md#クラウドセーブと連携する)
+Steam Cloud などでローカルの保存フォルダーをそのまま同期する場合、同期先でも同じ鍵と方式を使えるように設定します。Saven の転送 API を使う場合、`TryGetCloudSaveBinary<T>` は平文のバイナリを返します。アプリで管理するクラウド用の鍵で送信前に暗号化し、受信後に認証・復号できます。[クラウド転送の暗号化例](importer.md#暗号化)

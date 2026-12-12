@@ -283,6 +283,10 @@ namespace Saven
                     ? (SavenLoadStatus.Imported, data, null)
                     : default;
             }
+            catch (SaveFileFormat.SaveProtectorValidationException)
+            {
+                throw;
+            }
             catch (Exception error) when (error is not OutOfMemoryException && _store.HasImportDestination())
             {
                 _store.LogImportFailure(operation, error);

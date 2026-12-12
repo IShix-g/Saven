@@ -20,6 +20,8 @@ namespace Saven
         const int _maxEncryptedHeaderLength = 4096;
         const int _hashLength = 32;
 
+        internal const uint MinimumCustomEncryptionId = 0x10000;
+
         readonly ISavenSerializer _serializer;
         readonly byte[] _serializerId;
         readonly ISavenSerializer _cloudSerializer;
@@ -29,6 +31,7 @@ namespace Saven
         readonly uint? _encryptionId;
         readonly bool _encryptWrites;
         readonly bool _editorJson;
+        bool _protectorValidated;
         readonly Dictionary<(Type Model, int Version), (
             Func<byte[], ISavenSerializer, bool, object> Migrate, Func<byte[], byte[]> Export)> _migrations = new();
 
@@ -120,6 +123,32 @@ namespace Saven
 
         internal bool RequiresCallerThread => _protector != null || _editorJson;
 
+        bool UsesCustomProtector => _encryptionId >= MinimumCustomEncryptionId;
+
+        int EncryptedHeaderPlainLength => _encryptedHeaderPlainLength + (UsesCustomProtector ? _hashLength : 0);
+
+        internal void ValidateProtector()
+        {
+            if (!UsesCustomProtector || _protectorValidated)
+                return;
+
+            try
+            {
+                var probe = new byte[EncryptedHeaderPlainLength];
+                using var random = RandomNumberGenerator.Create();
+                random.GetBytes(probe);
+                // Keep the expected bytes separate even if the protector transforms its input in place.
+                var restored = Decrypt(Encrypt((byte[])probe.Clone()));
+                if (!probe.AsSpan().SequenceEqual(restored))
+                    throw new InvalidOperationException("The decrypted test data did not match the original.");
+                _protectorValidated = true;
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                throw new SaveProtectorValidationException(error);
+            }
+        }
+
         internal byte[] PrepareSnapshot<T>(T data) where T : class
         {
             if (data == null)
@@ -168,19 +197,25 @@ namespace Saven
                 return plaintext;
             }
 
-            // Both authenticated records carry the same ID so a full load can reject a swapped record.
+            ValidateProtector();
+            // Both records carry the same ID so a full load can reject a swapped record.
             var saveId = Guid.NewGuid().ToByteArray();
-            var headerPlaintext = new byte[_encryptedHeaderPlainLength];
+            var headerPlaintext = new byte[EncryptedHeaderPlainLength];
             using (var writer = new BinaryWriter(new MemoryStream(headerPlaintext)))
             {
                 writer.Write(count);
                 writer.Write(utcTicks);
                 writer.Write(saveId);
             }
+            if (UsesCustomProtector)
+                ComputeHeaderHash(headerPlaintext).CopyTo(headerPlaintext, _encryptedHeaderPlainLength);
 
             var encryptedHeader = Encrypt(headerPlaintext);
             if (encryptedHeader.Length > _maxEncryptedHeaderLength)
                 throw new InvalidDataException("The encrypted save header is too large.");
+            // A custom protector can reuse its output buffer for the next record.
+            if (UsesCustomProtector)
+                encryptedHeader = (byte[])encryptedHeader.Clone();
 
             var body = new byte[checked(_saveIdLength + payloadHeaderLength + payload.Length)];
             using (var writer = new BinaryWriter(new MemoryStream(body)))
@@ -384,7 +419,7 @@ namespace Saven
             return type.Assembly.GetName().Name + ":" + type.FullName;
         }
 
-        // Authenticates the encrypted header only. Loading also authenticates and pairs the body.
+        // Validates the encrypted header only. Loading also validates and pairs the body.
         internal (long Count, DateTime SavedUtc) ReadMetadata(Stream stream)
         {
             try
@@ -444,12 +479,21 @@ namespace Saven
             if (ciphertext.Length != length)
                 throw new EndOfStreamException();
 
+            ValidateProtector();
             var plaintext = Decrypt(ciphertext);
-            if (plaintext.Length != _encryptedHeaderPlainLength)
+            if (plaintext.Length != EncryptedHeaderPlainLength)
                 throw new InvalidDataException("Invalid encrypted save header.");
+            if (UsesCustomProtector && !plaintext.AsSpan(_encryptedHeaderPlainLength).SequenceEqual(ComputeHeaderHash(plaintext)))
+                throw new InvalidDataException("The encrypted save header checksum does not match.");
 
             using var header = new BinaryReader(new MemoryStream(plaintext, writable: false));
             return (ReadMetadata(header), ReadSaveId(header));
+        }
+
+        static byte[] ComputeHeaderHash(byte[] plaintext)
+        {
+            using var sha = SHA256.Create();
+            return sha.ComputeHash(plaintext, 0, _encryptedHeaderPlainLength);
         }
 
         static Guid ReadSaveId(BinaryReader reader)
@@ -465,13 +509,20 @@ namespace Saven
             try
             {
                 var plaintext = _protector.Decrypt(ciphertext);
-                if (plaintext == null || plaintext.Length == 0)
-                    throw new InvalidDataException("The save protector returned no data.");
-                return plaintext;
+                if (plaintext is { Length: > 0 })
+                    return plaintext;
+                if (UsesCustomProtector)
+                    throw new InvalidOperationException("The save protector returned no data.");
+                throw new InvalidDataException("The save protector returned no data.");
             }
-            catch (DeviceSaveProtector.MissingKeyException ex)
+            catch (DeviceSaveProtector.MissingKeyException ex) when (!UsesCustomProtector)
             {
                 throw new InvalidDataException(ex.Message, ex);
+            }
+            catch (Exception error) when (UsesCustomProtector && error is not (InvalidDataException or OutOfMemoryException))
+            {
+                // Keep protector failures separate from format and file I/O exceptions, including EndOfStreamException.
+                throw new SaveProtectorReadException(error);
             }
         }
 
@@ -600,6 +651,18 @@ namespace Saven
         static T Deserialize<T>(ISavenSerializer serializer, byte[] payload) where T : class
             => serializer.Deserialize<T>(payload)
                 ?? throw new InvalidDataException("The serializer returned no save data.");
+
+        internal sealed class SaveProtectorValidationException : InvalidOperationException
+        {
+            internal SaveProtectorValidationException(Exception inner)
+                : base("The custom save protector failed its first-use round-trip check.", inner) { }
+        }
+
+        internal sealed class SaveProtectorReadException : InvalidOperationException
+        {
+            internal SaveProtectorReadException(Exception inner)
+                : base("The custom save protector could not decrypt the save.", inner) { }
+        }
 
         internal sealed class SchemaMigrationException : NotSupportedException
         {

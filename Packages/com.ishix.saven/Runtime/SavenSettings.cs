@@ -137,8 +137,10 @@ namespace Saven
         public SaveStore CreateSaveStore(string fileName, int schemaVersion = 1)
             => CreateSaveStore(fileName, schemaVersion, editorText: null);
 
-        internal SaveStore CreateSaveStore(string fileName, int schemaVersion, string saveDirectoryRoot)
-            => CreateSaveStore(fileName, schemaVersion, editorText: null, saveDirectoryRoot: saveDirectoryRoot);
+        internal SaveStore CreateSaveStore(string fileName, int schemaVersion, string saveDirectoryRoot,
+            Func<string, ISaveProtector> createSaveProtector = null)
+            => CreateSaveStore(fileName, schemaVersion, editorText: null, saveDirectoryRoot: saveDirectoryRoot,
+                createSaveProtector: createSaveProtector);
 
 #if UNITY_EDITOR
         internal string SaveDirectory => ResolveSaveDirectory();
@@ -179,13 +181,21 @@ namespace Saven
 #endif
 
         SaveStore CreateSaveStore(string fileName, int schemaVersion, bool? editorText, bool useEditorOverride = true,
-            string saveDirectoryRoot = null)
+            string saveDirectoryRoot = null, Func<string, ISaveProtector> createSaveProtector = null)
         {
             if (!SaveStore.IsPathSegment(fileName))
                 throw new ArgumentException("A plain save file name is required.", nameof(fileName));
 
             var directory = ResolveSaveDirectory(saveDirectoryRoot);
             var primary = _serializer ?? new JsonSavenSerializer();
+            ISaveProtector customProtector = null;
+            if (createSaveProtector != null)
+            {
+                customProtector = createSaveProtector(fileName)
+                    ?? throw new InvalidOperationException("The custom save protector factory returned no protector.");
+                if (customProtector.EncryptionId < SaveFileFormat.MinimumCustomEncryptionId)
+                    throw new InvalidOperationException("A custom save protector must use an EncryptionId of 65536 or greater.");
+            }
 #if UNITY_EDITOR
             if (useEditorOverride && _editorSerializerOverride is ISavenJsonSerializer jsonSerializer &&
                 (editorText ?? jsonSerializer.EditorJsonSaves))
@@ -203,9 +213,9 @@ namespace Saven
             if (useEditorOverride && _editorSerializerOverride != null)
                 serializer = _editorSerializerOverride;
 #endif
-            return new SaveStore(directory, serializer, schemaVersion, fileName, CreateProtector(fileName),
+            return new SaveStore(directory, serializer, schemaVersion, fileName, customProtector ?? CreateProtector(fileName),
                 editorJson: false, verifyAfterSave: _verifyAfterSave,
-                allowWorkerDeserialization: _allowWorkerDeserialization, encryptWrites: _encryptLocalSaves,
+                allowWorkerDeserialization: _allowWorkerDeserialization, encryptWrites: customProtector != null || _encryptLocalSaves,
                 cloudSerializer: serializer == primary ? null : primary);
         }
 

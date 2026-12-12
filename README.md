@@ -19,7 +19,7 @@ C# のクラスを登録するだけで、読み込み・保存・自動保存�
 - **中身が見える** — Save File Viewer でセーブを表示・検索・編集、スナップショットも保存
 - **壊れにくい** — 保存後の検証、バックアップからの自動復旧、容量不足時の再試行ダイアログ（32 言語に翻訳済み）
 - **自動保存** — 一定間隔、アプリのバックグラウンド移行時
-- **暗号化** — iOS Keychain / Android Keystore の鍵で AES-256-GCM
+- **暗号化** — iOS Keychain / Android Keystore の鍵で AES-256-GCM、またはアプリ独自の暗号化
 - **クラウド連携** — お使いの SDK で送受信できるセーブバイナリの取得・比較・復元
 - **形式を選べる** — JsonUtility / Newtonsoft.Json / MemoryPack / MessagePack v3
 - **DI 対応** — VContainer / Reflex
@@ -297,7 +297,7 @@ configuration.RegisterMigration<ProgressV1, ProgressV2>(
 
 ## クラウドセーブとの連携
 
-Saven はクラウドセーブの利用を推奨します。ローカルのセーブは、機種変更、アンインストール、端末の故障で失われることがあります。暗号化したローカルセーブは端末の鍵に結びつくため、別の端末へ移せません。
+Saven はクラウドセーブの利用を推奨します。ローカルのセーブは、機種変更、アンインストール、端末の故障で失われることがあります。**Encrypt Saves** で暗号化したファイルは端末の鍵に結び付きます。Steam Cloud などでファイル自体を同期する場合、独自の暗号化なら同期先でも利用できる鍵を選べます。
 
 Saven はバイナリの取得・復元、保存回数と UTC の保存時刻の取得、新しさの判定を提供します。クラウド SDK との連携では、お使いの SDK で送受信を実装します。次は初期化後にゲームスレッドで実行する例です。
 
@@ -319,24 +319,39 @@ if (SavenManager.TryGetCloudSaveMetadata(downloaded, out var count, out var utc)
 }
 ```
 
-`SaveCompleted` が保存成功を通知した時点でもバイナリを取得できます。バイナリは暗号化されていません。クラウド側の暗号化が必要な場合は、端末間で利用できる鍵を使い、送信前の暗号化と受信後の復号を実装してください。
+`SaveCompleted` が保存成功を通知した時点でもバイナリを取得できます。API が返すバイナリは平文です。クラウド側の暗号化が必要な場合は、端末間で利用できる鍵を使い、送信前の暗号化と受信後の認証・復号をアプリに実装してください。[独自の暗号化をクラウド転送に使う例](docs/ja/importer.md#暗号化)
 
 → [クラウド連携の詳細](docs/ja/importer.md#クラウドセーブと連携する)
 
 ## 暗号化
 
-**Encrypt Saves** をオンにすると、セーブを AES-256-GCM で暗号化します。鍵は端末に保存され、アプリ側で鍵を管理する必要はありません。
+**Encrypt Saves** をオンにすると、iOS・Android の Player でセーブを AES-256-GCM で暗号化します。OS が端末の鍵を管理します。
 
 | OS | 鍵の保管 |
 | --- | --- |
 | iOS 13 以降 | Keychain + CryptoKit |
 | Android API 23 以降 | Android Keystore |
 
-- 途中でオン・オフを切り替えても、既存のセーブは読み込めます。
+- iOS・Android の Player では、途中でオン・オフを切り替えても端末の鍵があれば既存のセーブを読み込めます。
 - 端末固有の鍵のため、再インストール後や別端末への復元では読めない場合があります。
-- Editor では **Editor Serializer Override** を設定すると、暗号化しない Editor 専用ファイルで確認できます。
 
-→ [暗号化の詳細](docs/ja/encryption.md)
+### 独自の暗号化
+
+**Encrypt Saves** をオフにし、初期化前に `SavenConfiguration.SetSaveProtectorFactory` で `ISaveProtector` を返す関数を登録します。関数には `Register<T>` で指定したファイル名が渡るので、ファイルごとに鍵を選べます。鍵の管理と暗号化の強さはアプリの責任です。
+
+```csharp
+var saves = new SavenConfiguration();
+saves.Register<PlayerProgress>("progress.dat");
+saves.SetSaveProtectorFactory(fileName => CreateProtectorFor(fileName)); // アプリで実装
+await SavenManager.InitializeAsync(saves);
+```
+
+- PC や Editor でも使えます。**Editor Serializer Override** でテキスト JSON 保存を有効にすると、Editor 専用の `.editor.json` が平文で保存されます。**Encrypt Saves** と独自の暗号化を両方指定すると初期化でエラーになります。
+- `EncryptionId` は `65536` 以上です。`0` は未使用で、`1`〜`65535` は Saven 用の予約範囲です（端末鍵は `1`）。同じ鍵と方式の間は ID を維持し、既存のセーブを読めなくなる変更では新しい ID を割り当てます。異なる ID のセーブは `SavenEncryptionMismatchException` で報告されます。
+- Saven はプロテクターを Unity のメインスレッドで呼び出し、初回使用時に暗号化と復号の往復を検証します。`Encrypt` / `Decrypt` は空や `null` を返さず、暗号化したヘッダーは 4096 バイト以内に収めてください。
+- 読み込み時の鍵の不一致や改ざんは `InvalidDataException` で報告すると、Saven がバックアップからの復旧を試みます。他の例外による読み込み失敗では自動復旧に進みません。
+
+→ [暗号化の詳細と AES-CBC + HMAC-SHA256 の実装例](docs/ja/encryption.md#独自の暗号化)
 
 ## セーブを壊さない仕組み
 

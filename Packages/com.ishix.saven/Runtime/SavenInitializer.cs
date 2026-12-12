@@ -10,21 +10,27 @@ namespace Saven
 
         /// <summary>Creates an independent initializer that uses the project Saven Settings for its stores.</summary>
         public SavenInitializer(SavenConfiguration configuration)
-            : this(configuration, (fileName, schemaVersion) =>
-                CreateConfiguredStore(fileName, schemaVersion, configuration.SaveDirectoryRoot)) { }
+            : this(configuration, createStore: null, useSettings: true) { }
 
         /// <summary>Creates an initializer with its own save service. The supplied factory determines the store and its directory.</summary>
+        /// <remarks>Use the Saven Settings overload with a configured save protector factory.</remarks>
         public SavenInitializer(SavenConfiguration configuration, Func<string, int, SaveStore> createStore)
+            : this(configuration, createStore, useSettings: false) { }
+
+        SavenInitializer(SavenConfiguration configuration, Func<string, int, SaveStore> createStore, bool useSettings)
         {
             if (configuration == null)
                 throw new ArgumentNullException(nameof(configuration));
-            if (createStore == null)
+            if (!useSettings && createStore == null)
                 throw new ArgumentNullException(nameof(createStore));
 
             var service = new SavenService();
             _initialize = async useAsync =>
             {
-                service.ApplyConfiguration(configuration, createStore, synchronous: !useAsync);
+                if (!useSettings)
+                    configuration.ValidateExplicitStoreFactory();
+                var storeFactory = useSettings ? configuration.CreateSettingsStoreFactory(LoadSettings) : createStore;
+                service.ApplyConfiguration(configuration, storeFactory, synchronous: !useAsync);
                 if (useAsync)
                     await service.InitializeAsync();
                 else
@@ -65,13 +71,13 @@ namespace Saven
             return _initialize(useAsync);
         }
 
-        static SaveStore CreateConfiguredStore(string fileName, int schemaVersion, string saveDirectoryRoot)
+        static SavenSettings LoadSettings()
         {
             var settings = SavenSettings.LoadFromResources();
             if (settings == null)
                 throw new InvalidOperationException("Create Saven Settings or provide a save store factory.");
 
-            return settings.CreateSaveStore(fileName, schemaVersion, saveDirectoryRoot);
+            return settings;
         }
     }
 }
