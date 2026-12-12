@@ -3,7 +3,7 @@
 Saven は端末とクラウドのセーブを比較し、送信用のデータを作成したり、受信したデータを復元したりできます。
 
 > [!NOTE]
-> Saven 自体には、クラウドとのデータ送受信機能はありません。ダウンロード、アップロード、通信失敗時の再試行は、ご利用のクラウド SDK などを使ってアプリ側で実装してください。
+> Saven 自体には、クラウドとのデータ送受信機能はありません。ダウンロード、アップロード、通信失敗時の再試行は、ご利用のクラウド SDK などを使って実装してください。
 
 [同期状態の一覧](#同期状態の見方) · [送信のタイミング](#アップロード) · [リセット後の扱い](#同期点とリセット) · [旧形式からの移行](#旧形式のクラウドデータから引っ越す)
 
@@ -13,7 +13,7 @@ Saven は端末とクラウドのセーブを比較し、送信用のデータ�
 
 [起動時の登録と初期化](getting-started.md) を済ませてから、Unity のメインスレッドで次の処理を行います。[クイックスタート](../../README.md#クイックスタート) で試す場合は、初期化後のレベル変更と保存を次の処理に置き換えてください。
 
-`cloud` はアプリ側で用意する SDK の呼び出し部分です。`DownloadAsync()` は `Task<byte[]>`、`UploadAsync(byte[] data)` は `Task` を返し、通信が失敗した場合は例外を投げる想定です。
+`cloud` は、ご利用のクラウド SDK を呼び出すために用意するオブジェクトです。`DownloadAsync()` は `Task<byte[]>`、`UploadAsync(byte[] data)` は `Task` を返し、通信が失敗した場合は例外を投げる想定です。
 
 1. クラウドから取得したデータを `GetCloudSyncStatus<T>` に渡します。**データがないと確認できた場合だけ** `null` を渡します。通信エラーなら同期を中断します。
 2. クラウド側だけが進んでいれば復元し、端末側だけが進んでいれば最後に保存した内容を送ります。
@@ -70,7 +70,7 @@ else if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.Local
 
 `TryGetCloudSaveBinary<T>` は、型ごとに最後に保存に成功したバイナリを返します。保存がまだなければ `false` が返ります。直前の保存を送る場合は、成功した `SaveCompleted` の通知内か、`SaveAsync<T>` の完了後にバイナリを取得してください。
 
-クラウド SDK がアップロード成功を確認したら、取得した元の配列を変更せず `MarkCloudSynced<T>` に渡します。送信中にローカルが保存されても、同期点には送った時点の識別子が記録されます。同じ型のアップロードは、送信と確認が順番どおりに完了するようアプリ側で直列化してください。
+クラウド SDK がアップロード成功を確認したら、取得した元の配列を変更せず `MarkCloudSynced<T>` に渡します。送信中にローカルが保存されても、同期点には送った時点の識別子が記録されます。同じ型のアップロードは、送信と確認が順番どおりに完了するよう直列化してください。
 
 ## 同期点とリセット
 
@@ -90,21 +90,21 @@ else if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.Local
 
 `TryGetCloudSaveMetadata` は Saven のクラウドバイナリの識別子がないデータを受け取ると、例外を出さず `false` を返します。Saven の識別子がある破損データや未対応の版は例外になります。
 
-旧形式には保存回数と保存時刻がないため、採用はアプリ側で判断します。採用する場合は、アプリ側で元のシリアライザなどを使ってモデルへ変換し、`RestoreFromCloudAsync<T>(T model)` へ渡します。例えば、以前の仕組みでモデルを JSON として送っていた場合は次のように読み出せます。
+旧形式には保存回数と保存時刻がないため、旧データを採用するかどうかを判断してください。採用する場合は、元のシリアライザなどを使ってモデルへ変換し、`RestoreFromCloudAsync<T>(T model)` へ渡します。例えば、以前の仕組みでモデルを JSON として送っていた場合は次のように読み出せます。
 
 次の分岐は `DownloadAsync()` の直後、`GetCloudSyncStatus<T>()` の前に挿入します。`useLegacySave` はアプリが旧データの形式と内容を確認して採用を決めたときに `true` にします。識別子がないだけでは、旧形式の JSON かどうかは判断できません。
 
 ```csharp
 if (cloudBinary != null && !SavenManager.TryGetCloudSaveMetadata(cloudBinary, out _, out _))
 {
-    if (!useLegacySave) // アプリ側で旧データを採用しないと決めた場合
+    if (!useLegacySave) // 旧データを採用しない場合
         return;
-    // 旧形式の JSON をモデルに変換（アプリ側）
+    // 旧形式の JSON をモデルに変換
     var model = JsonUtility.FromJson<PlayerProgress>(System.Text.Encoding.UTF8.GetString(cloudBinary));
     await SavenManager.RestoreFromCloudAsync(model);
     if (SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var converted))
     {
-        await cloud.UploadAsync(converted); // ご利用のクラウドセーブへ送信（アプリ側）
+        await cloud.UploadAsync(converted); // ご利用のクラウド SDK でセーブデータを送信
         if (!SavenManager.MarkCloudSynced<PlayerProgress>(converted))
             Debug.LogWarning("同期を記録できませんでした");
     }
