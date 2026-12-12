@@ -95,13 +95,15 @@ Saven は型ごとに、ローカルとクラウドが最後に一致したと�
 | `Conflict` | 両方が同期点から変わった場合、両方にセーブがあり同期点がない場合、または中断された復元で一致を確認できない場合です。アプリが採用するセーブを決めます。 |
 | `Reset` | ローカルを意図的に消しました。新しい進行を送るか、明示的にクラウドから復元するかをアプリで決めます。 |
 
+このページのコード例では、`SavenManager` で始まる行が Saven の API です。`cloud` はご利用のクラウドセーブ（Google Play Games、Steam Cloud など）を呼ぶアプリ側の処理で、それ以外の行にも「（アプリ側）」と付けています。
+
 ```csharp
 SavenManager.Initialize(); // 先にローカルのセーブを読み込む
 
-var downloaded = await cloud.DownloadAsync(); // お使いの SDK を呼ぶアプリ側の処理
-var status = SavenManager.GetCloudSyncStatus<PlayerProgress>(downloaded);
+var cloudBinary = await cloud.DownloadAsync(); // ご利用のクラウドセーブからバイナリを取得（アプリ側）
+var status = SavenManager.GetCloudSyncStatus<PlayerProgress>(cloudBinary);
 if (status is SavenCloudSyncStatus.CloudOnly or SavenCloudSyncStatus.CloudAhead)
-    await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(downloaded);
+    await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(cloudBinary);
 ```
 
 - 転送形式は、ローカルの暗号化や Editor の JSON 保存に関係なく共通です。ペイロードは Saven Settings の通常の **Serializer** を使います。Editor で別のシリアライザを指定している場合は、モデルが両方の形式に対応している必要があります。送信側と受信側では同じ通常のシリアライザとモデル型を使ってください。
@@ -117,7 +119,7 @@ if (status is SavenCloudSyncStatus.CloudOnly or SavenCloudSyncStatus.CloudAhead)
 if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.LocalAhead)
     && SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
 {
-    await cloud.UploadAsync(binary); // アップロードが失敗した場合は例外になるアプリ側の処理
+    await cloud.UploadAsync(binary); // ご利用のクラウドセーブへ送信。失敗時は例外にする（アプリ側）
     SavenManager.MarkCloudSynced<PlayerProgress>(binary);
 }
 ```
@@ -135,14 +137,15 @@ if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.LocalAhead
 旧形式には保存回数と保存時刻がないため、採用はアプリ側で判断します。採用する場合は、アプリ側で元のシリアライザなどを使ってモデルへ変換し、`RestoreFromCloudAsync<T>(T model)` へ渡します。例えば、以前の仕組みでモデルを JSON として送っていた場合は次のように読み出せます。
 
 ```csharp
-if (downloaded != null && !SavenManager.TryGetCloudSaveMetadata(downloaded, out _, out _)
-    && useLegacySave)
+if (cloudBinary != null && !SavenManager.TryGetCloudSaveMetadata(cloudBinary, out _, out _)
+    && useLegacySave) // useLegacySave: 旧データを採用するかのアプリの判断
 {
-    var model = JsonUtility.FromJson<PlayerProgress>(System.Text.Encoding.UTF8.GetString(downloaded));
+    // 旧形式の JSON をモデルに変換（アプリ側）
+    var model = JsonUtility.FromJson<PlayerProgress>(System.Text.Encoding.UTF8.GetString(cloudBinary));
     await SavenManager.RestoreFromCloudAsync(model);
     if (SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var converted))
     {
-        await cloud.UploadAsync(converted);
+        await cloud.UploadAsync(converted); // ご利用のクラウドセーブへ送信（アプリ側）
         SavenManager.MarkCloudSynced<PlayerProgress>(converted);
     }
 }
@@ -152,26 +155,6 @@ if (downloaded != null && !SavenManager.TryGetCloudSaveMetadata(downloaded, out 
 
 ### 暗号化
 
-Saven の取得 API が返す転送バイナリは平文です。アプリが送信前に暗号化し、受信後に認証・復号します。暗号化用と認証用の鍵は、同じアカウントで利用する各端末で取得できるようにし、ローカルセーブ用の鍵とは別に管理します。次の例はローカルセーブと同じ `CbcHmacSaveProtector` をクラウド SDK の呼び出し前後に使います。[プロテクターの実装例](encryption.md#aes-cbc-と-hmac-sha256-の実装例)
+Saven がクラウド用に返すバイナリは暗号化していません。通常はそのまま送信して構いません。
 
-```csharp
-var keys = cloudKeys.LoadForCurrentAccount(); // アプリの鍵管理で実装
-var transfer = new CbcHmacSaveProtector(0x10001u, keys.EncryptionKey, keys.AuthenticationKey);
-
-// ダウンロード時。認証・復号に失敗した場合は例外が発生します。
-var packet = await cloud.DownloadAsync();
-var downloaded = packet == null ? null : transfer.Decrypt(packet);
-var status = SavenManager.GetCloudSyncStatus<PlayerProgress>(downloaded);
-if (status is SavenCloudSyncStatus.CloudOnly or SavenCloudSyncStatus.CloudAhead)
-    await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(downloaded);
-
-// アップロード時。成功後に、暗号化する前の配列で確認します。
-if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.LocalAhead)
-    && SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
-{
-    await cloud.UploadAsync(transfer.Encrypt(binary));
-    SavenManager.MarkCloudSynced<PlayerProgress>(binary);
-}
-```
-
-転送用のパケットにはプロテクターの `EncryptionId` が入らないため、複数の鍵や方式を併用する場合はアプリの転送形式で識別します。認証・復号に失敗した場合は SDK 側でエラーを扱い、取得したパケットをそのまま Saven に渡す処理へ進まないでください。
+クラウド上のデータも暗号化したい場合は、アプリで送信前に暗号化し、受信後に認証・復号してから Saven に渡してください。Saven の呼び出し方は変わりません。鍵は同じアカウントの各端末で取得できるようにし、ローカルセーブ用とは別に管理します。[プロテクターの実装例](encryption.md#aes-cbc-と-hmac-sha256-の実装例)
