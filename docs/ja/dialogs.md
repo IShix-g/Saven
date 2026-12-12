@@ -4,11 +4,18 @@
 
 ## 使えるようにする
 
+**Create Settings** で新規作成した場合は **UI Toolkit Prefab** が設定済みです。既存プロジェクトで表示されない場合は、次の項目を確認してください。
+
 1. **Window → Saven → Settings → Dialogs** を開きます。
 2. **Recovery Dialog Mode** を **Saven Default**（既定）にします。
 3. **Dialog Presenter** で **Canvas Prefab** か **UI Toolkit Prefab** を選びます。
+4. **Prefab** と **Dialog Texts** にアセットが入っていることを確認します。標準の文言は **DefaultDialogTexts** です。
 
 同期の `Initialize()`・非同期の `InitializeAsync()` のどちらでも、起動時の復旧ダイアログは**初期化の後**に表示します。初期化は待たされません。Dialog Presenter を設定していない場合は、ダイアログは出ず、ゲーム側で復旧するまで壊れたセーブを保護します。
+
+[設定画面の例](settings.md#設定画面) では下部の **Dialogs** に **UI Toolkit Prefab** を選んでいます。表示だけを試すには [Dialog Test](#表示を確認する) を使います。
+
+[起動時の復旧](#起動時に読み込めなかったとき) · [保存の再試行](#プレイ中に保存できなかったとき) · [独自画面の実装](#ゲーム独自の画面を出す) · [翻訳](#文言と対応言語) · [RTL 表示](#rtl右から左へ書く言語の表示)
 
 ## 表示される場面
 
@@ -22,7 +29,7 @@
 
 <img src="../images/dialog-recovery.webp" alt="復旧できなかったときのダイアログ" width="500">
 
-*セーブを読み込めなかったときは、「もう一度読み込む」か「はじめから遊ぶ」をプレイヤーが選べます。*
+*英語表示の例です。「Load again」で再読み込み、「Start over」で最初からやり直します。*
 
 ## 起動時に読み込めなかったとき
 
@@ -39,7 +46,7 @@
 
 <img src="../images/dialog-storage-full.webp" alt="容量不足のダイアログ" width="500">
 
-*空き容量が足りないときは、ゲームを止めて保存を待ちます。再試行に失敗すると、「セーブせずに続ける」も選べます。*
+*画像は再試行にも失敗した後の画面です。最初は「Save again」だけが表示され、再試行に失敗すると「Continue without saving」が加わります。*
 
 - **もう一度セーブ**：保持していた進行をもう一度保存します。成功すると時間が元に戻ります。
 - **容量不足の場合**：アプリを閉じずに容量を空けて戻るだけで、自動で再試行します。
@@ -47,26 +54,29 @@
 
 時間の影響を受けない入力や処理は、`SavenManager.IsStorageSaveBlocked` が `true` の間、ゲーム側で止めてください。保存に成功する前にアプリが終了すると、未保存の進行は失われます。
 
-通常の保存先に書けなかった場合、Saven はまず `Recovery/` への退避を試みます。退避に成功した場合、ダイアログは出ません。[セーブを壊さない仕組み](data-safety.md)
+空き容量不足以外の理由で通常の保存先に書けなかった場合、Saven はまず `Recovery/` への退避を試みます。退避に成功した場合、ダイアログは出ません。[セーブを壊さない仕組み](data-safety.md)
 
 ## 設定
 
 | 設定 | 初期値 | 内容 |
 | --- | --- | --- |
 | Dialogs → Recovery Dialog Mode | Saven Default | Saven の画面を使うか、ゲーム独自の画面を使うか |
-| Dialogs → Dialog Presenter | なし | Canvas Prefab / UI Toolkit Prefab |
+| Dialogs → Dialog Presenter | UI Toolkit Prefab | Canvas Prefab / UI Toolkit Prefab |
 | Dialogs → Startup Space Warning | オン | 起動時の空き容量の案内 |
 | Save Settings → Startup Space | 50 MB | 案内を出す空き容量の基準。`0` で無効 |
 | Save Settings → Pause on Save Error | オン | 保存できないときにゲーム内時間を止める |
 
 ## ゲーム独自の画面を出す
 
-**Recovery Dialog Mode** を **Game Managed** にすると、Saven はダイアログを出さず、ゲーム側の画面で復旧できます。
+**Recovery Dialog Mode** を **Game Managed** にすると、読み込み・保存の復旧画面をゲーム側で表示できます。[起動時の空き容量案内](save-recovery.md#起動時の空き容量案内) は別設定です。案内もゲーム側で行う場合は **Startup Space Warning** をオフにします。
 
 **起動時**は、初期化の後にモデルごとの状態を調べ、プレイヤーの選択を渡します。
 
+[クイックスタート](../../README.md#クイックスタート) の登録から復旧待ちのチェックまでを、次のコードに置き換えます。`myDialog.AskStartOverAsync(Exception)` はゲーム側で用意する画面です。明示的に「はじめから遊ぶ」を選んだ場合だけ `true`、再読み込みなら `false` を返す `Task<bool>` とします。
+
 ```csharp
-SavenManager.Initialize(configuration);
+SavenManager.Register<PlayerProgress>("progress.dat");
+SavenManager.Initialize();
 
 var state = SavenManager.GetState<PlayerProgress>();
 while (state.PendingLoadError is { } error)
@@ -96,6 +106,25 @@ while (state.PendingLoadError is { } error)
 | `RetryPendingStorageSavesAsync()` | 再試行 |
 | `CanContinueWithoutSaving` | `true` なら「セーブせずに続ける」を表示できる |
 | `TryContinueWithoutSaving()` | 保存せずに続ける |
+
+例えば、次のメソッドをゲーム側の「もう一度セーブ」ボタンに接続します。ボタンの無効化はゲーム側で行い、結果は `IsStorageSaveBlocked` で確認します。
+
+```csharp
+public async void RetrySave()
+{
+    if (!SavenManager.IsStorageSaveBlocked)
+        return;
+
+    try
+    {
+        await SavenManager.RetryPendingStorageSavesAsync();
+    }
+    catch (System.Exception error)
+    {
+        Debug.LogException(error);
+    }
+}
+```
 
 アプリ復帰時の自動再試行も動くため、`IsStorageSaveBlocked` が `false` になったら画面を閉じてください。
 
@@ -132,4 +161,14 @@ RTLTMPro は不要です。フォントを変える場合は、対象の言語�
 
 ## 表示を確認する
 
-**Saven → Samples → Dialog Test** をインポートし、`DialogTest.unity` を Play します。言語とダイアログの種類を選ぶと、セーブを壊さずにプレビューできます。[Dialog Test の使い方](../../Packages/com.ishix.saven/Samples~/DialogTest/README.md)
+**Dialog Test** では、セーブファイルを変更せずに復旧画面や容量不足の案内を試せます。
+
+1. Package Manager の **Saven → Samples → Dialog Test** をインポートし、`DialogTest.unity` を開いて Play します。
+2. **Dialog** で **Load recovery**、**Language** で **Device language** を選びます。下の **Translation** に、実際に使われる言語が表示されます。
+3. **Use Saven Settings** を押すと、プロジェクトで選んだ表示方法で復旧画面が開きます。画面で選んだ操作はサンプルの下部に表示されます。
+
+<img src="../images/dialog-test.webp" alt="Dialog Test で Load recovery と Device language を選び、Translation に Japanese と表示された例" width="420">
+
+**Canvas Prefab** と **UI Toolkit Prefab** を押すと、同じ文言をそれぞれの画面で比較できます。Canvas の確認には Input System が必要です。**Native Prompt** は `com.ishix.nativeprompt` を導入した場合に利用できます。
+
+空き容量の案内を試すには **Dialog** を **Startup storage warning** に変更します。端末の空き容量を減らす必要はありません。[Dialog Test の詳しい使い方](../../Packages/com.ishix.saven/Samples~/DialogTest/README.md)

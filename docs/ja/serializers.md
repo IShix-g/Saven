@@ -11,6 +11,12 @@
 
 リリース後に形式を変えると、既存のセーブは読めなくなります。[Release モード](settings.md#release-モード)でロックしておくことをおすすめします。
 
+## 保存と読み込みを試す
+
+1. [導入方法](#導入方法) に沿ってパッケージを追加し、[設定画面](settings.md#設定画面) の **Serialization → Serializer** で形式を選びます。
+2. 下の表に合わせてモデルの属性やフィールドを設定します。モデルの例は [MemoryPack](#memorypack) と [MessagePack v3](#messagepack-v3) にあります。
+3. 新しいファイル名で [保存と再読み込み](../../README.md#クイックスタート) を試します。Player と同じ形式を Editor で試すには **Editor Serializer Override** を **None** にします。
+
 ## 保存できる値
 
 どの型やメンバーを保存できるかは、選んだシリアライザによって決まります。Saven が独自に制限を加えることはありません。
@@ -39,7 +45,7 @@ Pixel 3a（Android 12、IL2CPP）で、所持品 10,000 件のデータを扱っ
 
 保存で止まる時間は、自動セーブの呼び出しからゲームに戻るまでの時間です（書き込みはワーカースレッドで行うため、主にシリアライズの時間）。30 fps の1フレームは約33 ms なので、JSON 系ではこの規模のセーブで保存時にフレームが落ちます。
 
-JsonUtility と Newtonsoft.Json は、`InitializeAsync()` で初期化するとワーカースレッドで読み込むため、読み込み中のフレーム落ちを抑えられます。`Initialize()` との違いと使い分けは [どちらを使うか](getting-started.md#どちらを使うか) を参照してください。
+JsonUtility と Newtonsoft.Json は、`InitializeAsync()` でワーカースレッドでの変換が可能です。**Allow Worker Deserialization** がオフの場合やスキーマ移行を登録したモデルでは、メインスレッドで変換します。`Initialize()` との違いと使い分けは [どちらを使うか](getting-started.md#どちらを使うか) を参照してください。
 
 計測の条件と全データ：[デシリアライズの実機テスト](deserialization-performance.md) · [自動保存の実機テスト](autosave-performance.md)
 
@@ -63,6 +69,16 @@ JsonUtility と Newtonsoft.Json は、`InitializeAsync()` で初期化すると�
 
 1. UPM パッケージ `com.cysharp.memorypack` 1.22.0 以降と、対応する MemoryPack の NuGet パッケージを入れます。
 2. **Serializer** で **MemoryPack** を選びます。
+3. モデルに `[MemoryPackable]` を付け、`partial` にします。次の例でクイックスタートの `PlayerProgress` を置き換えられます。`[System.Serializable]` は Editor で JsonUtility も使うために付けています。
+
+```csharp
+[System.Serializable]
+[MemoryPack.MemoryPackable]
+public sealed partial class PlayerProgress
+{
+    public int level = 1;
+}
+```
 
 → [MemoryPack の Unity での導入方法](https://github.com/Cysharp/MemoryPack#unity)
 
@@ -73,11 +89,12 @@ JsonUtility と Newtonsoft.Json は、`InitializeAsync()` で初期化すると�
 3. IL2CPP 向けに、モデルへ属性を付けます。リリース後はキーの番号を変えないでください。
 
 ```csharp
+[System.Serializable]
 [MessagePack.MessagePackObject]
 public sealed partial class PlayerProgress
 {
     [MessagePack.Key(0)]
-    public int Level { get; set; }
+    public int level = 1;
 }
 ```
 
@@ -93,7 +110,25 @@ public sealed partial class PlayerProgress
 
 ## 独自のシリアライザ
 
-`ISavenSerializer` を実装すると、独自の形式を使えます。
+`ISavenSerializer` の実装を Player に含まれるアセンブリに置き、コンパイル後に **Serializer** で選びます。候補に出すには、`[Serializable]` を付け、引数なしの public コンストラクターを持つ具象クラスにします。`MonoBehaviour` や `ScriptableObject` は使えません。
+
+次の例は、文字列を UTF-8 に変換する部分と独自の形式 ID を指定する場所を示しています。通常の JSON 保存には組み込みの JsonUtility が使えます。
+
+```csharp
+[System.Serializable]
+public sealed class ExampleSerializer : Saven.ISavenSerializer
+{
+    public string FormatId => "example-json-v1";
+
+    public byte[] Serialize<T>(T value)
+        => System.Text.Encoding.UTF8.GetBytes(UnityEngine.JsonUtility.ToJson(value));
+
+    public T Deserialize<T>(byte[] data)
+        => UnityEngine.JsonUtility.FromJson<T>(System.Text.Encoding.UTF8.GetString(data));
+}
+```
+
+`FormatId` は他の形式と区別できる 1〜255 バイトの UTF-8 文字列です。空白だけの値は使えません。保存済みのファイルと設定の ID が一致しないと読み込めません。
 
 - JSON 形式なら `ISavenJsonSerializer` を実装すると、Editor のテキスト保存に対応します。
 - 読み込みをワーカースレッドで実行しても安全な場合は、`ISavenWorkerDeserialization` も実装し、`PreferWorkerThreadForDeserialization` を `true` にします。

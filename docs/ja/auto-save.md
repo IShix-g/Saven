@@ -7,18 +7,53 @@
 | Save Interval | Off | プレイ中、30 秒・1 分・2 分ごとに保存 |
 | Save On Pause | オン | アプリがバックグラウンドに移ったときに保存 |
 
-2 つは独立しているので、片方だけ使うこともできます。
+例えば 1 分ごとに保存するには、**Save Interval** を **1 min** に変更します。[モデルの登録と初期化](getting-started.md) が済んでいれば、タイマーを自分で用意する必要はありません。休止時の保存は独立して設定できます。
+
+## 保存されたことを確認する
+
+[設定画面](settings.md#設定画面) で **Save Interval** を **30 sec** にします。次のコードを初期化後に実行し、手動で保存せずに Play を続けます。約 30 秒後に Console に `True` と表示されれば書き込みは成功です。終了時にも保存が走ることがあるので、Play を止める前に確認してください。
+
+```csharp
+SavenManager.SaveCompleted += LogSave;
+SavenManager.Get<PlayerProgress>().level++;
+
+void LogSave(System.Type type, bool succeeded)
+{
+    if (type != typeof(PlayerProgress))
+        return;
+
+    SavenManager.SaveCompleted -= LogSave;
+    Debug.Log($"PlayerProgress の保存結果 {succeeded}");
+}
+```
+
+この例は最初の保存結果だけを記録します。Play 中の [Viewer のプレビュー](save-file-viewer.md#play-中のプレビュー) はメモリ上の値なので、書き込み前でも変化します。
+
+休止時の保存は [Save Test の実機手順](../../Packages/com.ishix.saven/Samples~/SaveTest/README.md#バックグラウンド移行時の自動保存) で確認できます。
 
 ## 保存の前に準備する
 
-保存直前にゲーム状態をモデルへ書き戻したい場合は、イベントを使います。
+普段から `Get<T>()` で取得したモデルを利用していれば、追加のコードは不要です。ゲーム内の値を別に管理している場合は、一括保存の直前にモデルへコピーします。
+
+例えば [PlayerProgress](../../README.md#クイックスタート) に `public Vector3 position;` を追加し、次のスクリプトをプレイヤーに付けます。シーンの切り替えで古いオブジェクトが呼ばれないように、無効になったら登録を解除します。
 
 ```csharp
-SavenManager.BeforeSaveAll += () =>
+using Saven;
+using UnityEngine;
+
+public sealed class SavePlayerPosition : MonoBehaviour
 {
-    SavenManager.Get<PlayerProgress>().position = player.transform.position;
-};
+    void OnEnable() => SavenManager.BeforeSaveAll += CapturePosition;
+    void OnDisable() => SavenManager.BeforeSaveAll -= CapturePosition;
+
+    void CapturePosition()
+    {
+        SavenManager.Get<PlayerProgress>().position = transform.position;
+    }
+}
 ```
+
+`Save<PlayerProgress>()` のように 1 件だけ保存するときも反映するには、初期化後に `SavenManager.GetState<PlayerProgress>().BeforeSave` に登録します。
 
 | イベント | 呼ばれるタイミング |
 | --- | --- |
@@ -28,6 +63,8 @@ SavenManager.BeforeSaveAll += () =>
 
 ## コードから一時的に止める
 
+ここで止めるのは休止時の保存です。定期保存の間隔は **Save Interval** で設定します。
+
 `SavenManager.SaveOnPause` に代入すると、実行中だけ設定を上書きできます。
 
 ```csharp
@@ -36,7 +73,8 @@ SavenManager.SaveOnPause = false; // 再開するときは true
 
 ## 注意
 
+- [復旧待ち](getting-started.md#セーブが壊れていたとき) のモデルが 1 つでもあると、自動保存は実行されません。
 - アプリが強制終了されると、バックグラウンド移行時の保存は呼ばれないことがあります。重要な進行はその場で `Save<T>()` を呼んでください。
-- 自動保存の書き込みはワーカースレッドで行うため、ゲームが止まりにくくなっています。[自動保存の実機テスト](autosave-performance.md)
+- 定期保存では通常、ファイルの書き込みをワーカースレッドで行います。休止時は同期で書き込みます。[自動保存の実機テスト](autosave-performance.md)
 
 `SaveSession<T>` を直接使う場合の自動保存は [低レベル API](advanced-api.md#自動保存) を参照してください。

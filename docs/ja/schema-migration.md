@@ -2,6 +2,10 @@
 
 アップデートで保存モデルの形が変わっても、旧バージョンのセーブを読み込めるようにする仕組みです。
 
+PlayerPrefs などから初めて Saven に移す場合は [Importer](importer.md) を使います。
+
+**ファイル名と保存形式は維持したまま**、スキーマ番号を上げて変換を登録します。変換後のデータは次の保存時に書き込まれます。複数の旧バージョンがある場合は [移行元ごとに変換を登録](#何世代も前から移行する) します。
+
 ## 例：`Gold` を `Coins` に変える
 
 スキーマ 1 のモデルと、スキーマ 2 のモデルを用意します。
@@ -30,7 +34,14 @@ configuration.RegisterMigration<ProgressV1, ProgressV2>(
 SavenManager.Initialize(configuration);
 ```
 
-スキーマ 1 のセーブを持つプレイヤーは、起動時に自動で `ProgressV2` に変換されます。
+スキーマ 1 のセーブがあれば、起動時に `ProgressV2` へ変換されます。テスト用に旧版で `Gold = 100` を保存し、同じ保存先で新版を起動して、次のコードを初期化直後に実行します。
+
+```csharp
+var state = SavenManager.GetState<ProgressV2>();
+Debug.Log($"{state.LoadStatus} / Coins = {state.Model.Coins}");
+```
+
+`Coins = 100` を確認したら、新版で保存して再起動し、同じ値が読み込めることも確認します。
 
 ## ルール
 
@@ -42,29 +53,47 @@ SavenManager.Initialize(configuration);
 
 変換は自動でつながらないため、旧スキーマごとに「現行モデルへの変換」を登録します。移行元は `fromSchemaVersion` で指定します。
 
+例えば、スキーマ 3 で所持金を `long` 型に変える場合は、次のクラスを追加します。
+
 ```csharp
+[System.Serializable]
+public sealed class ProgressV3
+{
+    public long Coins;
+}
+```
+
+スキーマ 2 の登録・初期化を以下に置き換えます。
+
+```csharp
+var configuration = new SavenConfiguration();
 configuration.Register<ProgressV3>("progress.dat", schemaVersion: 3);
-configuration.RegisterMigration<ProgressV2, ProgressV3>(MigrateV2);                       // 2 → 3
-configuration.RegisterMigration<ProgressV1, ProgressV3>(MigrateV1, fromSchemaVersion: 1); // 1 → 3
+configuration.RegisterMigration<ProgressV2, ProgressV3>(
+    old => new ProgressV3 { Coins = old.Coins });
+configuration.RegisterMigration<ProgressV1, ProgressV3>(
+    old => new ProgressV3 { Coins = old.Gold }, fromSchemaVersion: 1);
+SavenManager.Initialize(configuration);
 ```
 
 ## 型を変えずに値だけ直す
 
-2 つの型引数に同じ型を指定できます。
+2 つの型引数に同じ型を指定できます。次の例では [GameSettings](getting-started.md#流れ) の音量を 0〜1 に収めます。
 
 ```csharp
-configuration.Register<Progress>("progress.dat", schemaVersion: 2);
-configuration.RegisterMigration<Progress, Progress>(old =>
+var configuration = new SavenConfiguration();
+configuration.Register<GameSettings>("settings.dat", schemaVersion: 2);
+configuration.RegisterMigration<GameSettings, GameSettings>(old =>
 {
     old.volume = Mathf.Clamp01(old.volume);
     return old;
 });
+SavenManager.Initialize(configuration);
 ```
 
 ## 移行のタイミングと失敗
 
 - 読み込んだ時点では、旧ファイルはそのまま残ります。次に保存したときに、新しいスキーマで書き換わります。
-- 変換が例外を投げるか `null` を返しても、初期化は初期データで完了します。`LoadStatus` は `RecoveryPending` になり、元のセーブとバックアップは上書きされません。初期化の後に[復旧ダイアログ](dialogs.md#起動時に読み込めなかったとき)で「もう一度読み込む」か「はじめから遊ぶ」を選べます。
+- 変換が例外を投げるか `null` を返しても、初期化は初期データで完了します。`LoadStatus` は `RecoveryPending` になり、元のセーブとバックアップは上書きされません。標準ダイアログが有効なら、初期化の後に [復旧ダイアログ](dialogs.md#起動時に読み込めなかったとき)で「もう一度読み込む」か「はじめから遊ぶ」を選べます。
 - 移行を登録したセーブは、ワーカースレッドではなく、初期化を呼んだスレッドで読み込みます。
 
 `SaveStore` を直接使う場合は、読み込みの前に `store.RegisterMigration<ProgressV1, ProgressV2>(1, migrate)` を呼びます。

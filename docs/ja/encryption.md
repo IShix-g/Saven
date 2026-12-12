@@ -1,5 +1,7 @@
 # 暗号化
 
+iOS・Android の Player では設定だけで端末の鍵を使えます。PC や Editor でも暗号化する場合は [独自の暗号化](#独自の暗号化)、端末間でデータを引き継ぐ場合は [クラウドとの併用](#クラウドと組み合わせる) を確認してください。
+
 ## 端末の鍵で暗号化する
 
 **Window → Saven → Settings → Encrypt Saves** をオンにすると、セーブを AES-256-GCM で暗号化します（既定はオフ）。鍵は OS の安全な領域に保存されるので、アプリ側で鍵を管理する必要はありません。
@@ -9,7 +11,9 @@
 | iOS 13 以降 | Keychain + CryptoKit |
 | Android API 23 以降 | Android Keystore |
 
-端末の鍵を使えるのは iOS・Android の Player です。
+端末の鍵を使えるのは iOS・Android の Player です。[設定画面](settings.md#設定画面) の **Save Settings** にある項目をオンにし、[Save Test の暗号化セーブの確認](../../Packages/com.ishix.saven/Samples~/SaveTest/README.md#暗号化セーブの確認) で実機でアプリを再起動した後にも読み込めるか試せます。
+
+**端末を替えると、元の鍵を使えない場合があります。** 機種変更に備える場合は [クラウド連携](cloud-save.md) も確認してください。
 
 ## Editor で確認する
 
@@ -48,6 +52,8 @@ iOS・Android の Player では、端末の鍵へのアクセスを維持して�
 ## 独自の暗号化
 
 **Encrypt Saves** をオフにし、Unity のメインスレッドで `SavenConfiguration.SetSaveProtectorFactory` を呼んでから初期化します。`SavenManager.Initialize` / `InitializeAsync` はこの構成で登録したセーブにプロテクターを使います。Edit Mode では同じ構成を `SavenInitializer.Initialize` / `InitializeAsync` に渡します。Saven Settings でストアを作るオーバーロードを使ってください。
+
+下の `localKeys` はアプリ側で用意します。同じファイルを次回も復号できるように、`LoadForFile` は保存時と同じ鍵を返す必要があります。`CbcHmacSaveProtector` の定義と鍵の長さは [実装例](#aes-cbc-と-hmac-sha256-の実装例) を参照してください。
 
 ```csharp
 var configuration = new SavenConfiguration();
@@ -177,4 +183,4 @@ public sealed class CbcHmacSaveProtector : ISaveProtector
 
 Saven は機種変更、アンインストール、端末の故障に備えてクラウドセーブを推奨します。iOS Keychain や Android Keystore の端末の鍵は別の端末へ移せず、その鍵で暗号化したデータは再インストール後も読めなくなることがあります。
 
-Steam Cloud などでローカルの保存フォルダーをそのまま同期する場合、同期先でも同じ鍵と方式を使えるように設定します。Saven の転送 API を使う場合、`TryGetCloudSaveBinary<T>` は平文のバイナリを返します。アプリで管理するクラウド用の鍵で送信前に暗号化し、受信後に認証・復号できます。[クラウド転送の暗号化例](importer.md#暗号化)
+Steam Cloud などでローカルの保存フォルダーをそのまま同期する場合、同期先でも同じ鍵と方式を使えるように設定します。Saven の転送 API を使う場合、`TryGetCloudSaveBinary<T>` は平文のバイナリを返します。アプリで管理するクラウド用の鍵で送信前に暗号化し、受信後に認証・復号できます。[クラウド転送の暗号化](cloud-save.md#暗号化)
