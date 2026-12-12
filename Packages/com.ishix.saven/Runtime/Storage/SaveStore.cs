@@ -516,10 +516,12 @@ namespace Saven
                     (reportFailure || error is InvalidDataException or NotSupportedException or CryptographicException))
                 {
                     _file.LoadFailureBlockingSave = error is InvalidDataException ? null : ExceptionDispatchInfo.Capture(error);
-                    if (!reportFailure && error.InnerException is not DeviceSaveProtector.MissingKeyException)
+                    var throwError = !reportFailure && error.InnerException is not DeviceSaveProtector.MissingKeyException;
+                    if (!throwError || error is SavenEncryptionMismatchException)
+                        _file.ClearRecoverySelection();
+                    if (throwError)
                         throw;
 
-                    _file.ClearRecoverySelection();
                     data = null;
                     loadError = error;
 #if UNITY_EDITOR
@@ -562,6 +564,7 @@ namespace Saven
                 InvalidDataException => "save data was invalid",
                 PlatformNotSupportedException => "save format is unavailable on this platform",
                 SaveFileFormat.SchemaMigrationException migration => migration.Message,
+                SavenEncryptionMismatchException => "the save encryption format differs",
                 NotSupportedException => "save format or schema is incompatible",
                 CryptographicException => "device save key could not be used",
                 UnauthorizedAccessException => "access to the save was denied",

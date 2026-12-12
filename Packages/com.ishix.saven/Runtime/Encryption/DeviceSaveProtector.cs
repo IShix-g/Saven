@@ -11,6 +11,9 @@ namespace Saven
 {
     sealed class DeviceSaveProtector : ISaveProtector
     {
+        // Keychain and Keystore use the same AES-GCM record layout and authentication context.
+        internal const uint DeviceEncryptionId = 1;
+
         internal sealed class MissingKeyException : CryptographicException
         {
             internal MissingKeyException() : base("The device key for this save is missing.") { }
@@ -24,6 +27,8 @@ namespace Saven
         readonly string _keyAlias;
 
         public DeviceSaveProtector(string keyAlias) => _keyAlias = keyAlias;
+
+        public uint EncryptionId => DeviceEncryptionId;
 
         public byte[] Encrypt(byte[] plaintext) => Transform(plaintext, encrypt: true);
 

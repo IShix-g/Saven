@@ -13,6 +13,9 @@ namespace Saven.Tests
 {
     public sealed class SaveStoreTests
     {
+        const int EncryptionIdOffset = sizeof(uint) + sizeof(int);
+        const int EncryptedHeaderLengthOffset = EncryptionIdOffset + sizeof(uint);
+
         string _directory;
         TestSerializer _serializer;
         SaveStore _store;
@@ -241,6 +244,130 @@ namespace Saven.Tests
         }
 
         [Test]
+        public void WritesDeviceEncryptionIdAndLoadsWithTheSameId()
+        {
+            var deviceId = new DeviceSaveProtector("test-slot").EncryptionId;
+            Assert.That(deviceId, Is.EqualTo(1u));
+            var writer = CreateSwitchableStore(new TestProtector { EncryptionId = deviceId }, encryptWrites: true);
+            writer.Save(new SaveData { Level = 9 });
+
+            using var header = new BinaryReader(File.OpenRead(writer.FilePath));
+            Assert.That(header.ReadUInt32(), Is.EqualTo(0x4E455653u));
+            Assert.That(header.ReadInt32(), Is.EqualTo(5));
+            Assert.That(header.ReadUInt32(), Is.EqualTo(deviceId));
+
+            var protector = new TestProtector { EncryptionId = deviceId };
+            var reader = CreateSwitchableStore(protector, encryptWrites: false);
+            Assert.That(reader.TryGetSaveMetadata(out var count, out _), Is.True);
+            Assert.That(count, Is.EqualTo(1));
+            AssertLoad(reader, 9, recovered: false);
+            Assert.That(protector.DecryptionCount, Is.EqualTo(3));
+        }
+
+        [TestCase("primary")]
+        [TestCase("backup")]
+        [TestCase("temporary")]
+        public void MismatchedEncryptionPreservesLocalFiles(string location)
+        {
+            var writer = CreateSwitchableStore(new TestProtector(), encryptWrites: true);
+            writer.Save(new SaveData { Level = 9 });
+            var protector = new TestProtector { EncryptionId = 2 };
+            var store = CreateSwitchableStore(protector, encryptWrites: true);
+            var compatible = new SaveFileFormat(_serializer, 1, protector, false, true)
+                .Encode(store.PrepareSnapshot(new SaveData { Level = 3 }), 1);
+
+            if (location == "primary")
+                File.WriteAllBytes(store.BackupFilePath, compatible);
+            else
+                File.Move(store.FilePath, location == "backup" ? store.BackupFilePath : store.TemporaryFilePath);
+            if (location != "temporary")
+                File.WriteAllBytes(store.TemporaryFilePath, compatible);
+
+            var paths = Directory.GetFiles(_directory);
+            var originalBytes = paths.Select(File.ReadAllBytes).ToArray();
+            if (location != "temporary")
+            {
+                AssertMismatch(Assert.Throws<SavenEncryptionMismatchException>(() => store.Save(new SaveData())));
+                AssertMismatch(Assert.Throws<SavenEncryptionMismatchException>(() => store.TryLoad<SaveData>(out _, out _)));
+            }
+
+            if (location == "primary")
+            {
+                AssertMismatch(Assert.Throws<SavenEncryptionMismatchException>(() => store.TryGetSaveMetadata(out _, out _)));
+                AssertMismatch(Assert.Throws<SavenEncryptionMismatchException>(() => store.TryGetCloudSaveBinary<SaveData>(out _)));
+                var session = new SaveSession<SaveData>(store, () => new SaveData());
+                AssertMismatch(Assert.ThrowsAsync<SavenEncryptionMismatchException>(() => session.InitializeWithRecoveryAsync(
+                    () => throw new AssertionException("Created defaults after an encryption mismatch."),
+                    _ => throw new AssertionException("Offered recovery after an encryption mismatch."))));
+            }
+
+            var service = new SavenService();
+            service.Register<SaveData>(store, () => throw new AssertionException("Created defaults after an encryption mismatch."),
+                importer: null, syncImporter: new UnexpectedImporter());
+            AssertMismatch(Assert.Throws<SavenEncryptionMismatchException>(() => service.Initialize()));
+            Assert.That(service.IsInitialized, Is.False);
+            Assert.That(service.HasPendingLoadRecovery, Is.False);
+            AssertMismatch(Assert.Throws<SavenEncryptionMismatchException>(() => store.Save(new SaveData())));
+
+            Assert.That(protector.DecryptionCount, Is.Zero);
+            Assert.That(_serializer.DeserializationCount, Is.Zero);
+            Assert.That(Directory.GetDirectories(_directory), Is.Empty);
+            Assert.That(Directory.GetFiles(_directory), Is.EquivalentTo(paths));
+            for (var i = 0; i < paths.Length; i++)
+                Assert.That(File.ReadAllBytes(paths[i]), Is.EqualTo(originalBytes[i]));
+        }
+
+        static void AssertMismatch(SavenEncryptionMismatchException error)
+        {
+            Assert.That(error.SavedEncryptionId, Is.EqualTo(DeviceSaveProtector.DeviceEncryptionId));
+            Assert.That(error.ConfiguredEncryptionId, Is.EqualTo(2u));
+        }
+
+        [Test]
+        public void EncryptedSaveWithoutAProtectorReportsAnEncryptionMismatch()
+        {
+            var writer = CreateSwitchableStore(new TestProtector(), encryptWrites: true);
+            writer.Save(new SaveData { Level = 9 });
+            var original = File.ReadAllBytes(writer.FilePath);
+
+            var error = Assert.Throws<SavenEncryptionMismatchException>(() => _store.TryLoad<SaveData>(out _, out _));
+            Assert.That(error.SavedEncryptionId, Is.EqualTo(DeviceSaveProtector.DeviceEncryptionId));
+            Assert.That(error.ConfiguredEncryptionId, Is.Null);
+            Assert.That(File.ReadAllBytes(writer.FilePath), Is.EqualTo(original));
+        }
+
+        [Test]
+        public void TruncatedEncryptionIdIsInvalidDataBeforeDecryption()
+        {
+            var protector = new TestProtector();
+            var format = new SaveFileFormat(_serializer, 1, protector, false, true);
+            var bytes = format.Encode(format.PrepareSnapshot(new SaveData { Level = 9 }), 1);
+
+            AssertInvalidHeader(format, bytes.Take(EncryptedHeaderLengthOffset - 1).ToArray());
+            Assert.That(protector.DecryptionCount, Is.Zero);
+        }
+
+        [Test]
+        public void MismatchedPrimaryClearsThePreviouslySelectedBackup()
+        {
+            var protector = new TestProtector { EncryptionId = 2 };
+            var store = CreateSwitchableStore(protector, encryptWrites: true);
+            store.Save(new SaveData { Level = 3 });
+            store.Save(new SaveData { Level = 7 });
+            File.WriteAllBytes(store.FilePath, new byte[] { 0 });
+            AssertLoad(store, 3, recovered: true);
+
+            var other = new SaveFileFormat(_serializer, 1, new TestProtector(), false, true);
+            File.WriteAllBytes(store.FilePath, other.Encode(store.PrepareSnapshot(new SaveData { Level = 9 }), 3));
+            var decryptions = protector.DecryptionCount;
+
+            AssertMismatch(Assert.Throws<SavenEncryptionMismatchException>(() => store.TryLoad<SaveData>(out _, out _)));
+            AssertMismatch(Assert.Throws<SavenEncryptionMismatchException>(() => store.TryGetSaveMetadata(out _, out _)));
+            AssertMismatch(Assert.Throws<SavenEncryptionMismatchException>(() => store.TryGetCloudSaveBinary<SaveData>(out _)));
+            Assert.That(protector.DecryptionCount, Is.EqualTo(decryptions));
+        }
+
+        [Test]
         public void EncryptedMetadataOnlyNeedsTheHeaderPrefix()
         {
             var protector = new TestProtector();
@@ -312,7 +439,7 @@ namespace Saven.Tests
             var bytes = format.Encode(format.PrepareSnapshot(new SaveData { Level = 9 }), 1);
             using (var writer = new BinaryWriter(new MemoryStream(bytes)))
             {
-                writer.BaseStream.Position = 8;
+                writer.BaseStream.Position = EncryptedHeaderLengthOffset;
                 writer.Write(length);
             }
 
@@ -341,7 +468,7 @@ namespace Saven.Tests
             var headerWithMissingByte = protector.Encrypt(new byte[31]);
             using var envelope = new MemoryStream();
             using var writer = new BinaryWriter(envelope);
-            writer.Write(bytes, 0, 8);
+            writer.Write(bytes, 0, EncryptedHeaderLengthOffset);
             writer.Write(headerWithMissingByte.Length);
             writer.Write(headerWithMissingByte);
 
@@ -370,8 +497,8 @@ namespace Saven.Tests
             Assert.Throws<InvalidDataException>(() => format.Read<SaveData>(stream));
         }
 
-        // The outer magic and version take 8 bytes, followed by the 4-byte header length.
-        static int EncryptedBodyOffset(byte[] bytes) => 12 + BitConverter.ToInt32(bytes, 8);
+        static int EncryptedBodyOffset(byte[] bytes)
+            => EncryptedHeaderLengthOffset + sizeof(int) + BitConverter.ToInt32(bytes, EncryptedHeaderLengthOffset);
 
         [TestCase(false)]
         [TestCase(true)]
@@ -1374,7 +1501,7 @@ namespace Saven.Tests
             Assert.That(protector.DecryptionCount, Is.Zero);
 
             foreach (var path in new[] { store.FilePath, store.BackupFilePath })
-                Assert.That(BitConverter.ToInt32(File.ReadAllBytes(path), 4), Is.EqualTo(4));
+                Assert.That(ReadFormatVersion(path), Is.EqualTo(5));
 
             var reopened = new SaveStore(_directory, _serializer, 1, "save.dat", protector);
             AssertLoad(reopened, 11, recovered: false);
@@ -1396,15 +1523,15 @@ namespace Saven.Tests
             var current = CreateSwitchableStore(protector, encryptWrites);
             AssertLoad(current, 7, recovered: false);
             current.Save(new SaveData { Level = 11 });
-            Assert.That(ReadFormatVersion(current.FilePath), Is.EqualTo(encryptWrites ? 4 : 3));
-            Assert.That(ReadFormatVersion(current.BackupFilePath), Is.EqualTo(encryptWrites ? 3 : 4));
+            Assert.That(ReadFormatVersion(current.FilePath), Is.EqualTo(encryptWrites ? 5 : 3));
+            Assert.That(ReadFormatVersion(current.BackupFilePath), Is.EqualTo(encryptWrites ? 3 : 5));
 
             File.WriteAllBytes(current.FilePath, new byte[] { 0 });
             AssertLoad(current, 7, recovered: true);
 
             current.Save(new SaveData { Level = 13 });
             AssertLoad(current, 13, recovered: false);
-            Assert.That(ReadFormatVersion(current.BackupFilePath), Is.EqualTo(encryptWrites ? 3 : 4));
+            Assert.That(ReadFormatVersion(current.BackupFilePath), Is.EqualTo(encryptWrites ? 3 : 5));
         }
 
         [TestCase(false)]
@@ -1727,9 +1854,15 @@ namespace Saven.Tests
             public int Level;
         }
 
+        sealed class UnexpectedImporter : ISavenSyncImporter<SaveData>
+        {
+            public SaveData TryImport() => throw new AssertionException("Imported after an encryption mismatch.");
+        }
+
         // Exercises the store's protection contract without accessing a device key.
         sealed class TestProtector : ISaveProtector
         {
+            public uint EncryptionId { get; set; } = DeviceSaveProtector.DeviceEncryptionId;
             public bool KeyAvailable { get; set; } = true;
             public bool KeyMissing { get; set; }
             public int EncryptionAttempts { get; private set; }

@@ -442,6 +442,7 @@ namespace Saven.Tests
 
         sealed class TestProtector : ISaveProtector
         {
+            public uint EncryptionId => 3;
             public byte[] Encrypt(byte[] plaintext) => plaintext.Select(value => (byte)(value ^ 0xa5)).ToArray();
             public byte[] Decrypt(byte[] ciphertext) => Encrypt(ciphertext);
         }

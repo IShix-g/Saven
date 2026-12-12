@@ -93,7 +93,8 @@ namespace Saven
                 throw new InvalidOperationException("An asynchronous importer is registered. Use ISavenSyncImporter<T> with Initialize() or call InitializeAsync().");
         }
 
-        /// <summary>Loads registered saves. Unreadable saves expose defaults while awaiting recovery.</summary>
+        /// <summary>Loads registered saves. Saves awaiting recovery expose defaults.</summary>
+        /// <exception cref="SavenEncryptionMismatchException">A save uses a different encryption format.</exception>
         public void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
 
         public Task InitializeAsync() => InitializeCoreAsync(useAsync: true);

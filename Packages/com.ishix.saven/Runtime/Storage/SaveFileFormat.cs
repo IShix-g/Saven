@@ -14,7 +14,7 @@ namespace Saven
         const uint _cloudMagic = 0x4C435653; // SVCL
         const int _cloudVersion = 1;
         const int _formatVersion = 3;
-        const int _encryptedFormatVersion = 4;
+        const int _encryptedFormatVersion = 5;
         const int _saveIdLength = 16;
         const int _encryptedHeaderPlainLength = 2 * sizeof(long) + _saveIdLength;
         const int _maxEncryptedHeaderLength = 4096;
@@ -26,6 +26,7 @@ namespace Saven
         readonly byte[] _cloudSerializerId;
         readonly int _schemaVersion;
         readonly ISaveProtector _protector;
+        readonly uint? _encryptionId;
         readonly bool _encryptWrites;
         readonly bool _editorJson;
         readonly Dictionary<(Type Model, int Version), (
@@ -43,6 +44,7 @@ namespace Saven
 #endif
             _schemaVersion = schemaVersion;
             _protector = protector;
+            _encryptionId = protector?.EncryptionId;
             _encryptWrites = encryptWrites;
             _editorJson = editorJson;
         }
@@ -187,11 +189,12 @@ namespace Saven
                 WritePayload(writer, payload);
             }
             var encryptedBody = Encrypt(body);
-            var envelopeLength = checked(sizeof(uint) + 2 * sizeof(int) + encryptedHeader.Length + encryptedBody.Length);
+            var envelopeLength = checked(2 * sizeof(uint) + 2 * sizeof(int) + encryptedHeader.Length + encryptedBody.Length);
             using var envelope = new MemoryStream(envelopeLength);
             using var outer = new BinaryWriter(envelope);
             outer.Write(_magic);
             outer.Write(_encryptedFormatVersion);
+            outer.Write(_encryptionId.Value);
             outer.Write(encryptedHeader.Length);
             outer.Write(encryptedHeader);
             outer.Write(encryptedBody);
@@ -236,8 +239,7 @@ namespace Saven
                 return ReadBody(reader, metadata);
             }
 
-            ValidateEncryptedVersion(version);
-            var (encryptedMetadata, saveId) = ReadEncryptedHeader(reader);
+            var (encryptedMetadata, saveId) = ReadEncryptedHeader(reader, version);
             using var body = new BinaryReader(new MemoryStream(Decrypt(ReadRemaining(reader)), writable: false));
             if (ReadSaveId(body) != saveId)
                 throw new InvalidDataException("The encrypted save header and body have different save IDs.");
@@ -395,8 +397,7 @@ namespace Saven
                 if (version == _formatVersion)
                     return ReadMetadata(reader);
 
-                ValidateEncryptedVersion(version);
-                return ReadEncryptedHeader(reader).Metadata;
+                return ReadEncryptedHeader(reader, version).Metadata;
             }
             catch (EndOfStreamException ex)
             {
@@ -426,16 +427,15 @@ namespace Saven
             return bytes;
         }
 
-        void ValidateEncryptedVersion(int version)
+        ((long Count, DateTime SavedUtc) Metadata, Guid SaveId) ReadEncryptedHeader(BinaryReader reader, int version)
         {
             if (version != _encryptedFormatVersion)
                 throw new NotSupportedException("Unsupported save version.");
-            if (_protector == null)
-                throw new NotSupportedException("This store has no protector for encrypted saves.");
-        }
 
-        ((long Count, DateTime SavedUtc) Metadata, Guid SaveId) ReadEncryptedHeader(BinaryReader reader)
-        {
+            var encryptionId = reader.ReadUInt32();
+            if (encryptionId != _encryptionId)
+                throw new SavenEncryptionMismatchException(encryptionId, _encryptionId);
+
             var length = reader.ReadInt32();
             if (length <= 0 || length > _maxEncryptedHeaderLength)
                 throw new InvalidDataException("Invalid encrypted save header length.");

@@ -173,8 +173,8 @@ namespace Saven
                 }
                 return Format.ReadMetadata(stream).Count;
             }
-            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException
-                or InvalidDataException or NotSupportedException)
+            catch (Exception error) when (error is not SavenEncryptionMismatchException &&
+                error is (FileNotFoundException or DirectoryNotFoundException or InvalidDataException or NotSupportedException))
             {
                 // Explicit saves may replace corrupt or incompatible files, keeping the previous bytes as backup.
                 return null;
@@ -260,7 +260,8 @@ namespace Saven
 
         internal void ThrowIfLoadBlocksSave()
         {
-            if (LoadFailureBlockingSave != null && HasSave())
+            if (LoadFailureBlockingSave != null && (HasSave() ||
+                LoadFailureBlockingSave.SourceException is SavenEncryptionMismatchException && File.Exists(TemporaryPath)))
                 LoadFailureBlockingSave.Throw();
         }
 

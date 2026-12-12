@@ -131,6 +131,9 @@ namespace Saven
                     if (!importFailed)
                         _store.LogLoadResult(null, error, recoveryAvailable: deferRecovery || startOver != null);
 
+                    if (error is SavenEncryptionMismatchException)
+                        ExceptionDispatchInfo.Capture(error).Throw();
+
                     if (deferRecovery)
                     {
                         // Leave the session uninitialized for writes until recovery publishes a model.
