@@ -1,37 +1,51 @@
 # 保存と読み込みの基本
 
-`SavenManager` を使って、セーブを登録・読み込み・保存する方法です。インストールと最小のコード例は [README](../../README.md#クイックスタート) を参照してください。
+初めての方は [インストール](../../README.md#インストール) と [そのまま動かせる例](../../README.md#クイックスタート) から始めてください。
+
+ここではゲームの進行と音量を別々に保存します。
+
+[保存方法](#保存の使い方) · [復旧待ちの確認](#セーブが壊れていたとき) · [非同期初期化](#どちらを使うか)
 
 ## 流れ
 
-1. **Window → Saven → Settings** で **Create Settings** を押し、設定アセットを作ります。
-2. 起動時に、保存するモデルを `Register<T>(fileName)` で登録します。
-3. Unity のメインスレッドで `SavenManager.Initialize()` を呼びます。その場で読み込みが終わります。
-4. 初期化が終わったら `SavenManager.Get<T>()` でモデルを取得します。
-5. 値を変えたら `SavenManager.Save<T>()` で保存します。
+[クイックスタート](../../README.md#クイックスタート) の `PlayerProgress` に加えて、設定用のクラスを用意します。
+
+```csharp
+[System.Serializable]
+public sealed class GameSettings
+{
+    public float volume;
+}
+```
+
+起動時に Unity のメインスレッドで、すべての型を登録してから一度だけ初期化します。次の例はクイックスタートの `Start` の中身と置き換えて使えます。
 
 ```csharp
 SavenManager.Register<PlayerProgress>("progress.dat");
 SavenManager.Register<GameSettings>("settings.dat", () => new GameSettings { volume = 0.8f });
 SavenManager.Initialize();
 
+if (SavenManager.HasPendingLoadRecovery)
+{
+    Debug.LogWarning("セーブの復旧待ちです");
+    return;
+}
+
 var progress = SavenManager.Get<PlayerProgress>();
+var settings = SavenManager.Get<GameSettings>();
+Debug.Log($"Level {progress.level}, 音量 {settings.volume}");
+
 progress.level++;
-SavenManager.Save<PlayerProgress>();
+settings.volume = 0.5f;
+await SavenManager.SaveAllAsync();
+Debug.Log("進行と音量の保存完了");
 ```
 
-- 初回起動でセーブがなければ、既定のモデルが返ります。`Register` に初期値を作る関数を渡すこともできます。
-- 保存先は `Application.persistentDataPath/Saven/<ファイル名>` です。ファイル名はモデルごとに変えます。
+初回は音量が `0.8`、保存完了後の次の起動では `0.5` になります。`Get<T>()` はメモリ上のモデルを返します。値を変更したら、進行だけなら `Save<PlayerProgress>()`、両方なら `SaveAll()` を呼びます。
 
-## 設定をまとめて登録する
-
-登録をひとまとめにしたい場合は `SavenConfiguration` を使います。DI やスキーマ移行、Importer もこの形で登録します。
-
-```csharp
-var configuration = new SavenConfiguration();
-configuration.Register<PlayerProgress>("progress.dat");
-SavenManager.Initialize(configuration);
-```
+- セーブがなければ既定のモデルを作ります。音量のように初期値を指定するには、`Register` に生成関数を渡します。
+- 既定の保存先は `Application.persistentDataPath/Saven/<ファイル名>` です。同じ型は 1 回だけ登録し、型ごとに別のファイル名を使います。シーンを開き直すたびに再登録しないよう、登録処理は起動時の 1 か所にまとめます。
+- 復旧待ちのときは [読み込みエラーを確認](#セーブが壊れていたとき) してください。リセット・復旧・クラウド復元でモデルが差し替わったら、`Get<T>()` で取得し直します。
 
 ## まとめて保存する
 
@@ -45,21 +59,6 @@ SavenManager.Initialize(configuration);
 
 一括保存は、すべてのモデルの準備が終わってから書き込みます。準備中にエラーが起きると、その回は何も書き込みません。
 
-## 保存の流れ
-
-`Save<T>()` / `SaveAsync<T>()` を呼ぶと、Saven は次の順に処理します。
-
-1. `BeforeSave` / `BeforeSaveAll` を呼び、モデルを取り出します。
-2. シリアライズします。暗号化を有効にしていれば、ここで暗号化します。
-3. 一時ファイル（`<ファイル名>.saven.tmp`）に書き込み、ディスクまで確実に書き切ります。
-4. 一時ファイルを本体と差し替えます。直前の本体は、そのままバックアップになります。
-5. **Verify After Save** がオンなら、ワーカースレッドで本体を読み直して検証します。ゲームは止まりません。
-6. `SaveCompleted` を呼びます。
-
-途中でアプリが落ちても、本体かバックアップのどちらかは必ず残ります。詳しくは [セーブを壊さない仕組み](data-safety.md) を参照してください。
-
-スナップショットはメインスレッドで取り出し、再生中の手動保存はファイルをバックグラウンドで書き込みます。WebGL、再生していない Editor、Pause 時には同期で書き込みます。保存中に呼んだ場合は順番待ちになり、前の保存が終わってから書き込みます。続けて何度呼んでも、待っている間の要求は 1 回の書き込みにまとめます。
-
 ## 保存の使い方
 
 ### 基本は Save で保存する
@@ -67,20 +66,52 @@ SavenManager.Initialize(configuration);
 ふだんの保存は `Save<T>()` を、全モデルをまとめて保存するには `SaveAll()` を使います。DI で受け取った `SavenService` でも同じように呼べます。
 
 ```csharp
-SavenManager.Save<PlayerProgress>();
-SavenManager.SaveAll();
+SavenManager.Save<PlayerProgress>(); // 進行だけを保存
 ```
 
 - 完了を待たずに戻ります。呼び出しから戻った時点で、書き込みが終わっているとは限りません。
-- 失敗は `Debug.LogException` に記録されます。結果は `SaveCompleted` イベントでも受け取れます。
+- 失敗は `Debug.LogException` に記録されます。結果は `SaveCompleted` イベントでも受け取れます。次の例を `MonoBehaviour` のメソッドとして追加します。
 
 ```csharp
-SavenManager.SaveCompleted += (type, succeeded) =>
+void OnEnable() => SavenManager.SaveCompleted += OnSaved;
+void OnDisable() => SavenManager.SaveCompleted -= OnSaved;
+
+void OnSaved(System.Type type, bool succeeded)
 {
     if (!succeeded)
         Debug.LogWarning($"{type.Name} を保存できませんでした");
-};
+}
 ```
+
+### SaveAsync で完了を待つ
+
+次のような場面では、`SaveAsync<T>()` / `SaveAllAsync()` を `await` してください。
+
+- 保存してからシーン遷移やアプリ終了をするなど、順番が大事なとき
+- 失敗したときに、ゲーム側で何かしたいとき
+
+```csharp
+await SavenManager.SaveAsync<PlayerProgress>();
+UnityEngine.SceneManagement.SceneManager.LoadScene("Title"); // 保存が終わってから遷移する
+```
+
+失敗は `await` で例外として返ります。
+
+```csharp
+try
+{
+    await SavenManager.SaveAsync<PlayerProgress>();
+}
+catch (System.Exception error)
+{
+    Debug.LogException(error);
+}
+```
+
+容量不足などで書き込めなかったときは、`Save` と `SaveAsync` のどちらでも [保存できないときのダイアログ](dialogs.md) が表示されます。ただし、次の 2 つを両方満たす場合に限ります。
+
+- Dialog Presenter を設定している
+- Recovery Dialog Mode が Game Managed ではない
 
 ### 保存回数と UTC の保存時刻を取得する
 
@@ -93,40 +124,28 @@ if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var saveCount, out var s
 
 ファイルがまだなければ `false` が返ります。ヘッダーの破損や読み取りエラーは例外で通知されます。バックアップからロード済みの場合は、そのバックアップの値を返します。暗号化セーブではヘッダーだけを認証・復号します。データ本体の検証は通常のロードで行います。DI で利用する `SavenService` にも同じ API があります。
 
-### SaveAsync で完了を待つ
-
-次のような場面では、`SaveAsync<T>()` / `SaveAllAsync()` を `await` してください。
-
-- 保存してからシーン遷移やアプリ終了をするなど、順番が大事なとき
-- 失敗したときに、ゲーム側で何かしたいとき
-
-```csharp
-await SavenManager.SaveAsync<PlayerProgress>();
-SceneManager.LoadScene("Title"); // 保存が終わってから遷移する
-```
-
-失敗は `await` で例外として返ります。
-
-```csharp
-try
-{
-    await SavenManager.SaveAsync<PlayerProgress>();
-}
-catch (Exception error)
-{
-    Debug.LogException(error);
-}
-```
-
-容量不足などで書き込めなかったときは、`Save` と `SaveAsync` のどちらでも [保存できないときのダイアログ](dialogs.md) が表示されます。ただし、次の 2 つを両方満たす場合に限ります。
-
-- Dialog Presenter を設定している
-- Recovery Dialog Mode が Game Managed ではない
-
 ## 読み込み結果を確認する・リセットする
 
-- `SavenManager.GetState<T>().LoadStatus` で、通常の読み込み・バックアップからの復旧・新規作成などを確認できます。
-- `await SavenManager.ResetAsync<T>()` でセーブを消して既定値に戻します。リセット後はモデルが差し替わるので、`Get<T>()` で取得し直してください。
+初期化後に `SavenManager.GetState<PlayerProgress>().LoadStatus` を確認します。レベルが初期値でも、初回起動と復旧待ちを区別できます。
+
+| `SavenLoadStatus` | 読み込み結果 |
+| --- | --- |
+| `NoSave` | ファイルがなく、初期値を使用。リセット直後もこの状態 |
+| `Loaded` | 本体を読み込み済み |
+| `RecoveredFromBackup` / `RecoveredFromTemporary` | バックアップまたは一時ファイルから復旧 |
+| `Imported` / `RestoredFromCloud` | 旧セーブから取り込み、またはクラウドから復元 |
+| `RecoveryPending` | 読み込みに失敗し、復旧方法の選択待ち |
+| `DefaultedAfterInvalidData` | 「はじめから遊ぶ」で初期データを保存済み |
+
+**リセットは対象のセーブを削除します。** プレイヤーが削除を確定した後に呼びます。復旧待ちの場合は [復旧方法の選択](dialogs.md#起動時に読み込めなかったとき) を使ってください。
+
+```csharp
+await SavenManager.ResetAsync<PlayerProgress>();
+var resetProgress = SavenManager.Get<PlayerProgress>();
+Debug.Log($"リセット後のレベル {resetProgress.level}");
+```
+
+クラウドと連携している場合は、[リセット後の同期](cloud-save.md#同期点とリセット) も確認してください。
 
 ## セーブが壊れていたとき
 
@@ -138,32 +157,30 @@ catch (Exception error)
 | `GetState<T>().PendingLoadError` | 読み込めなかった理由 |
 | `HasPendingLoadRecovery` | 復旧待ちのモデルが 1 つでもあれば `true` |
 
-Dialog Presenter を設定していれば、初期化の後に Saven が「もう一度読み込む」「はじめから遊ぶ」を表示します。ゲーム側で扱う方法は [保存できないときのダイアログ](dialogs.md#ゲーム独自の画面を出す) を参照してください。
+Saven Default で Dialog Presenter を設定していれば、初期化の後に Saven が「もう一度読み込む」「はじめから遊ぶ」を表示します。ゲーム側で扱う方法は [保存できないときのダイアログ](dialogs.md#ゲーム独自の画面を出す) を参照してください。
 
 復旧で `Model` が差し替わると `GetState<T>().Reloaded` が呼ばれます。モデルを保持している画面は、ここで取得し直してください。
 
-## 初期化の完了を待つ
+## 設定をまとめて登録する
 
-初期化する場所と、データを使う場所が別の場合に使います。
+登録をひとまとめにしたい場合は `SavenConfiguration` を使います。[DI](di.md) や [スキーマ移行](schema-migration.md)、[Importer](importer.md) もこの形で登録します。
 
 ```csharp
-// 初期化はしない。初期化済みならすぐ完了する
-await SavenManager.WhenInitializedAsync();
-var progress = SavenManager.Get<PlayerProgress>();
+var configuration = new SavenConfiguration();
+configuration.Register<PlayerProgress>("progress.dat");
+SavenManager.Initialize(configuration);
 ```
 
-コールバックで受け取る場合は `SavenManager.OnInitialized(callback)` を使います。戻り値の `IDisposable` を `OnDisable` などで破棄すると、登録を解除できます。
-
-初期化が失敗すると、待っている側にも同じ例外が伝わります。
-
 ## 同期と非同期の初期化
+
+以下は起動時の登録と初期化を置き換える例です。同期版と非同期版のどちらか一方を使います。
 
 | API | 特徴 |
 | --- | --- |
 | `Initialize()`（標準） | その場で読み込みを終えます。DI の登録処理の中からも呼べます |
 | `InitializeAsync()` | 非同期の Importer を登録した場合は必須です。JSON 系はワーカースレッドで読み込み、フレーム落ちを抑えます |
 
-どちらも、復旧ダイアログは初期化の後に表示します。同じ構成での読み込みは 1 回だけです。非同期の Importer を登録していると、初期化後も同期の `Initialize()` は例外を投げます。
+[標準の復旧ダイアログ](dialogs.md) を有効にした場合、どちらでも初期化の後に表示します。同じ構成での読み込みは 1 回だけです。非同期の Importer を登録していると、初期化後も同期の `Initialize()` は例外を投げます。
 
 ワーカースレッドでの読み込みは **Settings → Save Settings → Allow Worker Deserialization** で切り替えられます（既定はオン）。問題が出た場合はオフにしてください。
 
@@ -174,6 +191,7 @@ var progress = SavenManager.Get<PlayerProgress>();
 ```csharp
 void Awake()
 {
+    SavenManager.Register<PlayerProgress>("progress.dat");
     SavenManager.Initialize();
     var progress = SavenManager.Get<PlayerProgress>(); // すぐ使える
 }
@@ -189,6 +207,7 @@ void Awake()
 ```csharp
 async void Start()
 {
+    SavenManager.Register<PlayerProgress>("progress.dat");
     await SavenManager.InitializeAsync();
     var progress = SavenManager.Get<PlayerProgress>();
 }
@@ -196,35 +215,33 @@ async void Start()
 
 ワーカースレッドで読み込むのは、JsonUtility と Newtonsoft.Json で、スキーマ移行を登録していない場合です。それ以外のシリアライザ、またはスキーマ移行を登録している場合は、`InitializeAsync()` でもメインスレッドで読み込みます。移行処理はゲーム側のコードなので、メインスレッドで動かします。
 
+## 初期化の完了を待つ
+
+初期化する場所と、データを使う場所が別の場合に使います。
+
+```csharp
+// 初期化はしない。初期化済みならすぐ完了する
+await SavenManager.WhenInitializedAsync();
+var progress = SavenManager.Get<PlayerProgress>();
+```
+
+コールバックで受け取る場合は `SavenManager.OnInitialized(callback)` を使います。戻り値の `IDisposable` を `OnDisable` などで破棄すると、登録を解除できます。
+
+初期化が失敗すると、待っている側にも同じ例外が伝わります。
+
+## 保存の流れ
+
+手動保存では、メインスレッドで保存する値を取り出し、通常はバックグラウンドでファイルに書き込みます。WebGL、再生していない Editor、Pause 時は同期で書き込みます。保存中の追加要求は前の書き込みが終わるまで待ち、待機中の要求を 1 回にまとめます。
+
+ファイルの差し替えや書き込み後の検証については [バックアップと検証の仕組み](data-safety.md) を参照してください。
+
 ## シリアライザの選び方
 
-既定の JsonUtility は追加パッケージなしで使えて手軽です。製品として出すゲームでは、**MemoryPack** への切り替えをおすすめします。
-
-| 形式 | サイズ | 読み込み時間 |
-| --- | ---: | ---: |
-| JsonUtility | 680 KB | 58 ms |
-| MemoryPack | 330 KB | 18 ms |
-
-Pixel 3a 実機での計測です（所持品 10,000 件のデシリアライズ、中央値）。
-
-- **速い**: 読み込みは JsonUtility の約 3 分の 1 です。
-- **小さい**: ファイルは約半分なので、書き込みや保存後の検証も軽くなります。
-- **型に強い**: JsonUtility では扱えない `Dictionary` なども保存できます。
-
-サイズを最小にしたい場合は、MessagePack v3（200 KB）も選べます。
-
-- 開発中に Editor だけ JSON で保存したい場合は、**Editor Serializer Override** を使います（[シリアライザ](serializers.md#editor-だけ別の形式で保存する)）。
-- 形式は、**リリース前に決めてください**。公開後に形式を変えると、既存のセーブが読めなくなります（[Release モード](settings.md#release-モード)）。
-
-導入方法は [シリアライザ](serializers.md) を参照してください。
+既定は JsonUtility です。`Dictionary` を JSON に保存したい場合は Newtonsoft.Json、処理時間やサイズを重視する場合は MemoryPack や MessagePack v3 を検討してください。[保存できる値](serializers.md#保存できる値) と [実機での比較](serializers.md#速度とサイズ) を確認し、公開前に [Release モード](settings.md#release-モード) で形式を固定します。
 
 ## バージョンを固定してインストールする
 
-Git URL の末尾に `#0.1.0` のように公開タグを付けます。
-
-```text
-https://github.com/IShix-g/Saven.git?path=/Packages/com.ishix.saven#0.1.0
-```
+[インストール用の Git URL](../../README.md#インストール) の末尾に `#` と使用する公開タグまたはコミットのハッシュを付けます。
 
 ## 関連
 

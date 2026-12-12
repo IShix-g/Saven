@@ -9,11 +9,17 @@
 
 パッケージがプロジェクトにあれば、連携コードが自動で有効になります。独自の asmdef を使う場合は、`Saven` とコンテナのアセンブリ（`VContainer` / `Reflex`）を参照に追加してください。
 
-## 基本の考え方：登録処理の中で初期化する
+## 最初に用意するもの
+
+1. [設定アセットと PlayerProgress](../../README.md#クイックスタート) を用意します。登録はコンテナ側で行うため、サンプルの `SaveExample` はシーンから外します。
+2. 下の `GameSaves.cs` を作ります。[非同期 Importer](#非同期-importer-を登録する場合) を使う場合は、コンテナを組み立てる前に初期化します。
+3. [VContainer](#vcontainer) または [Reflex](#reflex) のどちらか一方の例で `ProgressView` をシーンに追加します。`SaveLevel(5)` を呼んで保存し、次の起動時に `_state.Model.level` が 5 になれば成功です。
+
+## 共通の初期化コード
 
 `SavenManager.Initialize()` は同期で終わります。VContainer の `Configure()`、Reflex の `InstallBindings()` の中で初期化して、そのまま登録できます。起動用のシーンは要りません。
 
-セーブが壊れていても初期化は初期データで完了し、復旧ダイアログは初期化の後に表示されます。
+自動復旧できない場合も初期化は初期データで完了します。[復旧ダイアログ](dialogs.md) を使うには Dialog Presenter を設定してください。
 
 まず、セーブの登録を 1 か所にまとめておきます。同じ構成インスタンスを渡すので、2 回目以降（シーンの再読み込みや、複数のスコープからの呼び出し）は何もせずに戻ります。
 
@@ -40,6 +46,8 @@ public static class GameSaves
 ```
 
 ## VContainer
+
+シーンに `GameLifetimeScope` と `ProgressView` を配置します。先に [共通の GameSaves](#共通の初期化コード) を用意します。
 
 ### 1. Configure() で初期化して登録する
 
@@ -90,6 +98,8 @@ public sealed class ProgressView : MonoBehaviour
 
 ## Reflex
 
+先に [共通の GameSaves](#共通の初期化コード) を用意します。
+
 ### 1. InstallBindings() で初期化して登録する
 
 `ContainerScope` と同じ GameObject（または子）に Installer を置きます。
@@ -128,6 +138,12 @@ public sealed class ProgressView : MonoBehaviour
     {
         _state = state;
         _saves = saves;
+    }
+
+    public void SaveLevel(int level)
+    {
+        _state.Model.level = level;
+        _saves.Save<PlayerProgress>();
     }
 }
 ```

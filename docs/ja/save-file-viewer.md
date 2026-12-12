@@ -2,9 +2,7 @@
 
 **Window → Saven → Save File Viewer** で、保存済みのセーブを Editor 上で表示・検索・編集できます。
 
-<img src="../images/viewer-overview.webp" alt="Save File Viewer" width="500">
-
-*保存済みのセーブを、入れ子の構造のまま確認できます。*
+**保存済みの値を編集するには Play を止めます。** Play 中は [メモリ上の値をプレビュー](#play-中のプレビュー) できます。テスト用の状態を残すには [スナップショット](#スナップショット) を使います。
 
 ## 表示する
 
@@ -18,10 +16,16 @@
 
 Viewer は Editor で読み込み・保存に成功したファイルを `Assets/Editor/SavenSaveCatalog.asset` に記録して開きます。このアセットは Git で共有できます。
 
+### 一覧にファイルが出ないとき
+
+まず [クイックスタート](../../README.md#クイックスタート) の「保存完了」を確認し、Play を止めて **Refresh** を押します。端末でだけ保存したデータは Editor の一覧には出ません。Editor 専用の保存形式を使っている場合は、[Editor Serializer Override](serializers.md#editor-だけ別の形式で保存する) と保存先も確認してください。
+
 ## 編集する
 
-1. **Edit Mode** をオンにします。
+1. ツールバー右端の鍵がロックされていれば解除し、**Edit Mode** をオンにします。
 2. 値を変更し、**Save** で上書きします。
+
+<img src="../images/viewer-edit.gif" alt="Save File Viewer でフィールドを検索し、値を編集する様子" width="500">
 
 | 編集できるもの | 編集できないもの |
 | --- | --- |
@@ -46,7 +50,7 @@ Viewer は Editor で読み込み・保存に成功したファイルを `Assets
 
 <img src="../images/viewer-snapshots.webp" alt="スナップショットの一覧" width="500">
 
-*名前を付けてセーブを残し、いつでもその時点に戻せます。*
+*右上の **Snapshots** を開いた例です。保存済みの「Stage 1」が **Saved Snapshots** に表示されています。*
 
 1. **Save File** 行の右端にある **Snapshots** を押します。
 2. **Create Snapshot…** でタイトルを入力し、**Create** を押します。
@@ -68,7 +72,7 @@ Play を始めると、Viewer は **Play Mode Preview** に切り替わり、メ
 
 <img src="../images/viewer-playmode.webp" alt="Play 中のプレビュー" width="500">
 
-*Play 中は、メモリ上の現在の値をリアルタイムで確認できます。*
+*上部の **Preview Model** から対象を選びます。左上の **Refresh** で現在値を読み直せます。*
 
 - **Auto Refresh** をオンにすると、1 秒ごとに値を読み直します。
 - Play 中も検索とスナップショットの作成・削除ができます。復元は Play を止めてから行います。
