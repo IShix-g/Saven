@@ -299,7 +299,9 @@ configuration.RegisterMigration<ProgressV1, ProgressV2>(
 
 Saven はクラウドセーブの利用を推奨します。ローカルのセーブは、機種変更、アンインストール、端末の故障で失われることがあります。**Encrypt Saves** で暗号化したファイルは端末の鍵に結び付きます。Steam Cloud などでファイル自体を同期する場合、独自の暗号化なら同期先でも利用できる鍵を選べます。
 
-Saven は型ごとに最後にクラウドと一致したセーブ（base）を記録します。初期化後、クラウド SDK でダウンロードしたバイナリを `GetCloudSyncStatus<T>` に渡し、同期状態を確認します。次の例は Unity のメインスレッドで実行します。
+Saven は型ごとに最後にクラウドと一致したセーブ（base）を記録します。初期化後、クラウド SDK でダウンロードしたバイナリを `GetCloudSyncStatus<T>` に渡し、同期状態を確認します。
+
+ローカルとクラウドのどちらのセーブを採用するかは、進行度やプレイ時間などゲームごとの基準に沿ってアプリが決めます。次の例では、アプリが同期状態に応じて復元またはアップロードします。Unity のメインスレッドで実行します。
 
 ```csharp
 var downloaded = await cloud.DownloadAsync(); // クラウドにデータがない場合は null

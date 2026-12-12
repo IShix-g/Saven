@@ -192,11 +192,6 @@ namespace Saven
         public static bool TryGetCloudSaveMetadata(byte[] binary, out long saveCount, out DateTime savedUtc)
             => SaveFileFormat.TryReadCloudMetadata(binary, out saveCount, out savedUtc);
 
-        /// <summary>Prefers the cloud save when there is no local save, or when it has a later count or UTC timestamp.</summary>
-        public static bool ShouldUseCloudSave((long Count, DateTime SavedUtc)? local, (long Count, DateTime SavedUtc) cloud)
-            => !local.HasValue || cloud.Count > local.Value.Count ||
-                (cloud.Count == local.Value.Count && cloud.SavedUtc > local.Value.SavedUtc);
-
         /// <inheritdoc cref="SavenService.TryGetSaveMetadata{T}"/>
         public static bool TryGetSaveMetadata<T>(out long saveCount, out DateTime savedUtc) where T : class
             => s_saves.TryGetSaveMetadata<T>(out saveCount, out savedUtc);

@@ -372,25 +372,10 @@ namespace Saven.Tests
             Assert.That(source.TryGetCloudSaveBinary<Progress>(out var newest), Is.True);
             var cloud = ReadMetadata(newest);
             Assert.That(cloud.Count, Is.EqualTo(older.Count + 1));
-            Assert.That(SavenManager.ShouldUseCloudSave(older, cloud), Is.True);
             var destination = Open(CreateStore("destination"));
             await destination.RestoreFromCloudBinaryAsync<Progress>(newest);
             Assert.That(destination.Get<Progress>().Coins, Is.EqualTo(38));
             Assert.That(LocalMetadata(destination), Is.EqualTo(cloud));
-        }
-
-        [TestCase(0, -1, true)]
-        [TestCase(6, -1, true)]
-        [TestCase(4, 1, false)]
-        [TestCase(5, 1, true)]
-        [TestCase(5, 0, false)]
-        [TestCase(5, -1, false)]
-        public void ComparesCountThenTime(long cloudCount, int secondsLater, bool expected)
-        {
-            var utc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-            (long, DateTime)? local = cloudCount == 0 ? null : (5, utc);
-            Assert.That(SavenManager.ShouldUseCloudSave(local, (Math.Max(1, cloudCount), utc.AddSeconds(secondsLater))),
-                Is.EqualTo(expected));
         }
 
         [TestCase("missing", "missing", SavenCloudSyncStatus.NoData)]
