@@ -186,16 +186,22 @@ namespace Saven
             try
             {
                 SaveVerification.Cancel(FilePath);
-                foreach (var candidate in _backups.GetCandidates())
-                    File.Delete(candidate);
-                File.Delete(TemporaryPath);
-                File.Delete(BackupPath);
-                File.Delete(FilePath);
+                foreach (var path in GetDeletePaths())
+                    File.Delete(path);
             }
             catch (DirectoryNotFoundException)
             {
                 // The files share a directory, so there is nothing to delete.
             }
+            ClearAfterDelete();
+        }
+
+        internal IEnumerable<string> GetDeletePaths()
+            => _backups.GetCandidates().Append(TemporaryPath).Append(BackupPath).Append(FilePath);
+
+        internal void ClearAfterDelete()
+        {
+            SaveVerification.Cancel(FilePath);
             s_knownCounts.Remove(FilePath);
             s_pendingWrites.Remove(FilePath);
             LoadFailureBlockingSave = null;

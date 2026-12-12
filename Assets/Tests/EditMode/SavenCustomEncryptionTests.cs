@@ -378,6 +378,27 @@ namespace Saven.Tests
             Assert.That(ReadSaveFiles(), Is.EqualTo(before));
         }
 
+        [Test]
+        public async Task CloudSyncUsesTheSameIdentityAcrossDifferentCustomProtectors()
+        {
+            var source = Open(new TestProtector(marker: 41));
+            source.Get<Progress>().Level = 83;
+            await source.SaveAsync<Progress>();
+            Assert.That(source.TryGetCloudSaveBinary<Progress>(out var binary), Is.True);
+            Assert.That(source.MarkCloudSynced<Progress>(binary), Is.True);
+
+            const string targetName = "cloud-target.dat";
+            var target = Open(new TestProtector(marker: 52), targetName);
+            await target.RestoreFromCloudBinaryAsync<Progress>(binary);
+            Assert.That(Open(new TestProtector(marker: 52), targetName).GetCloudSyncStatus<Progress>(binary),
+                Is.EqualTo(SavenCloudSyncStatus.InSync));
+            Assert.That(source.GetCloudSyncStatus<Progress>(binary), Is.EqualTo(SavenCloudSyncStatus.InSync));
+            Assert.That(target.Get<Progress>().Level, Is.EqualTo(83));
+            var targetPath = Path.Combine(Path.GetDirectoryName(SavePath), targetName);
+            Assert.That(ReadEncryptionId(targetPath), Is.EqualTo(CustomId));
+            Assert.That(File.ReadAllBytes(targetPath)[HeaderOffset], Is.EqualTo(52));
+        }
+
         void SetSetting(string name, object value)
         {
             var field = typeof(SavenSettings).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);

@@ -443,7 +443,7 @@ namespace Saven
                     throw error;
 
                 var model = createDefault();
-                _store.Delete();
+                _store.Reset();
                 _pendingStorageSave = null;
                 _initialLoad = (SavenLoadStatus.NoSave, null);
                 _savedVersion = _changeVersion;

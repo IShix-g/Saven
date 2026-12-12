@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -35,6 +36,7 @@ namespace Saven
         static readonly char[] s_disallowedPathChars = { '/', '\\', ':' };
 
         readonly SaveFileStorage _file;
+        readonly CloudSyncStorage _cloudSync;
         readonly bool _allowWorkerDeserialization;
         readonly SaveStore _recoveryStore;
 
@@ -80,8 +82,11 @@ namespace Saven
             var fullDirectory = Path.GetFullPath(directory);
             _file = new SaveFileStorage(fullDirectory, fileName, format, verifyAfterSave);
             if (allowAlternateFile)
+            {
+                _cloudSync = new CloudSyncStorage(_file.FilePath);
                 _recoveryStore = new SaveStore(Path.Combine(fullDirectory, RecoveryDirectoryName), fileName, format,
                     verifyAfterSave, allowWorkerDeserialization, allowAlternateFile: false);
+            }
         }
 
         SaveStore ActiveStore => _recoveryStore != null && _recoveryStore.HasSave() ? _recoveryStore : this;
@@ -141,8 +146,54 @@ namespace Saven
             {
                 var file = ActiveStore._file;
                 using var stream = file.OpenCurrentSave();
-                binary = stream == null ? null : file.Format.ExportCloudBinary<T>(stream);
-                return binary != null;
+                if (stream == null)
+                {
+                    binary = null;
+                    return false;
+                }
+
+                binary = file.Format.ExportCloudBinary<T>(stream, out var metadata);
+                _cloudSync.RememberExport(binary, (metadata.Count, metadata.SavedUtc.Ticks));
+                return true;
+            }
+        }
+
+        internal SavenCloudSyncStatus GetCloudSyncStatus<T>(byte[] cloudBinary) where T : class
+        {
+            (long Count, long SavedUtcTicks)? cloud = cloudBinary == null ? null : _file.Format.ReadCloudIdentity<T>(cloudBinary);
+            lock (SaveFileStorage.SyncRoot)
+            {
+                var sync = _cloudSync.Read();
+                if (sync.WasReset)
+                    return SavenCloudSyncStatus.Reset;
+
+                if (!TryGetSaveMetadata(out var count, out var utc))
+                    return cloud.HasValue ? SavenCloudSyncStatus.CloudOnly : SavenCloudSyncStatus.NoData;
+                if (!cloud.HasValue)
+                    return SavenCloudSyncStatus.LocalOnly;
+
+                var localMatches = (count, utc.Ticks) == sync.Base;
+                var cloudMatches = cloud == sync.Base;
+                if (localMatches && cloudMatches)
+                    return SavenCloudSyncStatus.InSync;
+                if (cloudMatches)
+                    return SavenCloudSyncStatus.LocalAhead;
+                return localMatches ? SavenCloudSyncStatus.CloudAhead : SavenCloudSyncStatus.Conflict;
+            }
+        }
+
+        internal bool MarkCloudSynced<T>(byte[] uploadedBinary) where T : class
+        {
+            var identity = _file.Format.ReadCloudIdentity<T>(uploadedBinary);
+            lock (SaveFileStorage.SyncRoot)
+            {
+                var previous = _cloudSync.Read();
+                if (!_cloudSync.CanConfirm(previous, uploadedBinary, identity))
+                    return false;
+
+                if (identity != previous.Base)
+                    _cloudSync.Write(previous, new CloudSyncStorage.State(previous.ResetGeneration, identity));
+                return true;
             }
         }
 
@@ -155,18 +206,29 @@ namespace Saven
             {
                 var active = archive ? ActiveStore : WritableStore();
                 var bytes = _file.Format.Encode(PrepareSnapshot(model), count, savedUtc);
-                if (archive)
+                var previous = _cloudSync.Read();
+                var next = new CloudSyncStorage.State(previous.ResetGeneration, (count, savedUtc.Ticks));
+                _cloudSync.Write(previous, next, () =>
                 {
-                    active._file.ArchiveAndWrite(bytes, count, preserveOnFailure: true);
-                    if (active != this)
-                        _file.LoadFailureBlockingSave = null;
+                    if (archive)
+                    {
+                        active._file.ArchiveAndWrite(bytes, count, preserveOnFailure: true);
+                        if (active != this)
+                            _file.LoadFailureBlockingSave = null;
+                    }
+                    else
+                        active = Publish(active, bytes, count, createOnly: false, readFailure: null, preserveOnFailure: true);
+                });
 #if UNITY_EDITOR
+                try
+                {
                     SaveStoreEditor.ObserveWrite<T>(active._file, SavenSaveTrigger.CloudRestore);
-#endif
                 }
-                else
-                    Publish<T>(active, bytes, count, SavenSaveTrigger.CloudRestore, createOnly: false,
-                        readFailure: null, preserveOnFailure: true);
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                }
+#endif
             }
         }
 
@@ -197,7 +259,8 @@ namespace Saven
         }
 
         bool ClaimsRegistrationPath(string path)
-            => _file.ClaimsRegistrationPath(path) || _recoveryStore?.ClaimsRegistrationPath(path) == true;
+            => _file.ClaimsRegistrationPath(path) || _cloudSync?.ClaimsRegistrationPath(path) == true
+                || _recoveryStore?.ClaimsRegistrationPath(path) == true;
 
         IEnumerable<string> RegistrationPaths
         {
@@ -218,6 +281,66 @@ namespace Saven
             {
                 _file.Delete();
                 _recoveryStore?.Delete();
+            }
+        }
+
+        internal void Reset()
+        {
+            lock (SaveFileStorage.SyncRoot)
+            {
+                var previous = _cloudSync.Read();
+                var next = new CloudSyncStorage.State(Guid.NewGuid(), null);
+                _cloudSync.Write(previous, next, RemoveSaveFilesForReset);
+            }
+        }
+
+        void RemoveSaveFilesForReset()
+        {
+            var paths = _file.GetDeletePaths();
+            if (_recoveryStore != null)
+                paths = paths.Concat(_recoveryStore._file.GetDeletePaths());
+
+            // Move within each directory so a failed Reset can restore the entire save set.
+            var moved = new List<(string Original, string Staged)>();
+            try
+            {
+                foreach (var path in paths)
+                {
+                    if (Directory.Exists(path))
+                        throw new IOException("A directory occupies a save file path during Reset.");
+
+                    var staged = Path.Combine(Path.GetDirectoryName(path), ".saven-reset-" + Guid.NewGuid().ToString("N"));
+                    try
+                    {
+                        File.Move(path, staged);
+                        moved.Add((path, staged));
+                    }
+                    catch (FileNotFoundException) { }
+                    catch (DirectoryNotFoundException) { }
+                }
+            }
+            catch (Exception resetError)
+            {
+                var errors = new List<Exception> { resetError };
+                for (int i = moved.Count - 1; i >= 0; i--)
+                {
+                    try { File.Move(moved[i].Staged, moved[i].Original); }
+                    catch (Exception error) when (IsWriteFailure(error)) { errors.Add(error); }
+                }
+                if (errors.Count > 1)
+                    throw new IOException("Could not roll back all save files after Reset failed.", new AggregateException(errors));
+                throw;
+            }
+
+            _file.ClearAfterDelete();
+            _recoveryStore?._file.ClearAfterDelete();
+            foreach (var (_, staged) in moved)
+            {
+                try { File.Delete(staged); }
+                catch (Exception error) when (IsWriteFailure(error))
+                {
+                    Debug.LogWarning($"Saven: Could not remove a staged Reset file ({error.GetType().Name}).");
+                }
             }
         }
 
@@ -367,7 +490,16 @@ namespace Saven
         }
 
         void Publish<T>(SaveStore active, byte[] bytes, long count, SavenSaveTrigger trigger, bool createOnly,
-            ExceptionDispatchInfo readFailure, bool preserveOnFailure = false) where T : class
+            ExceptionDispatchInfo readFailure) where T : class
+        {
+            active = Publish(active, bytes, count, createOnly, readFailure);
+#if UNITY_EDITOR
+            SaveStoreEditor.ObserveWrite<T>(active._file, trigger);
+#endif
+        }
+
+        SaveStore Publish(SaveStore active, byte[] bytes, long count, bool createOnly,
+            ExceptionDispatchInfo readFailure, bool preserveOnFailure = false)
         {
             try
             {
@@ -392,9 +524,7 @@ namespace Saven
 
                 Debug.LogWarning($"Saven: Saved '{Path.GetFileName(_file.FilePath)}' in the recovery directory after the primary write failed ({error.GetType().Name}).");
             }
-#if UNITY_EDITOR
-            SaveStoreEditor.ObserveWrite<T>(active._file, trigger);
-#endif
+            return active;
         }
 
 #if UNITY_EDITOR

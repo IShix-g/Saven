@@ -290,7 +290,8 @@ namespace Saven
             }
         }
 
-        internal byte[] ExportCloudBinary<T>(Stream stream) where T : class
+        internal byte[] ExportCloudBinary<T>(Stream stream, out (long Count, DateTime SavedUtc) metadata)
+            where T : class
         {
             try
             {
@@ -299,12 +300,13 @@ namespace Saven
                 {
                     var document = ReadRemaining(reader);
                     var header = ReadEditorJsonValue<EditorSaveHeader>(document);
-                    var metadata = ValidateMetadata(header);
+                    metadata = ValidateMetadata(header);
                     ValidateEditorSchema(header.schemaVersion);
                     return EncodeCloudBinary<T>(metadata, header.schemaVersion, Transcode<T>(header.schemaVersion, document));
                 }
 
                 var (binaryMetadata, schema, payload) = ReadBinaryFile<T>(reader, requireSupportedSchema: false);
+                metadata = binaryMetadata;
                 if (!_serializerId.AsSpan().SequenceEqual(_cloudSerializerId))
                     payload = Transcode<T>(schema, payload);
                 return EncodeCloudBinary<T>(binaryMetadata, schema, payload);
@@ -362,6 +364,20 @@ namespace Saven
 
         internal (T Model, long Count, DateTime SavedUtc) ReadCloudBinary<T>(byte[] binary) where T : class
         {
+            var (count, savedUtc, schema, payload) = ReadCloudEnvelope<T>(binary);
+            var model = DeserializePayload<T>(schema, payload, _cloudSerializer, editorJson: false, out _);
+            return (model, count, savedUtc);
+        }
+
+        internal (long Count, long SavedUtcTicks) ReadCloudIdentity<T>(byte[] binary) where T : class
+        {
+            var (count, savedUtc, schema, _) = ReadCloudEnvelope<T>(binary);
+            FindMigration<T>(schema);
+            return (count, savedUtc.Ticks);
+        }
+
+        (long Count, DateTime SavedUtc, int Schema, byte[] Payload) ReadCloudEnvelope<T>(byte[] binary) where T : class
+        {
             try
             {
                 using var reader = new BinaryReader(new MemoryStream(binary, 0,
@@ -375,8 +391,7 @@ namespace Saven
 
                 var schema = reader.ReadInt32();
                 var payload = ReadPayload(reader, _cloudSerializerId);
-                var model = DeserializePayload<T>(schema, payload, _cloudSerializer, editorJson: false, out _);
-                return (model, count, savedUtc);
+                return (count, savedUtc, schema, payload);
             }
             catch (EndOfStreamException error)
             {

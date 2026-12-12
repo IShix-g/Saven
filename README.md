@@ -299,25 +299,25 @@ configuration.RegisterMigration<ProgressV1, ProgressV2>(
 
 Saven はクラウドセーブの利用を推奨します。ローカルのセーブは、機種変更、アンインストール、端末の故障で失われることがあります。**Encrypt Saves** で暗号化したファイルは端末の鍵に結び付きます。Steam Cloud などでファイル自体を同期する場合、独自の暗号化なら同期先でも利用できる鍵を選べます。
 
-Saven はバイナリの取得・復元、保存回数と UTC の保存時刻の取得、新しさの判定を提供します。クラウド SDK との連携では、お使いの SDK で送受信を実装します。次は初期化後にゲームスレッドで実行する例です。
+Saven は型ごとに最後にクラウドと一致したセーブ（base）を記録します。初期化後、クラウド SDK でダウンロードしたバイナリを `GetCloudSyncStatus<T>` に渡し、同期状態を確認します。次の例は Unity のメインスレッドで実行します。
 
 ```csharp
-// 送信するタイミングで実行します。
-await SavenManager.SaveAsync<PlayerProgress>();
-if (SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
-    await cloud.UploadAsync(binary);
+var downloaded = await cloud.DownloadAsync(); // クラウドにデータがない場合は null
+var status = SavenManager.GetCloudSyncStatus<PlayerProgress>(downloaded);
 
-// 別の端末などで受信し、採用するかを判断します。
-var downloaded = await cloud.DownloadAsync();
-if (SavenManager.TryGetCloudSaveMetadata(downloaded, out var count, out var utc))
+if (status is SavenCloudSyncStatus.CloudOnly or SavenCloudSyncStatus.CloudAhead)
 {
-    (long Count, DateTime SavedUtc)? local = null;
-    if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var localCount, out var localUtc))
-        local = (localCount, localUtc);
-    if (SavenManager.ShouldUseCloudSave(local, (count, utc)))
-        await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(downloaded);
+    await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(downloaded);
+}
+else if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.LocalAhead)
+         && SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
+{
+    await cloud.UploadAsync(binary);
+    SavenManager.MarkCloudSynced<PlayerProgress>(binary);
 }
 ```
+
+`Conflict` はアプリがどちらを採用するか判断します。`Reset` はローカルを意図的に消した状態です。古いクラウドデータの扱いをアプリで決めてください。アップロード後は、成功した転送に使った元の配列を `MarkCloudSynced<T>` に渡します。Reset 前のアップロードが後から完了すると `false` が返ります。バイナリの復元に成功すると、Saven が base を更新します。
 
 `SaveCompleted` が保存成功を通知した時点でもバイナリを取得できます。API が返すバイナリは平文です。クラウド側の暗号化が必要な場合は、端末間で利用できる鍵を使い、送信前の暗号化と受信後の認証・復号をアプリに実装してください。[独自の暗号化をクラウド転送に使う例](docs/ja/importer.md#暗号化)
 

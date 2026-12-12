@@ -528,6 +528,8 @@ namespace Saven.Tests
                 await SavenManager.SaveAsync<NewData>();
                 Assert.That(binary, Is.Not.Null);
                 Assert.That(SavenManager.TryGetCloudSaveMetadata(binary, out var count, out var utc), Is.True);
+                Assert.That(SavenManager.GetCloudSyncStatus<NewData>(binary), Is.EqualTo(SavenCloudSyncStatus.Conflict));
+                Assert.That(SavenManager.MarkCloudSynced<NewData>(binary), Is.True);
 
                 var state = SavenManager.GetState<NewData>();
                 var reloaded = 0;
@@ -537,6 +539,7 @@ namespace Saven.Tests
 
                 Assert.That(reloaded, Is.EqualTo(1));
                 Assert.That(state.Model.Coins, Is.EqualTo(42));
+                Assert.That(SavenManager.GetCloudSyncStatus<NewData>(binary), Is.EqualTo(SavenCloudSyncStatus.InSync));
                 Assert.That(SavenManager.TryGetSaveMetadata<NewData>(out var localCount, out var localUtc), Is.True);
                 Assert.That((localCount, localUtc), Is.EqualTo((count, utc)));
                 if (state.LatestVerification != null)

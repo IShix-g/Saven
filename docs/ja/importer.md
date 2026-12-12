@@ -70,41 +70,49 @@ SavenManager.Initialize(configuration);
 
 Saven はクラウドセーブの利用を推奨します。ローカルのセーブは、機種変更、アンインストール、端末の故障で失われることがあります。**Encrypt Saves** で暗号化したファイルは端末の鍵に結び付きます。Steam Cloud などでファイルを直接同期する場合は、別端末から利用できる鍵を独自の暗号化で指定できます。
 
-Saven は送信用バイナリの取得・復元、保存回数と UTC の保存時刻の取得、新しさの判定を提供します。SDK での送受信、タイミング、再送、受信したセーブを採用するかの判断はアプリで実装します。
+Saven は型ごとに、最後にクラウドと一致したセーブ（base）をローカルに記録します。識別には保存回数と UTC の保存時刻の組を使います。同期方向はローカルとクラウドがそれぞれ base と一致するかで決まります。記録はローカルの保存先にある `.saven-cloud-sync/` に置かれます。Saven のバックアップ、Save File Viewer、スナップショットではセーブ本体を扱います。SDK での送受信、タイミング、再送、競合や Reset 時の判断はアプリで実装します。
 
-### アップロード
+### 同期状態の確認と復元
 
-`TryGetCloudSaveBinary<T>` は、最後に保存に成功した型のバイナリを返します。保存がまだなければ `false` が返ります。直前の保存を送る場合は、成功した `SaveCompleted` の通知内か、`SaveAsync<T>` の完了後にバイナリを取得してください。通知内で取得した場合は、アプリ側の送信キューなどに渡せます。
+初期化後に、SDK から受け取ったデータを `GetCloudSyncStatus<T>` に渡します。クラウドにデータがないと確認できたときは `null` を渡します。通信に失敗した場合は、取得エラーとしてアプリで扱ってください。Saven のセーブ API は Unity のメインスレッドで呼んでください。
 
-```csharp
-await SavenManager.SaveAsync<PlayerProgress>();
-if (SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
-    await cloud.UploadAsync(binary); // お使いの SDK を呼ぶアプリ側の処理
-```
-
-### 復元
-
-初期化の後、プレイヤーがアカウントや進行を選んだタイミングなどで、SDK からバイナリを受け取ります。Saven のセーブ API は Unity のメインスレッドで呼んでください。
+| 状態 | 意味と処理 |
+| --- | --- |
+| `NoData` | 両方にセーブがありません。 |
+| `InSync` | 両方が base と一致しています。 |
+| `LocalAhead` / `LocalOnly` | ローカルだけが base から変わったか、クラウドにデータがありません。アップロードします。 |
+| `CloudAhead` / `CloudOnly` | クラウドだけが base から変わったか、ローカルにデータがありません。復元します。 |
+| `Conflict` | 両方が base から変わったか、両方にセーブがあり base がありません。アプリが採用するセーブを決めます。 |
+| `Reset` | ローカルを意図的に消しました。新しい進行を送るか、明示的にクラウドから復元するかをアプリで決めます。 |
 
 ```csharp
 var downloaded = await cloud.DownloadAsync(); // お使いの SDK を呼ぶアプリ側の処理
-if (SavenManager.TryGetCloudSaveMetadata(downloaded, out var cloudCount, out var cloudUtc))
-{
-    (long Count, DateTime SavedUtc)? local = null;
-    if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var localCount, out var localUtc))
-        local = (localCount, localUtc);
+var status = SavenManager.GetCloudSyncStatus<PlayerProgress>(downloaded);
+if (status is SavenCloudSyncStatus.CloudOnly or SavenCloudSyncStatus.CloudAhead)
+    await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(downloaded);
+```
 
-    if (SavenManager.ShouldUseCloudSave(local, (cloudCount, cloudUtc)))
-        await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(downloaded);
+- 転送形式は、ローカルの暗号化や Editor の JSON 保存に関係なく共通です。ペイロードは Saven Settings の通常の **Serializer** を使います。Editor で別のシリアライザを指定している場合は、モデルが両方の形式に対応している必要があります。送信側と受信側では同じ通常のシリアライザとモデル型を使ってください。
+- 状態の判定と復元では、別の型・形式、未対応のスキーマ、壊れたデータを例外として報告します。復元では、登録済みのスキーマ移行を適用します。[スキーマの移行](schema-migration.md)
+- 書き込みに成功すると、バイナリの回数と UTC の保存時刻を引き継ぎ、base に記録します。`SaveState<T>.Model` が差し替わり、`LoadStatus` が `RestoredFromCloud` になって `Reloaded` が呼ばれます。
+- 書き込みに失敗して保存が保留中なら、保存を再試行してから復元してください。読み込みの復旧待ちなら、元ファイルを `CorruptSaves/` へ退避して反映します。復旧処理の実行中は、完了を待ってから復元してください。
+
+### アップロード
+
+`TryGetCloudSaveBinary<T>` は、型ごとに最後に保存に成功したバイナリを返します。保存がまだなければ `false` が返ります。直前の保存を送る場合は、成功した `SaveCompleted` の通知内か、`SaveAsync<T>` の完了後にバイナリを取得してください。
+
+```csharp
+if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.LocalAhead)
+    && SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
+{
+    await cloud.UploadAsync(binary); // アップロードが失敗した場合は例外になるアプリ側の処理
+    SavenManager.MarkCloudSynced<PlayerProgress>(binary);
 }
 ```
 
-`ShouldUseCloudSave` はローカルにセーブがなければクラウドを採用します。両方あれば回数を比較し、回数が同じなら UTC の保存時刻を比較します。回数と時刻がともに同じならローカルを維持します。アプリ独自の基準でも採用を判断できます。比較も復元も、アプリから API を呼び出して実行します。
+クラウド SDK がアップロード成功を確認したら、取得した元の配列を変更せず `MarkCloudSynced<T>` に渡します。送信中にローカルが保存されても、base には送った時点の識別子が記録されます。同じ型のアップロードは、送信と確認が順番どおりに完了するようアプリ側で直列化してください。
 
-- 転送形式は、ローカルの暗号化や Editor の JSON 保存に関係なく共通です。ペイロードは Saven Settings の通常の **Serializer** を使います。Editor で別のシリアライザを指定している場合は、モデルが両方の形式に対応している必要があります。送信側と受信側では同じ通常のシリアライザとモデル型を使ってください。
-- 復元は破損・形式・スキーマを検証し、登録済みの [スキーマ移行](schema-migration.md) を適用します。別の型・形式、新しすぎるスキーマ、壊れたデータは例外になり、ローカルのセーブとモデルは変わりません。
-- 書き込みに成功すると、バイナリの回数と UTC の保存時刻を引き継ぎます。`SaveState<T>.Model` が差し替わり、`LoadStatus` が `RestoredFromCloud` になって `Reloaded` が呼ばれます。
-- 書き込みに失敗して保存が保留中なら、保存を再試行してから復元してください。読み込みの復旧待ちなら、元ファイルを `CorruptSaves/` へ退避して反映します。復旧処理の実行中は、完了を待ってから復元してください。
+`ResetAsync<T>` の印は、アプリを開き直した後も残ります。Reset 後に新しく保存した進行をアップロードする場合は、そのセーブの配列を新たに取得してください。Reset 前のアップロード完了や、元の配列を確認できない場合は `MarkCloudSynced<T>` が `false` を返します。印は新しいアップロードを確認したときか、明示的なバイナリ復元が成功したときに解除されます。
 
 ### 旧形式のクラウドデータから引っ越す
 
@@ -119,11 +127,14 @@ if (downloaded != null && !SavenManager.TryGetCloudSaveMetadata(downloaded, out 
     var model = JsonUtility.FromJson<PlayerProgress>(System.Text.Encoding.UTF8.GetString(downloaded));
     await SavenManager.RestoreFromCloudAsync(model);
     if (SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var converted))
+    {
         await cloud.UploadAsync(converted);
+        SavenManager.MarkCloudSynced<PlayerProgress>(converted);
+    }
 }
 ```
 
-取り込みは新しい保存として扱われ、ローカルの保存回数が進みます。変換後のバイナリをクラウドへ送り直せば、以後は通常の比較と復元を利用できます。
+取り込みは新しい保存として扱われ、ローカルの保存回数が進みます。変換後のバイナリをクラウドへ送り、成功時に base を記録すれば、以後は通常の同期状態の判定と復元を利用できます。
 
 ### 暗号化
 
@@ -133,21 +144,19 @@ Saven の取得 API が返す転送バイナリは平文です。アプリが送
 var keys = cloudKeys.LoadForCurrentAccount(); // アプリの鍵管理で実装
 var transfer = new CbcHmacSaveProtector(0x10001u, keys.EncryptionKey, keys.AuthenticationKey);
 
-// アップロード時
-await SavenManager.SaveAsync<PlayerProgress>();
-if (SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
-    await cloud.UploadAsync(transfer.Encrypt(binary));
-
 // ダウンロード時。認証・復号に失敗した場合は例外が発生します。
 var packet = await cloud.DownloadAsync();
-var downloaded = transfer.Decrypt(packet);
-if (SavenManager.TryGetCloudSaveMetadata(downloaded, out var count, out var utc))
+var downloaded = packet == null ? null : transfer.Decrypt(packet);
+var status = SavenManager.GetCloudSyncStatus<PlayerProgress>(downloaded);
+if (status is SavenCloudSyncStatus.CloudOnly or SavenCloudSyncStatus.CloudAhead)
+    await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(downloaded);
+
+// アップロード時。成功後に、暗号化する前の配列で確認します。
+if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.LocalAhead)
+    && SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
 {
-    (long Count, DateTime SavedUtc)? local = null;
-    if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var localCount, out var localUtc))
-        local = (localCount, localUtc);
-    if (SavenManager.ShouldUseCloudSave(local, (count, utc)))
-        await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(downloaded);
+    await cloud.UploadAsync(transfer.Encrypt(binary));
+    SavenManager.MarkCloudSynced<PlayerProgress>(binary);
 }
 ```
 

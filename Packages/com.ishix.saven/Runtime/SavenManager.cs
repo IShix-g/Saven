@@ -178,6 +178,14 @@ namespace Saven
         public static bool TryGetCloudSaveBinary<T>(out byte[] binary) where T : class
             => s_saves.TryGetCloudSaveBinary<T>(out binary);
 
+        /// <inheritdoc cref="SavenService.GetCloudSyncStatus{T}"/>
+        public static SavenCloudSyncStatus GetCloudSyncStatus<T>(byte[] cloudBinary) where T : class
+            => s_saves.GetCloudSyncStatus<T>(cloudBinary);
+
+        /// <inheritdoc cref="SavenService.MarkCloudSynced{T}"/>
+        public static bool MarkCloudSynced<T>(byte[] uploadedBinary) where T : class
+            => s_saves.MarkCloudSynced<T>(uploadedBinary);
+
         /// <summary>Reads a cloud binary's save count and UTC timestamp without restoring the model.</summary>
         /// <returns>False when the data has no Saven cloud binary signature.</returns>
         /// <remarks>A recognized but corrupt or unsupported Saven cloud binary reports an exception.</remarks>

@@ -187,8 +187,8 @@ namespace Saven
             return GetEntry<T>().RestoreFromCloudAsync(model);
         }
 
-        /// <summary>Validates and restores a cloud binary, retaining its save count and UTC timestamp.</summary>
-        /// <remarks>Call on the game thread. Publishes the replacement model through SaveState.Reloaded after the write.</remarks>
+        /// <summary>Validates and restores a cloud binary, recording its identity as the last shared save.</summary>
+        /// <remarks>Call on the game thread. Publishes the replacement model through SaveState.Reloaded after both writes.</remarks>
         public Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
         {
             if (binary == null)
@@ -205,6 +205,23 @@ namespace Saven
         /// An unreadable local save reports a read error.</remarks>
         public bool TryGetCloudSaveBinary<T>(out byte[] binary) where T : class
             => GetEntry<T>().Store.TryGetCloudSaveBinary<T>(out binary);
+
+        /// <summary>Compares the committed local and cloud saves with the last confirmed shared save.</summary>
+        /// <param name="cloudBinary">A Saven cloud binary, or null when the cloud has no data.</param>
+        /// <remarks>Call on the game thread. Invalid or unsupported binaries and file read failures report exceptions.</remarks>
+        public SavenCloudSyncStatus GetCloudSyncStatus<T>(byte[] cloudBinary) where T : class
+            => GetEntry<T>().Store.GetCloudSyncStatus<T>(cloudBinary);
+
+        /// <summary>Records the identity of a successfully uploaded Saven binary as the last shared save.</summary>
+        /// <remarks>Call on the game thread after the cloud confirms the upload. Keep the original array from
+        /// TryGetCloudSaveBinary. After a Reset, only arrays exported from this service since that Reset can be
+        /// confirmed. A stale or unrecognized export returns false. Invalid binaries and file errors report exceptions.</remarks>
+        public bool MarkCloudSynced<T>(byte[] uploadedBinary) where T : class
+        {
+            if (uploadedBinary == null)
+                throw new ArgumentNullException(nameof(uploadedBinary));
+            return GetEntry<T>().Store.MarkCloudSynced<T>(uploadedBinary);
+        }
 
         /// <inheritdoc cref="SaveStore.TryGetSaveMetadata"/>
         public bool TryGetSaveMetadata<T>(out long saveCount, out DateTime savedUtc) where T : class
