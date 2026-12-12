@@ -1,10 +1,13 @@
 using System;
+using System.Collections;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Saven.Tests
 {
@@ -16,6 +19,181 @@ namespace Saven.Tests
         {
             typeof(SavenManager).GetMethod("ResetState", BindingFlags.NonPublic | BindingFlags.Static)
                 .Invoke(null, null);
+        }
+
+        [UnityTest]
+        public IEnumerator SynchronousInitializationRoundTripsWithCustomProtectionOnUnityMainThread()
+            => RunCustomProtectionRoundTrip(useAsync: false);
+
+        [UnityTest]
+        public IEnumerator AsynchronousInitializationRoundTripsWithCustomProtectionOnUnityMainThread()
+            => RunCustomProtectionRoundTrip(useAsync: true);
+
+        IEnumerator RunCustomProtectionRoundTrip(bool useAsync)
+        {
+            const string fileName = "progress.dat";
+            const uint encryptionId = 0x10000u;
+            var mainThread = Thread.CurrentThread.ManagedThreadId;
+            var contextType = SynchronizationContext.Current?.GetType();
+            Assert.That(contextType?.FullName, Is.EqualTo("UnityEngine.UnitySynchronizationContext"));
+
+            var directory = Path.Combine(Application.temporaryCachePath, $"saven-protection-{Guid.NewGuid():N}");
+            var settings = ScriptableObject.CreateInstance<SavenSettings>();
+            UseManagerSettings(settings);
+            try
+            {
+                var writer = new RecordingProtector(encryptionId);
+                var initialize = InitializeProtectedSave(writer);
+                yield return new WaitUntil(() => initialize.IsCompleted);
+                initialize.GetAwaiter().GetResult();
+                Assert.That(SavenManager.GetState<NewData>().LoadStatus, Is.EqualTo(SavenLoadStatus.NoSave));
+
+                var original = SavenManager.Get<NewData>();
+                original.Coins = 42;
+                var save = SavenManager.SaveAsync<NewData>();
+                yield return new WaitUntil(() => save.IsCompleted);
+                save.GetAwaiter().GetResult();
+                var verification = SavenManager.GetState<NewData>().LatestVerification;
+                if (verification != null)
+                {
+                    yield return new WaitUntil(() => verification.IsCompleted);
+                    Assert.That(verification.GetAwaiter().GetResult(), Is.True);
+                }
+                Assert.That(writer.EncryptCalls, Is.GreaterThan(1), "The save must use the protector beyond its self-test.");
+
+                using (var file = File.OpenRead(Path.Combine(directory, settings.SaveFolderName, fileName)))
+                using (var header = new BinaryReader(file))
+                {
+                    header.ReadUInt32(); // Magic.
+                    header.ReadInt32(); // Format version.
+                    Assert.That(header.ReadUInt32(), Is.EqualTo(encryptionId));
+                }
+
+                ResetManager();
+                UseManagerSettings(settings);
+                var reader = new RecordingProtector(encryptionId);
+                initialize = InitializeProtectedSave(reader);
+                yield return new WaitUntil(() => initialize.IsCompleted);
+                initialize.GetAwaiter().GetResult();
+
+                var state = SavenManager.GetState<NewData>();
+                Assert.That(state.LoadStatus, Is.EqualTo(SavenLoadStatus.Loaded));
+                Assert.That(state.Model, Is.Not.SameAs(original));
+                Assert.That(state.Model.Coins, Is.EqualTo(42));
+                Assert.That(reader.DecryptCalls, Is.GreaterThan(1), "The load must decrypt the save beyond its self-test.");
+                Assert.That(writer.CallSites, Is.All.EqualTo((mainThread, contextType)));
+                Assert.That(reader.CallSites, Is.All.EqualTo((mainThread, contextType)));
+
+                Task InitializeProtectedSave(RecordingProtector protector)
+                {
+                    var configuration = new SavenConfiguration(directory);
+                    configuration.SetSaveProtectorFactory(name =>
+                    {
+                        protector.RecordCallSite();
+                        Assert.That(name, Is.EqualTo(fileName));
+                        return protector;
+                    });
+                    configuration.Register<NewData>(fileName);
+                    if (useAsync)
+                        return SavenManager.InitializeAsync(configuration);
+                    SavenManager.Initialize(configuration);
+                    return Task.CompletedTask;
+                }
+            }
+            finally
+            {
+                ResetManager();
+                UnityEngine.Object.DestroyImmediate(settings);
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [TestCase(false, true, 0x10000u)]
+        [TestCase(true, true, 0x10000u)]
+        [TestCase(false, false, 0u)]
+        [TestCase(true, false, 0u)]
+        [TestCase(false, false, 1u)]
+        [TestCase(true, false, 1u)]
+        [TestCase(false, false, 0xFFFFu)]
+        [TestCase(true, false, 0xFFFFu)]
+        public async Task ManagerRejectsInvalidCustomProtectionDuringInitialization(
+            bool useAsync, bool encryptLocalSaves, uint encryptionId)
+        {
+            var settings = ScriptableObject.CreateInstance<SavenSettings>();
+            typeof(SavenSettings).GetField("_encryptLocalSaves", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(settings, encryptLocalSaves);
+            UseManagerSettings(settings);
+            try
+            {
+                var configuration = new SavenConfiguration();
+                configuration.Register<NewData>($"saven-invalid-protection-{Guid.NewGuid():N}.dat");
+                var protector = new RecordingProtector(encryptionId);
+                var factoryCalls = 0;
+                configuration.SetSaveProtectorFactory(_ =>
+                {
+                    factoryCalls++;
+                    return protector;
+                });
+                var ready = SavenManager.WhenInitializedAsync();
+
+                var error = useAsync
+                    ? await ObserveFailure(SavenManager.InitializeAsync(configuration))
+                    : Assert.Throws<InvalidOperationException>(() => SavenManager.Initialize(configuration));
+                Assert.That(error, Is.TypeOf<InvalidOperationException>());
+                Assert.That(error.Message, Does.Contain(encryptLocalSaves ? "Encrypt Saves" : "65536"));
+                Assert.That(ready.Exception?.GetBaseException(), Is.SameAs(error));
+                Assert.That(factoryCalls, Is.EqualTo(encryptLocalSaves ? 0 : 1));
+                Assert.That(protector.CallSites, Is.Empty);
+                Assert.Throws<InvalidOperationException>(() => SavenManager.Get<NewData>());
+            }
+            finally
+            {
+                ResetManager();
+                UnityEngine.Object.DestroyImmediate(settings);
+            }
+        }
+
+        static void UseManagerSettings(SavenSettings settings)
+        {
+            typeof(SavenManager).GetField("s_settings", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, settings);
+        }
+
+        sealed class RecordingProtector : ISaveProtector
+        {
+            public readonly ConcurrentQueue<(int ThreadId, Type ContextType)> CallSites = new();
+
+            public RecordingProtector(uint encryptionId) => EncryptionId = encryptionId;
+
+            public uint EncryptionId { get; }
+            public int EncryptCalls { get; private set; }
+            public int DecryptCalls { get; private set; }
+
+            public byte[] Encrypt(byte[] plaintext)
+            {
+                RecordCallSite();
+                EncryptCalls++;
+                return Transform(plaintext);
+            }
+
+            public byte[] Decrypt(byte[] ciphertext)
+            {
+                RecordCallSite();
+                DecryptCalls++;
+                return Transform(ciphertext);
+            }
+
+            public void RecordCallSite()
+                => CallSites.Enqueue((Thread.CurrentThread.ManagedThreadId, SynchronizationContext.Current?.GetType()));
+
+            static byte[] Transform(byte[] data)
+            {
+                var result = new byte[data.Length];
+                for (var i = 0; i < data.Length; i++)
+                    result[i] = (byte)(data[i] ^ 0xA5);
+                return result;
+            }
         }
 
         [Test]
