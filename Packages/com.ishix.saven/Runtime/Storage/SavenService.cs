@@ -186,6 +186,25 @@ namespace Saven
             return GetEntry<T>().RestoreFromCloudAsync(model);
         }
 
+        /// <summary>Validates and restores a cloud binary, retaining its save count and UTC timestamp.</summary>
+        /// <remarks>Call on the game thread. Publishes the replacement model through SaveState.Reloaded after the write.</remarks>
+        public Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
+        {
+            if (binary == null)
+                throw new ArgumentNullException(nameof(binary));
+            // The caller can reuse the download buffer while this operation is queued.
+            var snapshot = (byte[])binary.Clone();
+            if (ShouldDefer)
+                return DeferUntilBatchPrepared(() => GetEntry<T>().RestoreFromCloudBinaryAsync(snapshot));
+            return GetEntry<T>().RestoreFromCloudBinaryAsync(snapshot);
+        }
+
+        /// <summary>Exports the latest committed save as an unencrypted, portable binary.</summary>
+        /// <remarks>Call on the game thread. Returns false when there is no local save.
+        /// An unreadable local save reports a read error.</remarks>
+        public bool TryGetCloudSaveBinary<T>(out byte[] binary) where T : class
+            => GetEntry<T>().Store.TryGetCloudSaveBinary<T>(out binary);
+
         /// <inheritdoc cref="SaveStore.TryGetSaveMetadata"/>
         public bool TryGetSaveMetadata<T>(out long saveCount, out DateTime savedUtc) where T : class
             => GetEntry<T>().Store.TryGetSaveMetadata(out saveCount, out savedUtc);
@@ -603,6 +622,24 @@ namespace Saven
                     return Task.FromException(new InvalidOperationException("Load recovery is already in progress."));
                 return _session.RestoreFromCloudAsync(model, PrepareModel,
                     restored => State.ApplyReload(SavenLoadStatus.RestoredFromCloud, restored));
+            }
+
+            public Task RestoreFromCloudBinaryAsync(byte[] binary)
+            {
+                if (_recovering)
+                    return Task.FromException(new InvalidOperationException("Load recovery is already in progress."));
+                return _session.RestoreFromCloudBinaryAsync(binary, PrepareModel, restored =>
+                {
+                    try
+                    {
+                        State.ApplyReload(SavenLoadStatus.RestoredFromCloud, restored);
+                    }
+                    catch (Exception error)
+                    {
+                        // Subscriber errors happen after the file and the replacement model are committed.
+                        UnityEngine.Debug.LogException(error);
+                    }
+                });
             }
 
             public override Task SaveAsync(SavenSaveTrigger trigger) => _session.RequestSaveAsync(trigger);

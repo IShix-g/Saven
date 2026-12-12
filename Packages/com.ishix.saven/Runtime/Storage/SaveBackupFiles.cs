@@ -54,11 +54,11 @@ namespace Saven
                 && long.TryParse(suffix.Slice(0, 19), NumberStyles.None, CultureInfo.InvariantCulture, out generation);
         }
 
-        internal string NextCandidatePath(bool verified)
+        internal string NextCandidatePath(bool verified, bool trim = true)
         {
             var candidates = GetCandidates();
             var generation = candidates.Length == 0 ? 0 : GetGeneration(candidates[0]);
-            if (candidates.Length >= _maxBackupCandidates)
+            if (trim && candidates.Length >= _maxBackupCandidates)
             {
                 var confirmed = candidates.FirstOrDefault(IsVerifiedCandidate);
                 var newestPending = candidates.FirstOrDefault(path => path != confirmed);

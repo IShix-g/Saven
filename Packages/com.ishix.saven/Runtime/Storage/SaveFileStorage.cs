@@ -128,23 +128,30 @@ namespace Saven
 
         internal bool TryGetSaveMetadata(out long saveCount, out DateTime savedUtc)
         {
-            s_knownCounts.TryGetValue(FilePath, out var known);
-            var path = known.MetadataPath ?? FilePath;
-            FileStream stream;
-            try
-            {
-                stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1);
-            }
-            catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException)
+            using var stream = OpenCurrentSave();
+            if (stream == null)
             {
                 saveCount = default;
                 savedUtc = default;
                 return false;
             }
 
-            using (stream)
-                (saveCount, savedUtc) = Format.ReadMetadata(stream);
+            (saveCount, savedUtc) = Format.ReadMetadata(stream);
             return true;
+        }
+
+        internal FileStream OpenCurrentSave()
+        {
+            s_knownCounts.TryGetValue(FilePath, out var known);
+            try
+            {
+                return new FileStream(known.MetadataPath ?? FilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    bufferSize: 1);
+            }
+            catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return null;
+            }
         }
 
         long? ReadCount(string path)
@@ -194,11 +201,35 @@ namespace Saven
             LoadFailureBlockingSave = null;
         }
 
-        internal void ArchiveAndWrite(byte[] bytes, long count)
+        internal void ArchiveAndWrite(byte[] bytes, long count, bool preserveOnFailure = false)
         {
-            SaveVerification.Cancel(FilePath);
+            if (!preserveOnFailure)
+                SaveVerification.Cancel(FilePath);
             var backups = _backups.GetCandidates().Append(BackupPath).ToArray();
             var archiveDirectory = Path.Combine(_directory, "CorruptSaves", Guid.NewGuid().ToString("N"));
+            try
+            {
+                ArchiveFiles(backups, archiveDirectory);
+                Write(bytes, count, archivedBackups: backups, validateBeforePublishing: preserveOnFailure,
+                    preserveOnFailure: preserveOnFailure);
+            }
+            catch when (preserveOnFailure)
+            {
+                try
+                {
+                    if (Directory.Exists(archiveDirectory))
+                        Directory.Delete(archiveDirectory, recursive: true);
+                }
+                catch (Exception error) when (SaveStore.IsWriteFailure(error))
+                {
+                    Debug.LogWarning($"Saven: Could not remove the incomplete save archive ({error.GetType().Name}).");
+                }
+                throw;
+            }
+        }
+
+        void ArchiveFiles(string[] backups, string archiveDirectory)
+        {
             foreach (var path in backups.Append(FilePath).Append(TemporaryPath))
             {
                 FileStream source;
@@ -225,7 +256,6 @@ namespace Saven
                 }
             }
 
-            Write(bytes, count, archivedBackups: backups);
         }
 
         internal void ThrowIfLoadBlocksSave()
@@ -235,18 +265,21 @@ namespace Saven
         }
 
         internal void Write(byte[] bytes, long count, string editorBackupPath = null,
-            string[] archivedBackups = null, bool validateBeforePublishing = false, bool allowRenameRecovery = false, bool createOnly = false)
+            string[] archivedBackups = null, bool validateBeforePublishing = false, bool allowRenameRecovery = false,
+            bool createOnly = false, bool preserveOnFailure = false)
         {
             var previousVerification = SaveVerification.Find(FilePath);
-            if (previousVerification?.Verified == false)
+            if (!preserveOnFailure && previousVerification?.Verified == false)
                 previousVerification.Cancel();
+            // A failed cloud restore must also leave any pre-existing staged file alone.
+            var stagingPath = preserveOnFailure ? TemporaryPath + "." + Guid.NewGuid().ToString("N") : TemporaryPath;
             using var hash = _verifyAfterSave || validateBeforePublishing ? SHA256.Create() : null;
             var temporaryCreated = false;
             try
             {
                 Directory.CreateDirectory(_directory);
-                var stagingMode = createOnly ? FileMode.CreateNew : FileMode.Create;
-                using (var stream = new FileStream(TemporaryPath, stagingMode, FileAccess.Write, FileShare.None))
+                var stagingMode = createOnly || preserveOnFailure ? FileMode.CreateNew : FileMode.Create;
+                using (var stream = new FileStream(stagingPath, stagingMode, FileAccess.Write, FileShare.None))
                 {
                     temporaryCreated = true;
                     using var hashingStream = hash == null ? null : new CryptoStream(stream, hash, CryptoStreamMode.Write, leaveOpen: true);
@@ -257,31 +290,35 @@ namespace Saven
                 }
 
                 if (validateBeforePublishing)
-                    ValidateStagedFile(bytes, hash.Hash);
+                    ValidateStagedFile(stagingPath, bytes, hash.Hash);
 
                 if (!createOnly && File.Exists(FilePath))
                 {
                     var backupPath = editorBackupPath ?? (archivedBackups != null || UsingRecoveredCount ? null
-                        : _verifyAfterSave ? _backups.NextCandidatePath(previousVerification?.Verified == true)
+                        : _verifyAfterSave ? _backups.NextCandidatePath(previousVerification?.Verified == true,
+                            trim: !preserveOnFailure)
                         : BackupPath);
                     try
                     {
-                        File.Replace(TemporaryPath, FilePath, backupPath);
+                        if (preserveOnFailure && backupPath != null)
+                            ReplaceWithStagedBackup(stagingPath, backupPath);
+                        else
+                            File.Replace(stagingPath, FilePath, backupPath);
                     }
                     catch (Exception error) when (allowRenameRecovery && SaveStore.IsWriteFailure(error) &&
                         (error is not IOException ioError || !SavenStorageFullException.IsDiskFull(ioError)))
                     {
                         if (!validateBeforePublishing)
-                            ValidateStagedFile(bytes, hash?.Hash);
+                            ValidateStagedFile(stagingPath, bytes, hash?.Hash);
 
                         // Keep a normal recovery candidate if the process stops before publishing the staged file.
                         var archive = _backups.NextCandidatePath(previousVerification?.Verified == true);
                         File.Move(FilePath, archive);
-                        File.Move(TemporaryPath, FilePath);
+                        File.Move(stagingPath, FilePath);
                     }
                 }
                 else
-                    File.Move(TemporaryPath, FilePath);
+                    File.Move(stagingPath, FilePath);
 
                 // Keep the previous recovery candidates available until the new primary has been written.
                 if (archivedBackups != null)
@@ -297,6 +334,15 @@ namespace Saven
                             // The new primary is already committed and the original was archived.
                             Debug.LogWarning($"Saven: Could not remove archived backup '{Path.GetFileName(path)}' ({error.GetType().Name}).");
                         }
+                    }
+                }
+
+                if (preserveOnFailure && File.Exists(TemporaryPath))
+                {
+                    try { File.Delete(TemporaryPath); }
+                    catch (Exception error) when (SaveStore.IsWriteFailure(error))
+                    {
+                        Debug.LogWarning($"Saven: Could not remove the superseded temporary save ({error.GetType().Name}).");
                     }
                 }
 
@@ -318,11 +364,11 @@ namespace Saven
             }
             finally
             {
-                if (temporaryCreated && File.Exists(TemporaryPath))
+                if (temporaryCreated && File.Exists(stagingPath))
                 {
                     try
                     {
-                        File.Delete(TemporaryPath);
+                        File.Delete(stagingPath);
                     }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
@@ -330,10 +376,42 @@ namespace Saven
             }
         }
 
-        void ValidateStagedFile(byte[] bytes, byte[] expectedHash)
+        void ReplaceWithStagedBackup(string stagingPath, string backupPath)
+        {
+            if (Directory.Exists(backupPath))
+                throw new IOException("A directory occupies the save backup path.");
+
+            // Some platforms create the backup before the replacement. Keep the previous
+            // backup untouched until the replacement succeeds.
+            var unpublishedBackup = stagingPath + ".bak";
+            try
+            {
+                File.Replace(stagingPath, FilePath, unpublishedBackup);
+            }
+            catch
+            {
+                try { File.Delete(unpublishedBackup); }
+                catch (Exception error) when (SaveStore.IsWriteFailure(error)) { }
+                throw;
+            }
+
+            try
+            {
+                if (File.Exists(backupPath))
+                    File.Replace(unpublishedBackup, backupPath, null);
+                else
+                    File.Move(unpublishedBackup, backupPath);
+            }
+            catch (Exception error) when (SaveStore.IsWriteFailure(error))
+            {
+                Debug.LogWarning($"Saven: Previous save retained as '{Path.GetFileName(unpublishedBackup)}' ({error.GetType().Name}).");
+            }
+        }
+
+        static void ValidateStagedFile(string stagingPath, byte[] bytes, byte[] expectedHash)
         {
             expectedHash ??= SaveFileFormat.ComputeHash(bytes);
-            if (!SavedFileVerifier.MatchesHash(File.OpenRead(TemporaryPath), expectedHash, () => false))
+            if (!SavedFileVerifier.MatchesHash(File.OpenRead(stagingPath), expectedHash, () => false))
                 throw new IOException("The staged save failed verification.");
         }
 

@@ -185,22 +185,28 @@ namespace Saven
                 throw new ArgumentException("A plain save file name is required.", nameof(fileName));
 
             var directory = ResolveSaveDirectory(saveDirectoryRoot);
+            var primary = _serializer ?? new JsonSavenSerializer();
 #if UNITY_EDITOR
             if (useEditorOverride && _editorSerializerOverride is ISavenJsonSerializer jsonSerializer &&
                 (editorText ?? jsonSerializer.EditorJsonSaves))
             {
                 fileName = Path.GetFileNameWithoutExtension(fileName) + ".editor.json";
                 return new SaveStore(directory, jsonSerializer, schemaVersion, fileName, null, editorJson: true, verifyAfterSave: _verifyAfterSave,
-                    allowWorkerDeserialization: _allowWorkerDeserialization);
+                    allowWorkerDeserialization: _allowWorkerDeserialization, cloudSerializer: primary);
             }
 
             if (useEditorOverride && _editorSerializerOverride != null)
                 fileName = Path.GetFileNameWithoutExtension(fileName) + ".editor" + Path.GetExtension(fileName);
 #endif
-            var serializer = useEditorOverride ? ResolveSerializer() : _serializer ?? new JsonSavenSerializer();
+            var serializer = primary;
+#if UNITY_EDITOR
+            if (useEditorOverride && _editorSerializerOverride != null)
+                serializer = _editorSerializerOverride;
+#endif
             return new SaveStore(directory, serializer, schemaVersion, fileName, CreateProtector(fileName),
                 editorJson: false, verifyAfterSave: _verifyAfterSave,
-                allowWorkerDeserialization: _allowWorkerDeserialization, encryptWrites: _encryptLocalSaves);
+                allowWorkerDeserialization: _allowWorkerDeserialization, encryptWrites: _encryptLocalSaves,
+                cloudSerializer: serializer == primary ? null : primary);
         }
 
         string ResolveSaveDirectory(string saveDirectoryRoot = null)

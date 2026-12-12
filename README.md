@@ -20,6 +20,7 @@ C# のクラスを登録するだけで、読み込み・保存・自動保存�
 - **壊れにくい** — 保存後の検証、バックアップからの自動復旧、容量不足時の再試行ダイアログ（32 言語に翻訳済み）
 - **自動保存** — 一定間隔、アプリのバックグラウンド移行時
 - **暗号化** — iOS Keychain / Android Keystore の鍵で AES-256-GCM
+- **クラウド連携** — お使いの SDK で送受信できるセーブバイナリの取得・比較・復元
 - **形式を選べる** — JsonUtility / Newtonsoft.Json / MemoryPack / MessagePack v3
 - **DI 対応** — VContainer / Reflex
 
@@ -296,17 +297,29 @@ configuration.RegisterMigration<ProgressV1, ProgressV2>(
 
 ## クラウドセーブとの連携
 
-Saven はクラウド SDK を内蔵していませんが、お使いの SDK と組み合わせられます。
+Saven はクラウドセーブの利用を推奨します。ローカルのセーブは、機種変更、アンインストール、端末の故障で失われることがあります。暗号化したローカルセーブは端末の鍵に結びつくため、別の端末へ移せません。
 
-- **アップロード** — `SavenManager.SaveCompleted` で保存成功を受け取り、クラウドに送ります。
-- **復元** — 初期化の後、好きなタイミングでクラウドから取得したモデルを `SavenManager.RestoreFromCloudAsync(model)` に渡します。ローカルに保存され、注入済みの `SaveState<T>` にも反映されます。
+Saven はバイナリの取得・復元、保存回数と UTC の保存時刻の取得、新しさの判定を提供します。クラウド SDK との連携では、お使いの SDK で送受信を実装します。次は初期化後にゲームスレッドで実行する例です。
 
 ```csharp
-var restored = await cloud.LoadProgressAsync(); // お使いの SDK
-await SavenManager.RestoreFromCloudAsync(restored);
+// 送信するタイミングで実行します。
+await SavenManager.SaveAsync<PlayerProgress>();
+if (SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
+    await cloud.UploadAsync(binary);
+
+// 別の端末などで受信し、採用するかを判断します。
+var downloaded = await cloud.DownloadAsync();
+if (SavenManager.TryGetCloudSaveMetadata(downloaded, out var count, out var utc))
+{
+    (long Count, DateTime SavedUtc)? local = null;
+    if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var localCount, out var localUtc))
+        local = (localCount, localUtc);
+    if (SavenManager.ShouldUseCloudSave(local, (count, utc)))
+        await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(downloaded);
+}
 ```
 
-暗号化を使う場合、端末の鍵は別の端末では使えません。クラウドには、セーブファイルではなくモデルの値を送ってください。
+`SaveCompleted` が保存成功を通知した時点でもバイナリを取得できます。バイナリは暗号化されていません。クラウド側の暗号化が必要な場合は、端末間で利用できる鍵を使い、送信前の暗号化と受信後の復号を実装してください。
 
 → [クラウド連携の詳細](docs/ja/importer.md#クラウドセーブと連携する)
 
@@ -339,7 +352,6 @@ await SavenManager.RestoreFromCloudAsync(restored);
 以下は検討中で、時期は未定です。
 
 - PC（Windows / macOS）への対応
-- クラウドセーブ SDK とのブリッジ
 - MessagePack V4対応
 
 ## サンプルとドキュメント

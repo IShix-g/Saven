@@ -51,18 +51,19 @@ namespace Saven
 
         internal SaveStore(string directory, ISavenSerializer serializer, int schemaVersion,
             string fileName, ISaveProtector protector, bool editorJson, bool verifyAfterSave = false,
-            bool allowWorkerDeserialization = true, bool? encryptWrites = null)
-            : this(directory, fileName, CreateFormat(serializer, schemaVersion, protector, editorJson, encryptWrites),
+            bool allowWorkerDeserialization = true, bool? encryptWrites = null, ISavenSerializer cloudSerializer = null)
+            : this(directory, fileName, CreateFormat(serializer, schemaVersion, protector, editorJson, encryptWrites, cloudSerializer),
                 verifyAfterSave, allowWorkerDeserialization && protector == null, allowAlternateFile: true)
         {
         }
 
         static SaveFileFormat CreateFormat(ISavenSerializer serializer, int schemaVersion, ISaveProtector protector,
-            bool editorJson, bool? encryptWrites)
+            bool editorJson, bool? encryptWrites, ISavenSerializer cloudSerializer)
         {
             if (schemaVersion < 1)
                 throw new ArgumentOutOfRangeException(nameof(schemaVersion));
-            return new SaveFileFormat(serializer, schemaVersion, protector, editorJson, encryptWrites ?? (protector != null));
+            return new SaveFileFormat(serializer, schemaVersion, protector, editorJson, encryptWrites ?? (protector != null),
+                cloudSerializer);
         }
 
         SaveStore(string directory, string fileName, SaveFileFormat format, bool verifyAfterSave,
@@ -132,6 +133,41 @@ namespace Saven
         {
             lock (SaveFileStorage.SyncRoot)
                 return ActiveStore._file.TryGetSaveMetadata(out saveCount, out savedUtc);
+        }
+
+        internal bool TryGetCloudSaveBinary<T>(out byte[] binary) where T : class
+        {
+            lock (SaveFileStorage.SyncRoot)
+            {
+                var file = ActiveStore._file;
+                using var stream = file.OpenCurrentSave();
+                binary = stream == null ? null : file.Format.ExportCloudBinary<T>(stream);
+                return binary != null;
+            }
+        }
+
+        internal (T Model, long Count, DateTime SavedUtc) ReadCloudBinary<T>(byte[] binary) where T : class
+            => _file.Format.ReadCloudBinary<T>(binary);
+
+        internal void SaveCloudBinary<T>(T model, long count, DateTime savedUtc, bool archive) where T : class
+        {
+            lock (SaveFileStorage.SyncRoot)
+            {
+                var active = archive ? ActiveStore : WritableStore();
+                var bytes = _file.Format.Encode(PrepareSnapshot(model), count, savedUtc);
+                if (archive)
+                {
+                    active._file.ArchiveAndWrite(bytes, count, preserveOnFailure: true);
+                    if (active != this)
+                        _file.LoadFailureBlockingSave = null;
+#if UNITY_EDITOR
+                    SaveStoreEditor.ObserveWrite<T>(active._file, SavenSaveTrigger.CloudRestore);
+#endif
+                }
+                else
+                    Publish<T>(active, bytes, count, SavenSaveTrigger.CloudRestore, createOnly: false,
+                        readFailure: null, preserveOnFailure: true);
+            }
         }
 
         /// <summary>Result of the latest verification, or null before the first verified-mode save.</summary>
@@ -328,20 +364,21 @@ namespace Saven
         }
 
         void Publish<T>(SaveStore active, byte[] bytes, long count, SavenSaveTrigger trigger, bool createOnly,
-            ExceptionDispatchInfo readFailure) where T : class
+            ExceptionDispatchInfo readFailure, bool preserveOnFailure = false) where T : class
         {
             try
             {
                 readFailure?.Throw();
-                active._file.Write(bytes, count, validateBeforePublishing: createOnly, allowRenameRecovery: true,
-                    createOnly: createOnly);
+                active._file.Write(bytes, count, validateBeforePublishing: createOnly || preserveOnFailure,
+                    allowRenameRecovery: !preserveOnFailure, createOnly: createOnly, preserveOnFailure: preserveOnFailure);
             }
             catch (Exception error) when (!createOnly && active == this && _recoveryStore != null &&
                 IsWriteFailure(error) && error is not SavenStorageFullException)
             {
                 try
                 {
-                    _recoveryStore._file.Write(bytes, count, validateBeforePublishing: true, allowRenameRecovery: true);
+                    _recoveryStore._file.Write(bytes, count, validateBeforePublishing: true,
+                        allowRenameRecovery: !preserveOnFailure, preserveOnFailure: preserveOnFailure);
                     active = _recoveryStore;
                 }
                 catch (Exception alternateError) when (IsWriteFailure(alternateError))

@@ -11,6 +11,8 @@ namespace Saven
     sealed class SaveFileFormat
     {
         const uint _magic = 0x4E455653;
+        const uint _cloudMagic = 0x4C435653; // SVCL
+        const int _cloudVersion = 1;
         const int _formatVersion = 3;
         const int _encryptedFormatVersion = 4;
         const int _saveIdLength = 16;
@@ -20,27 +22,37 @@ namespace Saven
 
         readonly ISavenSerializer _serializer;
         readonly byte[] _serializerId;
+        readonly ISavenSerializer _cloudSerializer;
+        readonly byte[] _cloudSerializerId;
         readonly int _schemaVersion;
         readonly ISaveProtector _protector;
         readonly bool _encryptWrites;
         readonly bool _editorJson;
-        readonly Dictionary<(Type Model, int Version), Func<byte[], object>> _migrations = new();
+        readonly Dictionary<(Type Model, int Version), (
+            Func<byte[], ISavenSerializer, bool, object> Migrate, Func<byte[], byte[]> Export)> _migrations = new();
 
-        internal SaveFileFormat(ISavenSerializer serializer, int schemaVersion, ISaveProtector protector, bool editorJson, bool encryptWrites)
+        internal SaveFileFormat(ISavenSerializer serializer, int schemaVersion, ISaveProtector protector, bool editorJson,
+            bool encryptWrites, ISavenSerializer cloudSerializer = null)
         {
             _serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
-            var formatId = serializer.FormatId;
-            if (string.IsNullOrWhiteSpace(formatId) || Encoding.UTF8.GetByteCount(formatId) > byte.MaxValue)
-                throw new ArgumentException("The serializer must provide a format identifier of 1–255 UTF-8 bytes.", nameof(serializer));
-
-            _serializerId = Encoding.UTF8.GetBytes(formatId);
+            _serializerId = GetSerializerId(serializer);
+            _cloudSerializer = cloudSerializer ?? serializer;
+            _cloudSerializerId = cloudSerializer == null ? _serializerId : GetSerializerId(cloudSerializer);
 #if UNITY_EDITOR
-            EditorSerializerId = formatId;
+            EditorSerializerId = serializer.FormatId;
 #endif
             _schemaVersion = schemaVersion;
             _protector = protector;
             _encryptWrites = encryptWrites;
             _editorJson = editorJson;
+        }
+
+        static byte[] GetSerializerId(ISavenSerializer serializer)
+        {
+            var formatId = serializer.FormatId;
+            if (string.IsNullOrWhiteSpace(formatId) || Encoding.UTF8.GetByteCount(formatId) > byte.MaxValue)
+                throw new ArgumentException("The serializer must provide a format identifier of 1–255 UTF-8 bytes.", nameof(serializer));
+            return Encoding.UTF8.GetBytes(formatId);
         }
 
         // Application-provided conversions run on the caller's thread.
@@ -56,31 +68,38 @@ namespace Saven
             if (migrate == null)
                 throw new ArgumentNullException(nameof(migrate));
 
-            if (!_migrations.TryAdd((typeof(T), fromSchemaVersion), payload =>
-            {
-                var oldModel = _editorJson
-                    ? ReadEditorDocument<TOld>(payload).data
-                    : Deserialize<TOld>(payload);
-                return migrate(oldModel) ?? throw new InvalidDataException("The migration returned no save data.");
-            }))
+            if (!_migrations.TryAdd((typeof(T), fromSchemaVersion), (MigrateOld, ExportOld)))
                 throw new InvalidOperationException($"A migration from schema {fromSchemaVersion} is already registered for {typeof(T)}.");
+
+            object MigrateOld(byte[] payload, ISavenSerializer serializer, bool editorJson)
+                => migrate(editorJson ? ReadEditorDocument<TOld>(payload).data : Deserialize<TOld>(serializer, payload))
+                    ?? throw new InvalidDataException("The migration returned no save data.");
+
+            byte[] ExportOld(byte[] payload) => ExportPayload<TOld>(payload);
         }
 
-        Func<byte[], object> FindMigration<T>(int savedVersion) where T : class
+        (Func<byte[], ISavenSerializer, bool, object> Migrate, Func<byte[], byte[]> Export) FindMigration<T>(
+            int savedVersion) where T : class
         {
             if (savedVersion == _schemaVersion)
-                return null;
-            if (_migrations.TryGetValue((typeof(T), savedVersion), out var migrate))
-                return migrate;
+                return default;
+            if (_migrations.TryGetValue((typeof(T), savedVersion), out var conversion))
+                return conversion;
 
             throw new NotSupportedException("The save schema version does not match.");
         }
 
-        T Migrate<T>(int savedVersion, Func<byte[], object> migrate, byte[] payload) where T : class
+        T DeserializePayload<T>(int savedVersion, byte[] payload, ISavenSerializer serializer, bool editorJson,
+            out bool migrated) where T : class
         {
+            var (migrate, _) = FindMigration<T>(savedVersion);
+            migrated = migrate != null;
+            if (!migrated)
+                return editorJson ? ReadEditorDocument<T>(payload).data : Deserialize<T>(serializer, payload);
+
             try
             {
-                return (T)migrate(payload);
+                return (T)migrate(payload, serializer, editorJson);
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
@@ -112,9 +131,11 @@ namespace Saven
             return payload;
         }
 
-        internal byte[] Encode(byte[] payload, long count)
+        internal byte[] Encode(byte[] payload, long count) => Encode(payload, count, DateTime.UtcNow);
+
+        internal byte[] Encode(byte[] payload, long count, DateTime savedUtc)
         {
-            var utcTicks = DateTime.UtcNow.Ticks;
+            var utcTicks = savedUtc.Ticks;
             if (_editorJson)
             {
                 // The captured object already contains the data field (including top-level array models).
@@ -195,25 +216,170 @@ namespace Saven
                 if (_editorJson)
                     return ReadEditorJson<T>(ReadRemaining(reader), out migrated, out count);
 
-                var version = ReadVersion(reader);
-                if (version == _formatVersion)
-                {
-                    count = ReadMetadata(reader).Count;
-                    return ReadPlain<T>(reader, out migrated);
-                }
-
-                ValidateEncryptedVersion(version);
-                var (metadata, saveId) = ReadEncryptedHeader(reader);
-                using var body = new BinaryReader(new MemoryStream(Decrypt(ReadRemaining(reader)), writable: false));
-                if (ReadSaveId(body) != saveId)
-                    throw new InvalidDataException("The encrypted save header and body have different save IDs.");
+                var (metadata, schema, payload) = ReadBinaryFile<T>(reader, requireSupportedSchema: true);
                 count = metadata.Count;
-                return ReadPlain<T>(body, out migrated);
+                return DeserializePayload<T>(schema, payload, _serializer, editorJson: false, out migrated);
             }
             catch (EndOfStreamException ex)
             {
                 throw new InvalidDataException("The save file is incomplete.", ex);
             }
+        }
+
+        ((long Count, DateTime SavedUtc) Metadata, int Schema, byte[] Payload) ReadBinaryFile<T>(
+            BinaryReader reader, bool requireSupportedSchema) where T : class
+        {
+            var version = ReadVersion(reader);
+            if (version == _formatVersion)
+            {
+                var metadata = ReadMetadata(reader);
+                return ReadBody(reader, metadata);
+            }
+
+            ValidateEncryptedVersion(version);
+            var (encryptedMetadata, saveId) = ReadEncryptedHeader(reader);
+            using var body = new BinaryReader(new MemoryStream(Decrypt(ReadRemaining(reader)), writable: false));
+            if (ReadSaveId(body) != saveId)
+                throw new InvalidDataException("The encrypted save header and body have different save IDs.");
+            return ReadBody(body, encryptedMetadata);
+
+            ((long Count, DateTime SavedUtc), int, byte[]) ReadBody(BinaryReader source,
+                (long Count, DateTime SavedUtc) metadata)
+            {
+                var schema = source.ReadInt32();
+                if (requireSupportedSchema)
+                    FindMigration<T>(schema);
+                return (metadata, schema, ReadPayload(source, _serializerId));
+            }
+        }
+
+        internal byte[] ExportCloudBinary<T>(Stream stream) where T : class
+        {
+            try
+            {
+                using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+                if (_editorJson)
+                {
+                    var document = ReadRemaining(reader);
+                    var header = ReadEditorJsonValue<EditorSaveHeader>(document);
+                    var metadata = ValidateMetadata(header);
+                    ValidateEditorSchema(header.schemaVersion);
+                    return EncodeCloudBinary<T>(metadata, header.schemaVersion, Transcode<T>(header.schemaVersion, document));
+                }
+
+                var (binaryMetadata, schema, payload) = ReadBinaryFile<T>(reader, requireSupportedSchema: false);
+                if (!_serializerId.AsSpan().SequenceEqual(_cloudSerializerId))
+                    payload = Transcode<T>(schema, payload);
+                return EncodeCloudBinary<T>(binaryMetadata, schema, payload);
+            }
+            catch (EndOfStreamException error)
+            {
+                throw new InvalidDataException("The save file is incomplete.", error);
+            }
+        }
+
+        byte[] Transcode<T>(int schema, byte[] payload) where T : class
+        {
+            var (_, export) = FindMigration<T>(schema);
+            return export == null ? ExportPayload<T>(payload) : export(payload);
+        }
+
+        byte[] ExportPayload<T>(byte[] payload) where T : class
+        {
+            var model = _editorJson ? ReadEditorDocument<T>(payload).data : Deserialize<T>(_serializer, payload);
+            return _cloudSerializer.Serialize(model);
+        }
+
+        byte[] EncodeCloudBinary<T>((long Count, DateTime SavedUtc) metadata, int schema, byte[] payload) where T : class
+        {
+            if (schema < 1 || payload == null || payload.Length == 0)
+                throw new InvalidDataException("The save has an invalid schema or an empty payload.");
+
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream);
+            writer.Write(_cloudMagic);
+            writer.Write(_cloudVersion);
+            writer.Write(metadata.Count);
+            writer.Write(metadata.SavedUtc.Ticks);
+            writer.Write(CloudModel<T>.Id);
+            WritePayload(writer, schema, _cloudSerializerId, payload);
+            using var sha = SHA256.Create();
+            writer.Write(sha.ComputeHash(stream.GetBuffer(), 0, (int)stream.Length));
+            return stream.ToArray();
+        }
+
+        internal static bool TryReadCloudMetadata(byte[] binary, out long count, out DateTime savedUtc)
+        {
+            count = default;
+            savedUtc = default;
+            if (binary == null || binary.Length < sizeof(uint))
+                return false;
+
+            using var reader = new BinaryReader(new MemoryStream(binary, writable: false));
+            if (reader.ReadUInt32() != _cloudMagic)
+                return false;
+
+            (count, savedUtc) = ReadCloudHeader(reader, binary);
+            return true;
+        }
+
+        internal (T Model, long Count, DateTime SavedUtc) ReadCloudBinary<T>(byte[] binary) where T : class
+        {
+            try
+            {
+                using var reader = new BinaryReader(new MemoryStream(binary, 0,
+                    Math.Max(0, binary.Length - _hashLength), writable: false));
+                if (reader.ReadUInt32() != _cloudMagic)
+                    throw new InvalidDataException("Invalid Saven cloud binary signature.");
+
+                var (count, savedUtc) = ReadCloudHeader(reader, binary);
+                if (!reader.ReadBytes(_hashLength).AsSpan().SequenceEqual(CloudModel<T>.Id))
+                    throw new NotSupportedException("The save model type does not match.");
+
+                var schema = reader.ReadInt32();
+                var payload = ReadPayload(reader, _cloudSerializerId);
+                var model = DeserializePayload<T>(schema, payload, _cloudSerializer, editorJson: false, out _);
+                return (model, count, savedUtc);
+            }
+            catch (EndOfStreamException error)
+            {
+                throw new InvalidDataException("The Saven cloud binary is incomplete.", error);
+            }
+        }
+
+        static (long Count, DateTime SavedUtc) ReadCloudHeader(BinaryReader reader, byte[] binary)
+        {
+            const int minimumLength = 4 * sizeof(int) + 2 * sizeof(long) + 3 * _hashLength + 3;
+            if (binary.Length < 2 * sizeof(int))
+                throw new InvalidDataException("The Saven cloud binary is incomplete.");
+            if (reader.ReadInt32() != _cloudVersion)
+                throw new NotSupportedException("Unsupported Saven cloud binary version.");
+            if (binary.Length < minimumLength)
+                throw new InvalidDataException("The Saven cloud binary is incomplete.");
+
+            var bodyLength = binary.Length - _hashLength;
+            using var sha = SHA256.Create();
+            if (!sha.ComputeHash(binary, 0, bodyLength).AsSpan().SequenceEqual(binary.AsSpan(bodyLength)))
+                throw new InvalidDataException("The Saven cloud binary checksum does not match.");
+
+            return ReadMetadata(reader);
+        }
+
+        static class CloudModel<T>
+        {
+            internal static readonly byte[] Id = ComputeHash(Encoding.UTF8.GetBytes(CloudTypeName(typeof(T))));
+        }
+
+        // Assembly versions can change when an app updates its schema. Closed generic arguments
+        // and array elements need the same version-independent identity as the root model.
+        static string CloudTypeName(Type type)
+        {
+            if (type.IsArray)
+                return CloudTypeName(type.GetElementType()) + type.Name.Substring(type.Name.LastIndexOf('['));
+            if (type.IsGenericType)
+                return type.Assembly.GetName().Name + ":" + type.GetGenericTypeDefinition().FullName +
+                    "<" + string.Join(",", type.GetGenericArguments().Select(CloudTypeName)) + ">";
+            return type.Assembly.GetName().Name + ":" + type.FullName;
         }
 
         // Authenticates the encrypted header only. Loading also authenticates and pairs the body.
@@ -317,12 +483,8 @@ namespace Saven
                 var header = ReadEditorJsonValue<EditorSaveHeader>(payload);
                 count = ValidateMetadata(header).Count;
                 ValidateEditorSchema(header.schemaVersion);
-                var migrate = FindMigration<T>(header.schemaVersion);
-                if (migrate != null)
-                {
-                    migrated = true;
-                    return Migrate<T>(header.schemaVersion, migrate, payload);
-                }
+                if (header.schemaVersion != _schemaVersion)
+                    return DeserializePayload<T>(header.schemaVersion, payload, _serializer, editorJson: true, out migrated);
             }
 
             var document = ReadEditorDocument<T>(payload);
@@ -392,10 +554,13 @@ namespace Saven
         }
 
         void WritePayload(BinaryWriter writer, byte[] payload)
+            => WritePayload(writer, _schemaVersion, _serializerId, payload);
+
+        static void WritePayload(BinaryWriter writer, int schemaVersion, byte[] formatId, byte[] payload)
         {
-            writer.Write(_schemaVersion);
-            writer.Write((byte)_serializerId.Length);
-            writer.Write(_serializerId);
+            writer.Write(schemaVersion);
+            writer.Write((byte)formatId.Length);
+            writer.Write(formatId);
             writer.Write(payload.Length);
             writer.Write(ComputeHash(payload));
             writer.Write(payload);
@@ -408,17 +573,15 @@ namespace Saven
             return reader.ReadInt32();
         }
 
-        T ReadPlain<T>(BinaryReader reader, out bool migrated) where T : class
+        static byte[] ReadPayload(BinaryReader reader, byte[] expectedSerializerId)
         {
-            var savedVersion = reader.ReadInt32();
-            var migrate = FindMigration<T>(savedVersion);
             var serializerIdLength = reader.ReadByte();
             var serializerId = reader.ReadBytes(serializerIdLength);
             if (serializerId.Length != serializerIdLength)
                 throw new EndOfStreamException();
-            if (!serializerId.SequenceEqual(_serializerId))
+            if (!serializerId.AsSpan().SequenceEqual(expectedSerializerId))
             {
-                var mismatch = new SerializerMismatchException(serializerId, _serializerId);
+                var mismatch = new SerializerMismatchException(serializerId, expectedSerializerId);
                 throw new NotSupportedException(mismatch.Message, mismatch);
             }
 
@@ -431,12 +594,11 @@ namespace Saven
             if (payload.Length != length || !ComputeHash(payload).AsSpan().SequenceEqual(hash))
                 throw new InvalidDataException("The save payload checksum does not match.");
 
-            migrated = migrate != null;
-            return migrate == null ? Deserialize<T>(payload) : Migrate<T>(savedVersion, migrate, payload);
+            return payload;
         }
 
-        T Deserialize<T>(byte[] payload) where T : class
-            => _serializer.Deserialize<T>(payload)
+        static T Deserialize<T>(ISavenSerializer serializer, byte[] payload) where T : class
+            => serializer.Deserialize<T>(payload)
                 ?? throw new InvalidDataException("The serializer returned no save data.");
 
         internal sealed class SchemaMigrationException : NotSupportedException

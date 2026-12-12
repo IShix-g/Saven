@@ -324,6 +324,55 @@ namespace Saven.Tests
             }
         }
 
+        [Test]
+        public async Task ManagerExportsFromSaveCompletedAndRestoresTheBinary()
+        {
+            var settings = UnityEngine.Object.Instantiate(SavenSettings.LoadFromResources());
+            typeof(SavenSettings).GetField("_serializer", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(settings, new JsonSavenSerializer());
+            typeof(SavenManager).GetField("s_settings", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, settings);
+            var directory = Path.Combine(Path.GetTempPath(), $"saven-cloud-binary-{Guid.NewGuid():N}");
+            var configuration = new SavenConfiguration(directory);
+            configuration.Register<NewData>("progress.dat");
+            byte[] binary = null;
+            void Capture(Type type, bool success)
+            {
+                if (type == typeof(NewData) && success)
+                    Assert.That(SavenManager.TryGetCloudSaveBinary<NewData>(out binary), Is.True);
+            }
+
+            try
+            {
+                SavenManager.Initialize(configuration);
+                SavenManager.SaveCompleted += Capture;
+                SavenManager.Get<NewData>().Coins = 42;
+                await SavenManager.SaveAsync<NewData>();
+                Assert.That(binary, Is.Not.Null);
+                Assert.That(SavenManager.TryGetCloudSaveMetadata(binary, out var count, out var utc), Is.True);
+
+                var state = SavenManager.GetState<NewData>();
+                var reloaded = 0;
+                state.Reloaded += () => reloaded++;
+                state.Model.Coins = 15;
+                await SavenManager.RestoreFromCloudBinaryAsync<NewData>(binary);
+
+                Assert.That(reloaded, Is.EqualTo(1));
+                Assert.That(state.Model.Coins, Is.EqualTo(42));
+                Assert.That(SavenManager.TryGetSaveMetadata<NewData>(out var localCount, out var localUtc), Is.True);
+                Assert.That((localCount, localUtc), Is.EqualTo((count, utc)));
+                if (state.LatestVerification != null)
+                    Assert.That(await state.LatestVerification, Is.True);
+            }
+            finally
+            {
+                SavenManager.SaveCompleted -= Capture;
+                UnityEngine.Object.DestroyImmediate(settings);
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
         static async Task<Exception> ObserveFailure(Task operation)
         {
             try

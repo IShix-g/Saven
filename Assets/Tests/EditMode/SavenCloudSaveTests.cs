@@ -1,0 +1,449 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using NUnit.Framework;
+
+namespace Saven.Tests
+{
+    public sealed class SavenCloudSaveTests
+    {
+        const string FileName = "progress.dat";
+        string _root;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _root = Path.Combine(Path.GetTempPath(), "saven-cloud-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_root);
+        }
+
+        [TearDown]
+        public void TearDown() => Directory.Delete(_root, recursive: true);
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public async Task TransfersTheCommittedSaveAcrossLocalStorageFormats(bool encrypted, bool editorJson)
+        {
+            var source = Open(CreateStore("source", encrypted: encrypted, editorJson: editorJson));
+            var destinationStore = CreateStore("destination", encrypted: editorJson, editorJson: encrypted);
+            var destination = Open(destinationStore);
+            Assert.That(source.TryGetCloudSaveBinary<Progress>(out var binary), Is.False);
+            Assert.That(binary, Is.Null);
+
+            var completions = 0;
+            source.SaveCompleted += (type, succeeded) =>
+            {
+                Assert.That(type, Is.EqualTo(typeof(Progress)));
+                Assert.That(succeeded, Is.True);
+                // A change to the in-memory model at notification time must not enter the export.
+                source.Get<Progress>().Coins = 99;
+                Assert.That(source.TryGetCloudSaveBinary<Progress>(out binary), Is.True);
+                completions++;
+            };
+            source.Get<Progress>().Coins = 42;
+            await source.SaveAsync<Progress>();
+            Assert.That(completions, Is.EqualTo(1));
+            Assert.That(Encoding.UTF8.GetString(binary), Does.Contain("\"Coins\""));
+            var cloud = ReadMetadata(binary);
+            Assert.That(cloud.Count, Is.EqualTo(1));
+            Assert.That(cloud.SavedUtc.Kind, Is.EqualTo(DateTimeKind.Utc));
+            Assert.That(LocalMetadata(source), Is.EqualTo(cloud));
+
+            destination.Get<Progress>().Coins = 3;
+            await destination.SaveAsync<Progress>();
+            await destination.SaveAsync<Progress>(); // Binary restoration adopts even an older count when asked.
+            var state = destination.GetState<Progress>();
+            var original = state.Model;
+            var notifications = 0;
+            var saveCompletions = 0;
+            destination.SaveCompleted += (_, _) => saveCompletions++;
+            state.Reloaded += () =>
+            {
+                Assert.That(state.Model.Coins, Is.EqualTo(42));
+                Assert.That(LocalMetadata(destination), Is.EqualTo(cloud));
+                notifications++;
+            };
+
+            await destination.RestoreFromCloudBinaryAsync<Progress>(binary);
+
+            Assert.That(state.Model, Is.Not.SameAs(original));
+            Assert.That(state.LoadStatus, Is.EqualTo(SavenLoadStatus.RestoredFromCloud));
+            Assert.That(notifications, Is.EqualTo(1));
+            Assert.That(saveCompletions, Is.Zero);
+            Assert.That(destination.TryGetCloudSaveBinary<Progress>(out var restored), Is.True);
+            Assert.That(restored, Is.EqualTo(binary));
+            if (editorJson)
+                Assert.That(Encoding.UTF8.GetString(File.ReadAllBytes(destinationStore.FilePath)), Does.Not.Contain("\"Coins\""));
+            var reopened = Open(destinationStore);
+            Assert.That(reopened.Get<Progress>().Coins, Is.EqualTo(42));
+            Assert.That(LocalMetadata(reopened), Is.EqualTo(cloud));
+            await reopened.SaveAsync<Progress>();
+            Assert.That(LocalMetadata(reopened).Count, Is.EqualTo(cloud.Count + 1));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task MigratesAnOldCloudSchemaUsingThePrimarySerializer(bool editorJson)
+        {
+            var oldStore = CreateStore("old", editorJson: editorJson);
+            var old = Open(oldStore);
+            old.Get<Progress>().Coins = 23;
+            await old.SaveAsync<Progress>();
+            var migrationCalls = 0;
+            Progress Migrate(OldProgress model)
+            {
+                migrationCalls++;
+                return new Progress { Coins = model.Coins * 2 };
+            }
+
+            // The saved bytes still use schema 1 after the app opens and migrates them in memory.
+            var upgraded = Open(CreateStore("old", schema: 2, editorJson: editorJson), Migrate, schema: 2);
+            Assert.That(upgraded.Get<Progress>().Coins, Is.EqualTo(46));
+            Assert.That(upgraded.TryGetCloudSaveBinary<Progress>(out var binary), Is.True);
+            Assert.That(migrationCalls, Is.EqualTo(1));
+            var cloud = ReadMetadata(binary);
+            var destination = Open(CreateStore("new", schema: 2, editorJson: !editorJson), Migrate, schema: 2);
+
+            await destination.RestoreFromCloudBinaryAsync<Progress>(binary);
+
+            Assert.That(migrationCalls, Is.EqualTo(2));
+            Assert.That(destination.Get<Progress>().Coins, Is.EqualTo(46));
+            Assert.That(LocalMetadata(destination), Is.EqualTo(cloud));
+            Assert.That(destination.TryGetCloudSaveBinary<Progress>(out var migrated), Is.True);
+            await Open(CreateStore("same-schema", schema: 2), schema: 2).RestoreFromCloudBinaryAsync<Progress>(migrated);
+        }
+
+        [TestCase("payload")]
+        [TestCase("metadata")]
+        [TestCase("truncated")]
+        [TestCase("model")]
+        [TestCase("serializer")]
+        [TestCase("schema")]
+        [TestCase("migration")]
+        public async Task RejectedBinaryLeavesTheModelAndEveryLocalFileUnchanged(string failure)
+        {
+            var migrationFailure = failure == "migration";
+            var destinationSchema = migrationFailure ? 2 : 1;
+            var sourceSchema = failure == "schema" ? 2 : 1;
+            var sourceConfiguration = new SavenConfiguration();
+            sourceConfiguration.Register<Progress>(FileName, sourceSchema);
+            sourceConfiguration.Register<OtherProgress>("other.dat");
+            var source = SavenInitializer.Initialize(sourceConfiguration, (name, schema) =>
+                CreateStore("source", schema, name: name, cloudFormat: failure == "serializer" ? "foreign" : "cloud-json"));
+            await source.SaveAsync<Progress>();
+            await source.SaveAsync<OtherProgress>();
+            var found = failure == "model" ? source.TryGetCloudSaveBinary<OtherProgress>(out var binary)
+                : source.TryGetCloudSaveBinary<Progress>(out binary);
+            Assert.That(found, Is.True);
+            if (failure == "payload")
+                binary[binary.Length - 33] ^= 1;
+            if (failure == "metadata")
+                binary[8] ^= 1;
+            if (failure == "truncated")
+                Array.Resize(ref binary, 7);
+            if (failure is "payload" or "metadata" or "truncated")
+                Assert.Throws<InvalidDataException>(() => ReadMetadata(binary));
+
+            var targetStore = CreateStore("target", destinationSchema);
+            var destination = Open(targetStore, migrationFailure ? _ => throw new FormatException() : null, destinationSchema);
+            destination.Get<Progress>().Coins = 10;
+            await destination.SaveAsync<Progress>();
+            await destination.SaveAsync<Progress>();
+            var before = CaptureFiles();
+            var previous = destination.Get<Progress>();
+            var metadata = LocalMetadata(destination);
+            var notifications = 0;
+            destination.GetState<Progress>().Reloaded += () => notifications++;
+
+            if (failure is "payload" or "metadata" or "truncated")
+                Assert.ThrowsAsync<InvalidDataException>(async () => await destination.RestoreFromCloudBinaryAsync<Progress>(binary));
+            else if (migrationFailure)
+                Assert.ThrowsAsync<SaveFileFormat.SchemaMigrationException>(
+                    async () => await destination.RestoreFromCloudBinaryAsync<Progress>(binary));
+            else
+                Assert.ThrowsAsync<NotSupportedException>(async () => await destination.RestoreFromCloudBinaryAsync<Progress>(binary));
+
+            Assert.That(CaptureFiles(), Is.EqualTo(before));
+            Assert.That(destination.Get<Progress>(), Is.SameAs(previous));
+            Assert.That(LocalMetadata(destination), Is.EqualTo(metadata));
+            Assert.That(notifications, Is.Zero);
+        }
+
+        [Test]
+        public async Task PendingStorageSaveBlocksRestoreAndRetryExportsTheCapturedSnapshot()
+        {
+            var binary = await MakeBinary();
+            var store = CreateStore("target");
+            var target = Open(store);
+            var state = target.GetState<Progress>();
+            state.Model.Coins = 5;
+            await target.SaveAsync<Progress>();
+            Assert.That(target.TryGetCloudSaveBinary<Progress>(out var previous), Is.True);
+
+            var alternate = Path.Combine(Path.GetDirectoryName(store.FilePath), SaveStore.RecoveryDirectoryName);
+            Directory.CreateDirectory(Path.Combine(alternate, Path.GetFileName(store.TemporaryFilePath)));
+            Directory.CreateDirectory(store.TemporaryFilePath);
+            state.Model.Coins = 17;
+            Assert.That(Assert.CatchAsync<Exception>(async () => await target.SaveAsync<Progress>()),
+                Is.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
+            state.Model.Coins = 99;
+            var before = CaptureFiles();
+
+            Assert.ThrowsAsync<InvalidOperationException>(async () => await target.RestoreFromCloudBinaryAsync<Progress>(binary));
+            Assert.That(CaptureFiles(), Is.EqualTo(before));
+            Assert.That(state.Model.Coins, Is.EqualTo(99));
+            Assert.That(target.TryGetCloudSaveBinary<Progress>(out var pending), Is.True);
+            Assert.That(pending, Is.EqualTo(previous));
+
+            Directory.Delete(store.TemporaryFilePath);
+            Directory.Delete(alternate, recursive: true);
+            var retryTarget = Open(CreateStore("retry"));
+            byte[] retried = null;
+            target.SaveCompleted += (_, succeeded) =>
+            {
+                Assert.That(succeeded, Is.True);
+                Assert.That(target.TryGetCloudSaveBinary<Progress>(out retried), Is.True);
+            };
+            await target.RetryPendingStorageSavesAsync();
+            await retryTarget.RestoreFromCloudBinaryAsync<Progress>(retried);
+            Assert.That(retryTarget.Get<Progress>().Coins, Is.EqualTo(17));
+            Assert.That(ReadMetadata(retried).Count, Is.EqualTo(2));
+            await target.RestoreFromCloudBinaryAsync<Progress>(binary);
+            Assert.That(state.Model.Coins, Is.EqualTo(42));
+        }
+
+        [Test]
+        public async Task FailedLoadRemainsPendingUntilAValidBinaryIsArchivedAndWritten()
+        {
+            var binary = await MakeBinary();
+            var store = CreateStore("target");
+            var badFile = new byte[] { 7, 8, 9 };
+            Directory.CreateDirectory(Path.GetDirectoryName(store.FilePath));
+            File.WriteAllBytes(store.FilePath, badFile);
+            var target = Open(store);
+            var state = target.GetState<Progress>();
+            var previous = state.Model;
+            var error = state.PendingLoadError;
+            Assert.That(error, Is.Not.Null);
+            var before = CaptureFiles();
+            Assert.ThrowsAsync<InvalidDataException>(async () => await target.RestoreFromCloudBinaryAsync<Progress>(new byte[1]));
+            Assert.That(CaptureFiles(), Is.EqualTo(before));
+            Assert.That(state.PendingLoadError, Is.SameAs(error));
+
+            var archiveRoot = Path.Combine(Path.GetDirectoryName(store.FilePath), "CorruptSaves");
+            File.WriteAllText(archiveRoot, "blocks archiving");
+            before = CaptureFiles();
+            Assert.CatchAsync<IOException>(async () => await target.RestoreFromCloudBinaryAsync<Progress>(binary));
+            Assert.That(CaptureFiles(), Is.EqualTo(before));
+            Assert.That(state.Model, Is.SameAs(previous));
+            Assert.That(state.PendingLoadError, Is.SameAs(error));
+            File.Delete(archiveRoot);
+
+            await target.RestoreFromCloudBinaryAsync<Progress>(binary);
+            Assert.That(state.PendingLoadError, Is.Null);
+            Assert.That(state.Model.Coins, Is.EqualTo(42));
+            Assert.That(LocalMetadata(target), Is.EqualTo(ReadMetadata(binary)));
+            Assert.That(File.ReadAllBytes(Directory.GetFiles(archiveRoot, FileName, SearchOption.AllDirectories).Single()),
+                Is.EqualTo(badFile));
+        }
+
+        [Test]
+        public async Task RestoreIsRejectedWhileLoadRecoveryIsRunning()
+        {
+            var binary = await MakeBinary();
+            var pending = new TaskCompletionSource<Progress>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var configuration = new SavenConfiguration();
+            var importer = new ControlledImporter();
+            configuration.Register<Progress>(FileName).WithImporter(importer);
+            var target = await SavenInitializer.InitializeAsync(configuration, (_, _) => CreateStore("target"));
+            var state = target.GetState<Progress>();
+            var previous = state.Model;
+            var error = state.PendingLoadError;
+            Assert.That(error, Is.Not.Null);
+            importer.Response = pending.Task;
+            var recovery = target.RecoverLoadAsync<Progress>(SavenLoadRecoveryAction.Retry);
+            try
+            {
+                Assert.That(recovery.IsCompleted, Is.False);
+                var before = CaptureFiles();
+                Assert.ThrowsAsync<InvalidOperationException>(async () => await target.RestoreFromCloudBinaryAsync<Progress>(binary));
+                Assert.That(CaptureFiles(), Is.EqualTo(before));
+                Assert.That(state.Model, Is.SameAs(previous));
+                Assert.That(state.PendingLoadError, Is.SameAs(error));
+            }
+            finally
+            {
+                pending.SetResult(new Progress { Coins = 19 });
+                await recovery;
+            }
+            Assert.That(state.Model.Coins, Is.EqualTo(19));
+        }
+
+        [Test]
+        public async Task FailedBinaryWriteKeepsThePreviousSaveAndCanBeRetried()
+        {
+            var binary = await MakeBinary();
+            var store = CreateStore("target");
+            var target = Open(store);
+            target.Get<Progress>().Coins = 31;
+            await target.SaveAsync<Progress>();
+            var previousBytes = File.ReadAllBytes(store.FilePath);
+            var previous = target.Get<Progress>();
+            var state = target.GetState<Progress>();
+            var reloads = 0;
+            state.Reloaded += () => reloads++;
+
+            Directory.CreateDirectory(store.BackupFilePath);
+            var alternate = Path.Combine(Path.GetDirectoryName(store.FilePath), SaveStore.RecoveryDirectoryName);
+            File.WriteAllText(alternate, "blocks fallback");
+            File.WriteAllText(store.TemporaryFilePath, "an existing staged file");
+            var before = CaptureFiles();
+            Assert.CatchAsync<IOException>(async () => await target.RestoreFromCloudBinaryAsync<Progress>(binary));
+            Assert.That(CaptureFiles(), Is.EqualTo(before));
+            Assert.That(state.Model, Is.SameAs(previous));
+            Assert.That(reloads, Is.Zero);
+
+            Directory.Delete(store.BackupFilePath);
+            File.Delete(alternate);
+            await target.RestoreFromCloudBinaryAsync<Progress>(binary);
+            Assert.That(state.Model.Coins, Is.EqualTo(42));
+            Assert.That(reloads, Is.EqualTo(1));
+            Assert.That(File.Exists(store.TemporaryFilePath), Is.False);
+            Assert.That(File.ReadAllBytes(store.BackupFilePath), Is.EqualTo(previousBytes));
+        }
+
+        [Test]
+        public async Task ExportsTheBackupSelectedByLoadRecovery()
+        {
+            var store = CreateStore("source", encrypted: true);
+            var source = Open(store);
+            source.Get<Progress>().Coins = 27;
+            await source.SaveAsync<Progress>();
+            var metadata = LocalMetadata(source);
+            source.Get<Progress>().Coins = 11;
+            await source.SaveAsync<Progress>();
+            File.WriteAllBytes(store.FilePath, new byte[] { 1, 2, 3 });
+            var recovered = Open(store);
+            Assert.That(recovered.GetState<Progress>().LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveredFromBackup));
+            Assert.That(recovered.TryGetCloudSaveBinary<Progress>(out var binary), Is.True);
+            Assert.That(ReadMetadata(binary), Is.EqualTo(metadata));
+
+            var target = Open(CreateStore("target"));
+            await target.RestoreFromCloudBinaryAsync<Progress>(binary);
+            Assert.That(target.Get<Progress>().Coins, Is.EqualTo(27));
+        }
+
+        [Test]
+        public async Task LegacyDataCanBeImportedAsANewSaveAndTransferred()
+        {
+            var source = Open(CreateStore("source"));
+            await source.SaveAsync<Progress>();
+            var older = LocalMetadata(source);
+            var legacy = Encoding.UTF8.GetBytes("38");
+            Assert.That(SavenManager.TryGetCloudSaveMetadata(legacy, out _, out _), Is.False);
+            Assert.That(SavenManager.TryGetCloudSaveMetadata(null, out _, out _), Is.False);
+
+            await source.RestoreFromCloudAsync(new Progress { Coins = int.Parse(Encoding.UTF8.GetString(legacy)) });
+            Assert.That(source.TryGetCloudSaveBinary<Progress>(out var newest), Is.True);
+            var cloud = ReadMetadata(newest);
+            Assert.That(cloud.Count, Is.EqualTo(older.Count + 1));
+            Assert.That(SavenManager.ShouldUseCloudSave(older, cloud), Is.True);
+            var destination = Open(CreateStore("destination"));
+            await destination.RestoreFromCloudBinaryAsync<Progress>(newest);
+            Assert.That(destination.Get<Progress>().Coins, Is.EqualTo(38));
+            Assert.That(LocalMetadata(destination), Is.EqualTo(cloud));
+        }
+
+        [TestCase(0, -1, true)]
+        [TestCase(6, -1, true)]
+        [TestCase(4, 1, false)]
+        [TestCase(5, 1, true)]
+        [TestCase(5, 0, false)]
+        [TestCase(5, -1, false)]
+        public void ComparesCountThenTime(long cloudCount, int secondsLater, bool expected)
+        {
+            var utc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            (long, DateTime)? local = cloudCount == 0 ? null : (5, utc);
+            Assert.That(SavenManager.ShouldUseCloudSave(local, (Math.Max(1, cloudCount), utc.AddSeconds(secondsLater))),
+                Is.EqualTo(expected));
+        }
+
+        async Task<byte[]> MakeBinary()
+        {
+            var source = Open(CreateStore("source"));
+            source.Get<Progress>().Coins = 42;
+            await source.SaveAsync<Progress>();
+            Assert.That(source.TryGetCloudSaveBinary<Progress>(out var binary), Is.True);
+            return binary;
+        }
+
+        SaveStore CreateStore(string directory, int schema = 1, bool encrypted = false, bool editorJson = false,
+            string name = FileName, string cloudFormat = "cloud-json")
+        {
+            var primary = new JsonSerializer(cloudFormat);
+            return new SaveStore(Path.Combine(_root, directory), editorJson ? new JsonSerializer("editor-json") : primary,
+                schema, name, encrypted ? new TestProtector() : null, editorJson, cloudSerializer: editorJson ? primary : null);
+        }
+
+        static SavenService Open(SaveStore store, Func<OldProgress, Progress> migrate = null, int schema = 1)
+        {
+            var configuration = new SavenConfiguration();
+            configuration.Register<Progress>(FileName, schema);
+            if (migrate != null)
+                configuration.RegisterMigration(migrate);
+            return SavenInitializer.Initialize(configuration, (_, _) => store);
+        }
+
+        string[] CaptureFiles() => Directory.GetFiles(_root, "*", SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .Select(path => path + "=" + Convert.ToBase64String(File.ReadAllBytes(path))).ToArray();
+
+        static (long Count, DateTime SavedUtc) ReadMetadata(byte[] binary)
+        {
+            Assert.That(SavenManager.TryGetCloudSaveMetadata(binary, out var count, out var utc), Is.True);
+            return (count, utc);
+        }
+
+        static (long Count, DateTime SavedUtc) LocalMetadata(SavenService service)
+        {
+            Assert.That(service.TryGetSaveMetadata<Progress>(out var count, out var utc), Is.True);
+            return (count, utc);
+        }
+
+        [Serializable]
+        public sealed class Progress { public int Coins; }
+
+        [Serializable]
+        public sealed class OldProgress { public int Coins; }
+
+        [Serializable]
+        public sealed class OtherProgress { public int Coins; }
+
+        sealed class ControlledImporter : ISavenImporter<Progress>
+        {
+            public Task<Progress> Response = Task.FromException<Progress>(new IOException("Offline"));
+            public Task<Progress> TryImportAsync() => Response;
+        }
+
+        sealed class JsonSerializer : ISavenJsonSerializer
+        {
+            readonly JsonSavenSerializer _serializer = new();
+            public JsonSerializer(string formatId) => FormatId = formatId;
+            public string FormatId { get; }
+            public bool EditorJsonSaves => true;
+            public bool Minify => _serializer.Minify;
+            public byte[] Serialize<T>(T value) => _serializer.Serialize(value);
+            public byte[] SerializeIndented<T>(T value) => _serializer.SerializeIndented(value);
+            public T Deserialize<T>(byte[] data) => _serializer.Deserialize<T>(data);
+        }
+
+        sealed class TestProtector : ISaveProtector
+        {
+            public byte[] Encrypt(byte[] plaintext) => plaintext.Select(value => (byte)(value ^ 0xa5)).ToArray();
+            public byte[] Decrypt(byte[] ciphertext) => Encrypt(ciphertext);
+        }
+    }
+}

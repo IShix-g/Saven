@@ -165,6 +165,25 @@ namespace Saven
         /// <inheritdoc cref="SavenService.RestoreFromCloudAsync{T}"/>
         public static Task RestoreFromCloudAsync<T>(T model) where T : class => s_saves.RestoreFromCloudAsync(model);
 
+        /// <inheritdoc cref="SavenService.RestoreFromCloudBinaryAsync{T}"/>
+        public static Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
+            => s_saves.RestoreFromCloudBinaryAsync<T>(binary);
+
+        /// <inheritdoc cref="SavenService.TryGetCloudSaveBinary{T}"/>
+        public static bool TryGetCloudSaveBinary<T>(out byte[] binary) where T : class
+            => s_saves.TryGetCloudSaveBinary<T>(out binary);
+
+        /// <summary>Reads a cloud binary's save count and UTC timestamp without restoring the model.</summary>
+        /// <returns>False when the data has no Saven cloud binary signature.</returns>
+        /// <remarks>A recognized but corrupt or unsupported Saven cloud binary reports an exception.</remarks>
+        public static bool TryGetCloudSaveMetadata(byte[] binary, out long saveCount, out DateTime savedUtc)
+            => SaveFileFormat.TryReadCloudMetadata(binary, out saveCount, out savedUtc);
+
+        /// <summary>Prefers the cloud save when there is no local save, or when it has a later count or UTC timestamp.</summary>
+        public static bool ShouldUseCloudSave((long Count, DateTime SavedUtc)? local, (long Count, DateTime SavedUtc) cloud)
+            => !local.HasValue || cloud.Count > local.Value.Count ||
+                (cloud.Count == local.Value.Count && cloud.SavedUtc > local.Value.SavedUtc);
+
         /// <inheritdoc cref="SavenService.TryGetSaveMetadata{T}"/>
         public static bool TryGetSaveMetadata<T>(out long saveCount, out DateTime savedUtc) where T : class
             => s_saves.TryGetSaveMetadata<T>(out saveCount, out savedUtc);

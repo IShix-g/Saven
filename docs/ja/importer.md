@@ -1,6 +1,6 @@
 # 旧セーブからの引っ越しとクラウド連携
 
-Importer を使うと、Saven のセーブがないときに、PlayerPrefs や独自形式の旧セーブからデータを取り込めます。クラウドからの復元は、初期化の後に `RestoreFromCloudAsync` で行います。
+Importer を使うと、Saven のセーブがないときに、PlayerPrefs や独自形式の旧セーブからデータを取り込めます。クラウドのバイナリは、初期化後に `RestoreFromCloudBinaryAsync<T>` で復元できます。
 
 ## 旧セーブから引っ越す
 
@@ -68,34 +68,63 @@ SavenManager.Initialize(configuration);
 
 ## クラウドセーブと連携する
 
-Saven はクラウド SDK を内蔵していません。お使いの SDK と次のように組み合わせます。
+Saven はクラウドセーブの利用を推奨します。ローカルのセーブは、機種変更、アンインストール、端末の故障で失われることがあります。暗号化したローカルセーブは端末の鍵に結びつくため、別の端末へ移せません。
+
+Saven は送信用バイナリの取得・復元、保存回数と UTC の保存時刻の取得、新しさの判定を提供します。SDK での送受信、タイミング、再送、受信したセーブを採用するかの判断はアプリで実装します。
 
 ### アップロード
 
-保存の成功を `SaveCompleted` で受け取り、クラウドに送ります。
+`TryGetCloudSaveBinary<T>` は、最後に保存に成功した型のバイナリを返します。保存がまだなければ `false` が返ります。直前の保存を送る場合は、成功した `SaveCompleted` の通知内か、`SaveAsync<T>` の完了後にバイナリを取得してください。通知内で取得した場合は、アプリ側の送信キューなどに渡せます。
 
 ```csharp
-SavenManager.SaveCompleted += (modelType, success) =>
-{
-    if (success && modelType == typeof(PlayerProgress))
-        cloud.UploadAsync(SavenManager.Get<PlayerProgress>());
-};
+await SavenManager.SaveAsync<PlayerProgress>();
+if (SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
+    await cloud.UploadAsync(binary); // お使いの SDK を呼ぶアプリ側の処理
 ```
 
 ### 復元
 
-初期化の後、プレイヤーがアカウントや進行を選んだタイミングなどで、SDK からモデルを取得して渡します。Unity のメインスレッドで呼んでください。
+初期化の後、プレイヤーがアカウントや進行を選んだタイミングなどで、SDK からバイナリを受け取ります。Saven のセーブ API は Unity のメインスレッドで呼んでください。
 
 ```csharp
-var restored = await cloud.LoadProgressAsync();
-await SavenManager.RestoreFromCloudAsync(restored);
+var downloaded = await cloud.DownloadAsync(); // お使いの SDK を呼ぶアプリ側の処理
+if (SavenManager.TryGetCloudSaveMetadata(downloaded, out var cloudCount, out var cloudUtc))
+{
+    (long Count, DateTime SavedUtc)? local = null;
+    if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var localCount, out var localUtc))
+        local = (localCount, localUtc);
+
+    if (SavenManager.ShouldUseCloudSave(local, (cloudCount, cloudUtc)))
+        await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(downloaded);
+}
 ```
 
-- 書き込みに成功してから、既存の `SaveState<T>` の `Model` が差し替わり、`LoadStatus` が `RestoredFromCloud` になります。
-- 差し替わると `SaveState<T>.Reloaded` が呼ばれます。モデルを保持している画面は、ここで取得し直してください。
-- 復旧待ちの壊れたファイルがあれば、先に `CorruptSaves/` へ退避します。
-- 書き込みに失敗すると例外が返り、モデルは差し替わりません。保存先の問題を解消してから、もう一度呼んでください。
+`ShouldUseCloudSave` はローカルにセーブがなければクラウドを採用します。両方あれば回数を比較し、回数が同じなら UTC の保存時刻を比較します。回数と時刻がともに同じならローカルを維持します。アプリ独自の基準でも採用を判断できます。比較も復元も、アプリから API を呼び出して実行します。
 
-### 注意
+- 転送形式は、ローカルの暗号化や Editor の JSON 保存に関係なく共通です。ペイロードは Saven Settings の通常の **Serializer** を使います。Editor で別のシリアライザを指定している場合は、モデルが両方の形式に対応している必要があります。送信側と受信側では同じ通常のシリアライザとモデル型を使ってください。
+- 復元は破損・形式・スキーマを検証し、登録済みの [スキーマ移行](schema-migration.md) を適用します。別の型・形式、新しすぎるスキーマ、壊れたデータは例外になり、ローカルのセーブとモデルは変わりません。
+- 書き込みに成功すると、バイナリの回数と UTC の保存時刻を引き継ぎます。`SaveState<T>.Model` が差し替わり、`LoadStatus` が `RestoredFromCloud` になって `Reloaded` が呼ばれます。
+- 書き込みに失敗して保存が保留中なら、保存を再試行してから復元してください。読み込みの復旧待ちなら、元ファイルを `CorruptSaves/` へ退避して反映します。復旧処理の実行中は、完了を待ってから復元してください。
 
-- [暗号化](encryption.md)を使う場合、端末の鍵は別の端末で使えません。クラウドには、セーブファイルではなくモデルの値を送ってください。
+### 旧形式のクラウドデータから引っ越す
+
+`TryGetCloudSaveMetadata` は Saven のクラウドバイナリの識別子がないデータを受け取ると、例外を出さず `false` を返します。Saven の識別子がある破損データや未対応の版は例外になります。
+
+旧形式には保存回数と保存時刻がないため、採用はアプリ側で判断します。採用する場合は、アプリ側で元のシリアライザなどを使ってモデルへ変換し、`RestoreFromCloudAsync<T>(T model)` へ渡します。例えば、以前の仕組みでモデルを JSON として送っていた場合は次のように読み出せます。
+
+```csharp
+if (downloaded != null && !SavenManager.TryGetCloudSaveMetadata(downloaded, out _, out _)
+    && useLegacySave)
+{
+    var model = JsonUtility.FromJson<PlayerProgress>(System.Text.Encoding.UTF8.GetString(downloaded));
+    await SavenManager.RestoreFromCloudAsync(model);
+    if (SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var converted))
+        await cloud.UploadAsync(converted);
+}
+```
+
+取り込みは新しい保存として扱われ、ローカルの保存回数が進みます。変換後のバイナリをクラウドへ送り直せば、以後は通常の比較と復元を利用できます。
+
+### 暗号化
+
+Saven が取得 API で返すバイナリは暗号化されていません。iOS Keychain や Android Keystore にある端末の鍵は別の端末へ移せません。その鍵でクラウドのデータを暗号化すると、機種変更や再インストールの後に読めなくなることがあります。暗号化が必要なら、アプリで管理する鍵と処理を使って送信前に暗号化し、受信後に復号してください。クラウド用の暗号化処理はアプリが提供します。[ローカルセーブの暗号化](encryption.md)

@@ -215,18 +215,41 @@ namespace Saven
 
         internal Task RestoreFromCloudAsync(T model, Func<T, T> prepareModel, Action<T> publish)
         {
+            return RestoreFromCloudAsync(archive =>
+            {
+                var restored = prepareModel(model);
+                if (archive)
+                    _store.ArchiveAndSave(restored, SavenSaveTrigger.CloudRestore);
+                else
+                    _store.Save(restored, SavenSaveTrigger.CloudRestore);
+                return restored;
+            }, publish);
+        }
+
+        internal Task RestoreFromCloudBinaryAsync(byte[] binary, Func<T, T> prepareModel, Action<T> publish)
+        {
+            return RestoreFromCloudAsync(archive =>
+            {
+                var (model, count, savedUtc) = _store.ReadCloudBinary<T>(binary);
+                var restored = prepareModel(model);
+                _store.SaveCloudBinary(restored, count, savedUtc, archive);
+                _savedVersion = _changeVersion;
+                _elapsed = 0;
+                return restored;
+            }, publish);
+        }
+
+        Task RestoreFromCloudAsync(Func<bool, T> restore, Action<T> publish)
+        {
             _lastQueuedSave = null;
             return EnqueueRequest(() =>
             {
                 if (HasPendingStorageSave)
                     throw new InvalidOperationException("Finish the pending storage save before restoring from cloud.");
-                var restored = prepareModel(model);
-                if (PendingLoadError != null)
-                    _store.ArchiveAndSave(restored, SavenSaveTrigger.CloudRestore);
-                else
-                    _store.Save(restored, SavenSaveTrigger.CloudRestore);
+                var restored = restore(PendingLoadError != null);
                 _initialLoad = (SavenLoadStatus.RestoredFromCloud, restored);
                 PendingLoadError = null;
+                _failedImport = false;
                 publish(restored);
             }, new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
         }
