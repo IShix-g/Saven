@@ -266,12 +266,14 @@ configuration.Register<Progress>("progress.dat")
     .WithImporter(new ImportLegacy()); // 同期・非同期のどちらの Importer も WithImporter で登録します
 ```
 
-| Importer | `Initialize()` | `InitializeAsync()` |
-| --- | --- | --- |
-| 同期 `ISavenSyncImporter<T>` | ○ | ○ |
-| 非同期 `ISavenImporter<T>` | `InvalidOperationException` | ○ |
+`Initialize()` なら同期 Importer、`InitializeAsync()` なら非同期 Importer を使ってください。
 
-非同期 Importer を登録している場合は、`InitializeAsync()` を使ってください。同期の `Initialize()` は、Saven のセーブの有無にかかわらず、読み込み前に例外を投げます。
+| 初期化 | Importer |
+| --- | --- |
+| `Initialize()` | 同期 `ISavenImporter<T>` |
+| `InitializeAsync()` | 非同期 `ISavenAsyncImporter<T>` |
+
+非同期 Importer を登録したまま `Initialize()` を呼ぶと、`InvalidOperationException` になります。
 
 旧ファイルは変更・削除されません。
 

@@ -939,7 +939,7 @@ namespace Saven.Tests
         [Serializable]
         public sealed class OtherProgress { public int Coins; }
 
-        sealed class ControlledImporter : ISavenImporter<Progress>
+        sealed class ControlledImporter : ISavenAsyncImporter<Progress>
         {
             public Task<Progress> Response = Task.FromException<Progress>(new IOException("Offline"));
             public Task<Progress> TryImportAsync() => Response;

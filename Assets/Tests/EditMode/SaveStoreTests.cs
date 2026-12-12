@@ -303,7 +303,7 @@ namespace Saven.Tests
 
             var service = new SavenService();
             service.Register<SaveData>(store, () => throw new AssertionException("Created defaults after an encryption mismatch."),
-                importer: null, syncImporter: new UnexpectedImporter());
+                asyncImporter: null, importer: new UnexpectedImporter());
             AssertMismatch(Assert.Throws<SavenEncryptionMismatchException>(() => service.Initialize()));
             Assert.That(service.IsInitialized, Is.False);
             Assert.That(service.HasPendingLoadRecovery, Is.False);
@@ -806,7 +806,7 @@ namespace Saven.Tests
             });
 
             var error = Assert.Throws<InvalidOperationException>(() => initializer.Initialize());
-            Assert.That(error.Message, Does.Contain("ISavenSyncImporter").And.Contain("InitializeAsync()"));
+            Assert.That(error.Message, Does.Contain("ISavenImporter<T>").And.Contain("InitializeAsync()"));
             Assert.That(openedStores, Is.Zero);
             Assert.That(importCalls, Is.Zero);
             Assert.That(destination.HasSave(), Is.EqualTo(hasSave));
@@ -1154,12 +1154,12 @@ namespace Saven.Tests
             Assert.That(saved.Coins, Is.EqualTo(42));
         }
 
-        sealed class SyncProgressImporter : ISavenSyncImporter<ProgressV2>
+        sealed class SyncProgressImporter : ISavenImporter<ProgressV2>
         {
             public ProgressV2 TryImport() => new() { Coins = 42 };
         }
 
-        sealed class ProgressImporter : ISavenImporter<ProgressV2>
+        sealed class ProgressImporter : ISavenAsyncImporter<ProgressV2>
         {
             readonly Func<Task<ProgressV2>> _load;
 
@@ -1854,7 +1854,7 @@ namespace Saven.Tests
             public int Level;
         }
 
-        sealed class UnexpectedImporter : ISavenSyncImporter<SaveData>
+        sealed class UnexpectedImporter : ISavenImporter<SaveData>
         {
             public SaveData TryImport() => throw new AssertionException("Imported after an encryption mismatch.");
         }

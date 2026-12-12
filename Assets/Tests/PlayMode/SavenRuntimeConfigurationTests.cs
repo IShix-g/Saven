@@ -567,12 +567,12 @@ namespace Saven.Tests
             }
         }
 
-        sealed class FailingImporter : ISavenImporter<NewData>
+        sealed class FailingImporter : ISavenAsyncImporter<NewData>
         {
             public Task<NewData> TryImportAsync() => Task.FromException<NewData>(new IOException("Legacy save is unavailable."));
         }
 
-        sealed class ControlledImporter : ISavenImporter<NewData>
+        sealed class ControlledImporter : ISavenAsyncImporter<NewData>
         {
             public readonly TaskCompletionSource<bool> Requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
             public TaskCompletionSource<NewData> Response = new(TaskCreationOptions.RunContinuationsAsynchronously);

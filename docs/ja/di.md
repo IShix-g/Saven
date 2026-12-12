@@ -134,7 +134,7 @@ public sealed class ProgressView : MonoBehaviour
 
 ## 非同期 Importer を登録する場合
 
-`ISavenImporter<T>`（非同期）を登録した場合は、コンテナを作る前に `await SavenManager.InitializeAsync(GameSaves.Configuration)` を完了させてください（VContainer なら `Awake` で待ってから `base.Awake()`、Reflex なら起動シーンで待ってからゲームシーンを読み込む）。初期化後も同期の `Initialize()` は例外を投げるため、上の登録例では `GameSaves.Initialize()` を `SavenManager.GetInitializedService()` に置き換えます。[Importer の詳細](importer.md)
+`ISavenAsyncImporter<T>`（非同期）を登録した場合は、コンテナを作る前に `await SavenManager.InitializeAsync(GameSaves.Configuration)` を完了させてください（VContainer なら `Awake` で待ってから `base.Awake()`、Reflex なら起動シーンで待ってからゲームシーンを読み込む）。初期化後も同期の `Initialize()` は例外を投げるため、上の登録例では `GameSaves.Initialize()` を `SavenManager.GetInitializedService()` に置き換えます。[Importer の詳細](importer.md)
 
 ## 注入される値
 

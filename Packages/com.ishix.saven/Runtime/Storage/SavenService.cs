@@ -36,10 +36,10 @@ namespace Saven
             => Register(store, () => new T());
 
         public void Register<T>(SaveStore store, Func<T> createDefault) where T : class
-            => Register(store, createDefault, importer: null);
+            => Register(store, createDefault, asyncImporter: null);
 
-        internal void Register<T>(SaveStore store, Func<T> createDefault, ISavenImporter<T> importer,
-            ISavenSyncImporter<T> syncImporter = null) where T : class
+        internal void Register<T>(SaveStore store, Func<T> createDefault, ISavenAsyncImporter<T> asyncImporter,
+            ISavenImporter<T> importer = null) where T : class
         {
             if (_registrationClosed)
                 throw new InvalidOperationException("Register saves before calling Initialize.");
@@ -56,7 +56,7 @@ namespace Saven
                     throw new InvalidOperationException($"A registered save already uses {path}.");
             }
 
-            _entries.Add(typeof(T), new Entry<T>(store, createDefault, importer, syncImporter, NotifySaveCompleted));
+            _entries.Add(typeof(T), new Entry<T>(store, createDefault, asyncImporter, importer, NotifySaveCompleted));
         }
 
         internal void ApplyConfiguration(SavenConfiguration configuration, Func<string, int, SaveStore> createStore,
@@ -90,7 +90,7 @@ namespace Saven
         internal void ValidateSynchronousInitialization(SavenConfiguration configuration = null)
         {
             if (configuration?.RequiresAsyncInitialization == true || _entries.Values.Any(entry => entry.HasAsyncImporter))
-                throw new InvalidOperationException("An asynchronous importer is registered. Use ISavenSyncImporter<T> with Initialize() or call InitializeAsync().");
+                throw new InvalidOperationException("An asynchronous importer is registered. Use ISavenImporter<T> with Initialize() or call InitializeAsync().");
         }
 
         /// <summary>Loads registered saves. Saves awaiting recovery expose defaults.</summary>
@@ -573,11 +573,11 @@ namespace Saven
         {
             readonly SaveSession<T> _session;
             readonly Func<T> _createDefault;
+            readonly ISavenAsyncImporter<T> _asyncImporter;
             readonly ISavenImporter<T> _importer;
-            readonly ISavenSyncImporter<T> _syncImporter;
             bool _recovering;
 
-            public override bool HasAsyncImporter => _importer != null;
+            public override bool HasAsyncImporter => _asyncImporter != null;
             public override Exception PendingLoadError => _session.PendingLoadError;
 
             public SaveState<T> State { get; }
@@ -586,12 +586,12 @@ namespace Saven
             public override Exception PendingStorageSaveError => _session.PendingStorageSaveError;
             public override SaveStore Store { get; }
 
-            public Entry(SaveStore store, Func<T> createDefault, ISavenImporter<T> importer,
-                ISavenSyncImporter<T> syncImporter, Action<Type, bool, bool> onCompleted)
+            public Entry(SaveStore store, Func<T> createDefault, ISavenAsyncImporter<T> asyncImporter,
+                ISavenImporter<T> importer, Action<Type, bool, bool> onCompleted)
             {
                 _createDefault = createDefault;
+                _asyncImporter = asyncImporter;
                 _importer = importer;
-                _syncImporter = syncImporter;
                 Store = store;
                 _session = new SaveSession<T>(store, CaptureModel);
                 _session.SaveCompleted += succeeded => onCompleted(typeof(T), succeeded, _session.HasPendingStorageSave);
@@ -605,8 +605,8 @@ namespace Saven
             async Task ReadAsync(bool allowWorker)
             {
                 var (status, model) = await _session.InitializeAsync(PrepareModel,
-                    useWorker: allowWorker && _session.PreferWorkerDeserialization, importer: _importer,
-                    syncImporter: _syncImporter, deferRecovery: true);
+                    useWorker: allowWorker && _session.PreferWorkerDeserialization, asyncImporter: _asyncImporter,
+                    importer: _importer, deferRecovery: true);
                 if (_recovering && status != SavenLoadStatus.RecoveryPending)
                     State.ApplyReload(status, model);
                 else

@@ -183,7 +183,7 @@ void Awake()
 
 `InitializeAsync()` を選ぶのは次の場合です。
 
-- 非同期の Importer（`ISavenImporter<T>`）を登録している
+- 非同期の Importer（`ISavenAsyncImporter<T>`）を登録している
 - セーブが大きく、ロード画面のアニメーションなどを止めずに読み込みたい
 
 ```csharp

@@ -25,8 +25,8 @@ MonoBehaviour:
     Protected: 0
   - _fileId: save-test.editor.dat
     RelativePath: save-test.editor.dat
-    ModelType: Saven.Samples.SaveTest.SaveTestData, Saven.Samples.SaveTest,
-      Version=0.0.0.0, Culture=neutral, PublicKeyToken=null
+    ModelType: Saven.Samples.SaveTest.SaveTestData, Saven.Samples.SaveTest, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
     SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
       Culture=neutral, PublicKeyToken=null
     SerializerId: newtonsoft-json
@@ -35,8 +35,308 @@ MonoBehaviour:
     Protected: 0
   - _fileId: save-test.editor.json
     RelativePath: save-test.editor.json
-    ModelType: Saven.Samples.SaveTest.SaveTestData, Saven.Samples.SaveTest,
-      Version=0.0.0.0, Culture=neutral, PublicKeyToken=null
+    ModelType: Saven.Samples.SaveTest.SaveTestData, Saven.Samples.SaveTest, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-access-167cff5c8ede41918d907afd6673fd6b.editor.json
+    RelativePath: saven-access-167cff5c8ede41918d907afd6673fd6b.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-checkpoint-ca195e5489894126a0617846cefb664a.editor.json
+    RelativePath: saven-checkpoint-ca195e5489894126a0617846cefb664a.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-manager-test-0bf1a86efab149c5bafb30501b249ac3.editor.json
+    RelativePath: saven-manager-test-0bf1a86efab149c5bafb30501b249ac3.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-12d042cc87e94818b95dfd232ea9755f.editor.json
+    RelativePath: saven-pause-first-12d042cc87e94818b95dfd232ea9755f.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-143d21891213474da3645ea607d24366.editor.json
+    RelativePath: saven-pause-first-143d21891213474da3645ea607d24366.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-18e425384f2d41649f7d320f79cc3fab.editor.json
+    RelativePath: saven-pause-first-18e425384f2d41649f7d320f79cc3fab.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-26cabc86eafd41b5af961e8230e4c7c1.editor.json
+    RelativePath: saven-pause-first-26cabc86eafd41b5af961e8230e4c7c1.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-2fca766a93364f3186a9686c4df8c358.editor.json
+    RelativePath: saven-pause-first-2fca766a93364f3186a9686c4df8c358.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-4153b6ff364b46fa8ce34396f79420cd.editor.json
+    RelativePath: saven-pause-first-4153b6ff364b46fa8ce34396f79420cd.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-4efe012dcae94766b24debfe0a0c66de.editor.json
+    RelativePath: saven-pause-first-4efe012dcae94766b24debfe0a0c66de.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-542b5affd99449a49e31db48750a5df4.editor.json
+    RelativePath: saven-pause-first-542b5affd99449a49e31db48750a5df4.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-6d5a4836a60d48b08ba844512e8b035b.editor.json
+    RelativePath: saven-pause-first-6d5a4836a60d48b08ba844512e8b035b.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-8885f055cf7d4e5286adcf7012cf543d.editor.json
+    RelativePath: saven-pause-first-8885f055cf7d4e5286adcf7012cf543d.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-8d2d4db47aee4ce6bae56015f9d5e80b.editor.json
+    RelativePath: saven-pause-first-8d2d4db47aee4ce6bae56015f9d5e80b.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-a2dd97577c0543b8ac0e036dc8ae4d25.editor.json
+    RelativePath: saven-pause-first-a2dd97577c0543b8ac0e036dc8ae4d25.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-b840f530d55f41e3b5f423aa91ff2f7c.editor.json
+    RelativePath: saven-pause-first-b840f530d55f41e3b5f423aa91ff2f7c.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-e5ada3ae870c4ee598e0451211fe7dc5.editor.json
+    RelativePath: saven-pause-first-e5ada3ae870c4ee598e0451211fe7dc5.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-first-e9f6538bc6334c908228ccbca9bf8a20.editor.json
+    RelativePath: saven-pause-first-e9f6538bc6334c908228ccbca9bf8a20.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-second-0014a8ce731d4c8e868aa472d1ab19ee.editor.json
+    RelativePath: saven-pause-second-0014a8ce731d4c8e868aa472d1ab19ee.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+SecondModel, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-second-013a6034be3b4451bfaa81e61a8ae8ac.editor.json
+    RelativePath: saven-pause-second-013a6034be3b4451bfaa81e61a8ae8ac.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+SecondModel, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-second-020c93b07e0745b09f6cfc5b448716e2.editor.json
+    RelativePath: saven-pause-second-020c93b07e0745b09f6cfc5b448716e2.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+SecondModel, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-second-23b5fcf1aed0440cbf0c5e16a0c0c5f6.editor.json
+    RelativePath: saven-pause-second-23b5fcf1aed0440cbf0c5e16a0c0c5f6.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+SecondModel, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-second-668f870943484cfdb9444ed40b5c5ea8.editor.json
+    RelativePath: saven-pause-second-668f870943484cfdb9444ed40b5c5ea8.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+SecondModel, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-second-76564ae8ba1140b48e240ea6748a851a.editor.json
+    RelativePath: saven-pause-second-76564ae8ba1140b48e240ea6748a851a.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+SecondModel, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-second-7ad2a91ce86b495ca0a924b4356b651e.editor.json
+    RelativePath: saven-pause-second-7ad2a91ce86b495ca0a924b4356b651e.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+SecondModel, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-second-7bd1c251e8b84f6881bf0191c8445be2.editor.json
+    RelativePath: saven-pause-second-7bd1c251e8b84f6881bf0191c8445be2.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+SecondModel, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-second-9e9dfbc227034c6e9d2cdfaa225fd0ab.editor.json
+    RelativePath: saven-pause-second-9e9dfbc227034c6e9d2cdfaa225fd0ab.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+SecondModel, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-second-e935f6205bed40688c3969ef24a66d56.editor.json
+    RelativePath: saven-pause-second-e935f6205bed40688c3969ef24a66d56.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+SecondModel, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-pause-second-f11a5bb8172e4be482113a301d2d415b.editor.json
+    RelativePath: saven-pause-second-f11a5bb8172e4be482113a301d2d415b.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+SecondModel, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    SerializerId: newtonsoft-json
+    SchemaVersion: 1
+    TextJson: 1
+    Protected: 0
+  - _fileId: saven-session-pause-409a125cf8c2477eb0f146ccfe5c5e82.editor.json
+    RelativePath: saven-session-pause-409a125cf8c2477eb0f146ccfe5c5e82.editor.json
+    ModelType: Saven.Tests.SavenManagerTests+Model, Saven.Tests.PlayMode, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
     SerializerType: Saven.NewtonsoftJsonSavenSerializer, Saven, Version=0.0.0.0,
       Culture=neutral, PublicKeyToken=null
     SerializerId: newtonsoft-json

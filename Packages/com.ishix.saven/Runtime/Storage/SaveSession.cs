@@ -106,8 +106,8 @@ namespace Saven
         bool _failedImport;
 
         internal async Task<(SavenLoadStatus Status, T Data)> InitializeAsync(Func<T, T> prepareModel, bool useWorker,
-            Func<Exception, Task<bool>> startOver = null, ISavenImporter<T> importer = null,
-            ISavenSyncImporter<T> syncImporter = null, bool deferRecovery = false)
+            Func<Exception, Task<bool>> startOver = null, ISavenAsyncImporter<T> asyncImporter = null,
+            ISavenImporter<T> importer = null, bool deferRecovery = false)
         {
             BeginOperation();
             try
@@ -117,7 +117,7 @@ namespace Saven
 
                 while (true)
                 {
-                    var (status, data, error, importFailed) = await ReadAsync(prepareModel, useWorker, importer, syncImporter);
+                    var (status, data, error, importFailed) = await ReadAsync(prepareModel, useWorker, asyncImporter, importer);
                     if (status.HasValue)
                     {
                         _store.LogLoadResult(status, error);
@@ -160,10 +160,10 @@ namespace Saven
         }
 
         async Task<(SavenLoadStatus? Status, T Data, Exception Error, bool ImportFailed)> ReadAsync(
-            Func<T, T> prepareModel, bool useWorker, ISavenImporter<T> importer,
-            ISavenSyncImporter<T> syncImporter)
+            Func<T, T> prepareModel, bool useWorker, ISavenAsyncImporter<T> asyncImporter,
+            ISavenImporter<T> importer)
         {
-            var hasImporter = syncImporter != null || importer != null;
+            var hasImporter = importer != null || asyncImporter != null;
             var importAttempted = false;
             while (true)
             {
@@ -173,7 +173,7 @@ namespace Saven
                 if (status != SavenLoadStatus.NoSave || !hasImporter)
                     return (status, data, error, false);
 
-                (status, data, error) = await ImportAsync(importer, syncImporter, prepareModel, importAttempted);
+                (status, data, error) = await ImportAsync(asyncImporter, importer, prepareModel, importAttempted);
                 if (status.HasValue || error != null)
                     return (status, data, error, error != null);
                 // A destination appeared during import. Read it through normal recovery.
@@ -257,8 +257,8 @@ namespace Saven
             }, new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
         }
 
-        async Task<(SavenLoadStatus? Status, T Data, Exception Error)> ImportAsync(ISavenImporter<T> importer,
-            ISavenSyncImporter<T> syncImporter, Func<T, T> prepareModel, bool importAttempted)
+        async Task<(SavenLoadStatus? Status, T Data, Exception Error)> ImportAsync(ISavenAsyncImporter<T> asyncImporter,
+            ISavenImporter<T> importer, Func<T, T> prepareModel, bool importAttempted)
         {
             if (importAttempted)
             {
@@ -270,7 +270,7 @@ namespace Saven
             var operation = "reading or converting the legacy save";
             try
             {
-                var data = syncImporter != null ? syncImporter.TryImport() : await importer.TryImportAsync();
+                var data = importer != null ? importer.TryImport() : await asyncImporter.TryImportAsync();
                 if (_store.HasImportDestination())
                     return default;
                 if (data == null)

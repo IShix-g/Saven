@@ -454,7 +454,7 @@ namespace Saven.Tests
         [Serializable]
         sealed class Inventory { public int Items; }
 
-        sealed class ProgressImporter : ISavenSyncImporter<Progress>
+        sealed class ProgressImporter : ISavenImporter<Progress>
         {
             public Progress TryImport() => new() { Level = 52 };
         }
