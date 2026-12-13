@@ -1,6 +1,6 @@
 # Save File Viewer
 
-**Window → Saven → Save File Viewer** で、保存済みのセーブを Editor 上で表示・検索・編集できます。
+Save File Viewer は Unity Editor 専用の機能です。**Window → Saven → Save File Viewer** から開くと、セーブファイルの内容を表示・検索・編集できます。
 
 **保存済みの値を編集するには Play を止めます。** Play 中は [メモリ上の値をプレビュー](#play-中のプレビュー) できます。テスト用の状態を残すには [スナップショット](#スナップショット) を使います。
 
@@ -18,12 +18,13 @@ Viewer は Editor で読み込み・保存に成功したファイルを `Assets
 
 ### 一覧にファイルが出ないとき
 
-まず [クイックスタート](../../README.md#クイックスタート) の「保存完了」を確認し、Play を止めて **Refresh** を押します。端末でだけ保存したデータは Editor の一覧には出ません。Editor 専用の保存形式を使っている場合は、[Editor Serializer Override](serializers.md#editor-だけ別の形式で保存する) と保存先も確認してください。
+まず [クイックスタート](../../README.md#クイックスタート) の「保存完了」を確認し、Play を止めて **Refresh** を押します。Editor 専用の保存形式を使っている場合は、[Editor Serializer Override](serializers.md#editor-だけ別の形式で保存する) と保存先も確認してください。
 
 ## 編集する
 
-1. ツールバー右端の鍵がロックされていれば解除し、**Edit Mode** をオンにします。
-2. 値を変更し、**Save** で上書きします。
+1. ツールバー右端の鍵が閉じている場合は、クリックしてロックを解除します。
+2. 変更したい値をクリックして編集します。**Edit Mode** をオンにする必要はありません。
+3. **Save** を押して上書きします。
 
 <img src="../images/viewer-edit.gif" alt="Save File Viewer でフィールドを検索し、値を編集する様子" width="500">
 
@@ -56,7 +57,7 @@ Viewer は Editor で読み込み・保存に成功したファイルを `Assets
 2. **Create Snapshot…** でタイトルを入力し、**Create** を押します。
 3. 一覧の行を押すと中身が表示され、**Restore…** で復元、**Delete…** で削除できます。
 
-復元すると、上書きされるファイルは `.before-restore.bak` に退避されます。編集中の値を含めたい場合は、先に **Save** を押してください。
+復元すると、上書きされるファイルは `.before-restore.bak` に退避されます。
 
 ### コードから作る
 

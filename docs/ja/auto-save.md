@@ -35,7 +35,7 @@ void LogSave(System.Type type, bool succeeded)
 
 普段から `Get<T>()` で取得したモデルを利用していれば、追加のコードは不要です。ゲーム内の値を別に管理している場合は、一括保存の直前にモデルへコピーします。
 
-例えば [PlayerProgress](../../README.md#クイックスタート) に `public Vector3 position;` を追加し、次のスクリプトをプレイヤーに付けます。シーンの切り替えで古いオブジェクトが呼ばれないように、無効になったら登録を解除します。
+例えば、プレイヤーの位置を保存する場合は、[PlayerProgress](../../README.md#クイックスタート) に `public float positionX, positionY, positionZ;` を追加します。次のスクリプトをプレイヤーに付けます。シーンの切り替えで古いオブジェクトが呼ばれないように、無効になったら登録を解除します。
 
 ```csharp
 using Saven;
@@ -48,7 +48,11 @@ public sealed class SavePlayerPosition : MonoBehaviour
 
     void CapturePosition()
     {
-        SavenManager.Get<PlayerProgress>().position = transform.position;
+        var progress = SavenManager.Get<PlayerProgress>();
+        var position = transform.position;
+        progress.positionX = position.x;
+        progress.positionY = position.y;
+        progress.positionZ = position.z;
     }
 }
 ```

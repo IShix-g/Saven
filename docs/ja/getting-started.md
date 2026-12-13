@@ -18,30 +18,32 @@ public sealed class GameSettings
 }
 ```
 
-起動時に Unity のメインスレッドで、すべての型を登録してから一度だけ初期化します。次の例はクイックスタートの `Start` の中身と置き換えて使えます。
+起動時に Unity のメインスレッドで、すべての型を登録してから一度だけ初期化します。クイックスタートの `async void Start()` を、次のメソッドに丸ごと置き換えてください。
 
 ```csharp
-SavenManager.Register<PlayerProgress>("progress.dat");
-SavenManager.Register<GameSettings>("settings.dat", () => new GameSettings { volume = 0.8f });
-SavenManager.Initialize();
-
-if (SavenManager.HasPendingLoadRecovery)
+void Start()
 {
-    Debug.LogWarning("セーブの復旧待ちです");
-    return;
+    SavenManager.Register<PlayerProgress>("progress.dat");
+    SavenManager.Register<GameSettings>("settings.dat", () => new GameSettings { volume = 0.8f });
+    SavenManager.Initialize();
+
+    if (SavenManager.HasPendingLoadRecovery)
+    {
+        Debug.LogWarning("セーブの復旧待ちです");
+        return;
+    }
+
+    var progress = SavenManager.Get<PlayerProgress>();
+    var settings = SavenManager.Get<GameSettings>();
+    Debug.Log($"Level {progress.level}, 音量 {settings.volume}");
+
+    progress.level++;
+    settings.volume = 0.5f;
+    SavenManager.SaveAll();
 }
-
-var progress = SavenManager.Get<PlayerProgress>();
-var settings = SavenManager.Get<GameSettings>();
-Debug.Log($"Level {progress.level}, 音量 {settings.volume}");
-
-progress.level++;
-settings.volume = 0.5f;
-await SavenManager.SaveAllAsync();
-Debug.Log("進行と音量の保存完了");
 ```
 
-初回は音量が `0.8`、保存完了後の次の起動では `0.5` になります。`Get<T>()` はメモリ上のモデルを返します。値を変更したら、進行だけなら `Save<PlayerProgress>()`、両方なら `SaveAll()` を呼びます。
+初回は音量が `0.8`、保存完了後の次の起動では `0.5` になります。`Get<T>()` はメモリ上のモデルを返します。`SaveAll()` は進行と音量をまとめて保存し、完了を待たずに次の処理へ進みます。
 
 - セーブがなければ既定のモデルを作ります。音量のように初期値を指定するには、`Register` に生成関数を渡します。
 - 既定の保存先は `Application.persistentDataPath/Saven/<ファイル名>` です。同じ型は 1 回だけ登録し、型ごとに別のファイル名を使います。シーンを開き直すたびに再登録しないよう、登録処理は起動時の 1 か所にまとめます。
@@ -108,10 +110,10 @@ catch (System.Exception error)
 }
 ```
 
-容量不足などで書き込めなかったときは、`Save` と `SaveAsync` のどちらでも [保存できないときのダイアログ](dialogs.md) が表示されます。ただし、次の 2 つを両方満たす場合に限ります。
+容量不足などで保存に失敗したときに[標準ダイアログ](dialogs.md#使えるようにする)を表示するには、[設定画面](settings.md#設定画面)（**Window → Saven → Settings → Dialogs**）で次の 2 項目を設定します。`Save` と `SaveAsync` の両方に適用されます。
 
-- Dialog Presenter を設定している
-- Recovery Dialog Mode が Game Managed ではない
+- **Recovery Dialog Mode** で **Saven Default** を選びます。
+- **Dialog Presenter** で **Canvas Prefab** または **UI Toolkit Prefab** を選びます。
 
 ### 保存回数と UTC の保存時刻を取得する
 
@@ -119,10 +121,35 @@ catch (System.Exception error)
 
 ```csharp
 if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var saveCount, out var savedUtc))
+{
     Debug.Log($"保存 {saveCount} 回目、UTC {savedUtc:O}");
+    var elapsed = System.DateTime.UtcNow - savedUtc;
+    if (elapsed >= System.TimeSpan.Zero)
+        Debug.Log($"前回の保存から {elapsed.TotalMinutes:F0} 分経過");
+}
 ```
 
 ファイルがまだなければ `false` が返ります。ヘッダーの破損や読み取りエラーは例外で通知されます。バックアップからロード済みの場合は、そのバックアップの値を返します。暗号化セーブではヘッダーだけを認証・復号します。データ本体の検証は通常のロードで行います。DI で利用する `SavenService` にも同じ API があります。
+
+### 前回の起動からの経過時間を調べる
+
+`savedUtc` は保存のたびに更新されます。例えば 10 時に起動して 11 時に保存し、12 時に再起動すると、前回の保存からは 1 時間、前回の起動からは 2 時間です。
+
+起動時刻を記録するには、`PlayerProgress` に `public long lastLaunchUnixSeconds;` を追加します。[起動時の例](#流れ) の `var progress = SavenManager.Get<PlayerProgress>();` の直後に、次のコードを入れてください。
+
+```csharp
+var now = System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+var previous = progress.lastLaunchUnixSeconds;
+if (previous > 0 && now >= previous)
+{
+    var elapsed = System.TimeSpan.FromSeconds(now - previous);
+    Debug.Log($"前回の起動から {elapsed.TotalHours:F1} 時間経過");
+}
+
+progress.lastLaunchUnixSeconds = now;
+```
+
+初回は時刻の記録だけを行います。例の最後の `SaveAll()` で今回の起動時刻も保存されます。どちらの計算も端末の時計を使うため、時計を変更すると実際の経過時間とずれることがあります。
 
 ## 読み込み結果を確認する・リセットする
 
@@ -190,6 +217,8 @@ SavenManager.Initialize(configuration);
 
 迷ったら `Initialize()` を使ってください。戻った時点で初期化が終わっているので、次の行からすぐ `Get<T>()` できます。
 
+ただし、**読み込みが終わるまでメインスレッドが待つため、画面の更新も止まります。** データが少なければ既定の JsonUtility で十分です。所持品などのデータが多くなる見込みなら、[実機での読み込み時間の比較](serializers.md#速度とサイズ)を参考に、リリース前に MemoryPack などの高速なシリアライザを検討してください。
+
 ```csharp
 void Awake()
 {
@@ -219,6 +248,53 @@ async void Start()
 標準の復旧を待ってからシーンを切り替える場合は、`await SavenManager.InitializeAsync()` の後でゲームシーンを読み込みます。待機中は、ロード画面が復旧ダイアログを覆ったり入力を遮ったりしないようにしてください。
 
 ワーカースレッドで読み込むのは、JsonUtility と Newtonsoft.Json で、スキーマ移行を登録していない場合です。それ以外のシリアライザ、またはスキーマ移行を登録している場合は、`InitializeAsync()` でもメインスレッドで読み込みます。移行処理はゲーム側のコードなので、メインスレッドで動かします。
+
+ゲーム開始時にセーブが必要なら、起動用のロードシーンで `InitializeAsync()` の完了を待ってからゲームシーンに移ると、ゲーム側の `Awake()` から読み込み済みのデータを使えます。
+
+<details>
+<summary>サンプルコードを見る（ロード画面を表示したままゲームシーンに移る）</summary>
+
+1. ビルドのシーンリストに、起動用の `Loading` を先頭にして、次に `Game` を追加します。
+2. `Loading` シーンのルートに空の GameObject を作り、次の `LoadObject.cs` をアタッチします。子にロード画面用の Canvas を置き、**Render Mode** を **Screen Space - Overlay** にします。
+3. [標準の復旧ダイアログ](dialogs.md#使えるようにする)を有効にします。この例では復旧待ちの間、ゲームシーンに進みません。ロード画面がダイアログの表示や操作を妨げないようにしてください。
+
+```csharp
+using Saven;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+public sealed class LoadObject : MonoBehaviour
+{
+    [SerializeField] bool unloadUnusedAssets = false;
+
+    void Awake()
+    {
+        DontDestroyOnLoad(gameObject);
+    }
+
+    async void Start()
+    {
+        // 最初にロード画面を表示する
+        await Awaitable.NextFrameAsync();
+
+        SavenManager.Register<PlayerProgress>("progress.dat");
+        await SavenManager.InitializeAsync();
+
+        await SceneManager.LoadSceneAsync("Game", LoadSceneMode.Single);
+
+        if (unloadUnusedAssets)
+            await Resources.UnloadUnusedAssets();
+
+        Destroy(gameObject);
+    }
+}
+```
+
+`DontDestroyOnLoad` でシーンの切り替え中も子の Canvas が残ります。最後に `LoadObject` を GameObject ごと削除すると、ロード画面も閉じます。`Game` 側でセーブの登録や初期化を繰り返す必要はありません。
+
+`LoadSceneMode.Single` では Unity が未使用アセットを自動で解放します。通常は **Unload Unused Assets** をオフのままにし、遷移後に追加の解放が必要な場合だけオンにしてください。
+
+</details>
 
 ## 初期化の完了を待つ
 

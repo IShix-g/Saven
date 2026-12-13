@@ -1,6 +1,6 @@
 # DI 連携（VContainer / Reflex）
 
-読み込み済みのセーブを、DI コンテナから `SaveState<T>` として注入できます。
+通常の C# クラスに、読み込み済みの `SaveState<T>` をコンストラクタで注入できます。
 
 | コンテナ | 対応バージョン | 名前空間 |
 | --- | --- | --- |
@@ -9,11 +9,17 @@
 
 パッケージがプロジェクトにあれば、連携コードが自動で有効になります。独自の asmdef を使う場合は、`Saven` とコンテナのアセンブリ（`VContainer` / `Reflex`）を参照に追加してください。
 
-## 最初に用意するもの
+## クイックスタート
 
-1. [設定アセットと PlayerProgress](../../README.md#クイックスタート) を用意します。登録はコンテナ側で行うため、サンプルの `SaveExample` はシーンから外します。
-2. 下の `GameSaves.cs` を作ります。[非同期 Importer](#非同期-importer-を登録する場合) を使う場合は、コンテナを組み立てる前に初期化します。
-3. [VContainer](#vcontainer) または [Reflex](#reflex) のどちらか一方の例で `ProgressView` をシーンに追加します。`SaveLevel(5)` を呼んで保存し、次の起動時に `_state.Model.level` が 5 になれば成功です。
+`PlayerProgressService` でレベルを変更し、Unity 側で保存して、次の起動時に読み込めることを確認します。
+
+1. README の手順に沿って[設定アセット](../../README.md#インストール)と [`PlayerProgress`](../../README.md#クイックスタート) を用意します。初期化はコンテナ側で行うため、`SaveExample` をシーンに追加している場合は外します。
+2. [共通の初期化コード](#共通の初期化コード) を `GameSaves.cs` に、[進行を管理するサービス](#進行を管理するサービス) を `PlayerProgressService.cs` に保存します。
+3. [VContainer](#vcontainer) または [Reflex](#reflex) の手順に沿って、コンテナを初期化するコンポーネントをシーンに追加します。
+4. 注入された `PlayerProgressService` で `SetLevel(5)` を呼びます。
+5. Unity 側でステージクリア時などに `SavenManager.Save<PlayerProgress>()` を呼びます。次の起動時に、レベルを変更する前の `Level` が 5 なら成功です。
+
+[非同期 Importer](#非同期-importer-を登録する場合) を使う場合は、コンテナを組み立てる前に初期化を済ませてください。
 
 ## 共通の初期化コード
 
@@ -21,7 +27,7 @@
 
 自動復旧できない場合も初期化は初期データで完了します。[復旧ダイアログ](dialogs.md) を使うには Dialog Presenter を設定してください。
 
-まず、セーブの登録を 1 か所にまとめておきます。同じ構成インスタンスを渡すので、2 回目以降（シーンの再読み込みや、複数のスコープからの呼び出し）は何もせずに戻ります。
+セーブの登録と初期化は `GameSaves` にまとめます。初回だけ `SavenManager.Initialize()` を呼び、シーンの再読み込みや別のスコープからの呼び出しでは、初期化済みのサービスを返します。
 
 ```csharp
 using Saven;
@@ -32,7 +38,9 @@ public static class GameSaves
 
     public static SavenService Initialize()
     {
-        SavenManager.Initialize(Configuration);
+        if (!SavenManager.WhenInitializedAsync().IsCompletedSuccessfully)
+            SavenManager.Initialize(Configuration);
+
         return SavenManager.GetInitializedService();
     }
 
@@ -45,14 +53,36 @@ public static class GameSaves
 }
 ```
 
-## VContainer
+## 進行を管理するサービス
 
-シーンに `GameLifetimeScope` と `ProgressView` を配置します。先に [共通の GameSaves](#共通の初期化コード) を用意します。
-
-### 1. Configure() で初期化して登録する
+`PlayerProgressService` は `SaveState<PlayerProgress>` だけを受け取ります。`SetLevel()` はメモリ上の値だけを変更します。保存のタイミングは Unity 側で決めるか、Saven の[自動保存](auto-save.md)に任せます。
 
 ```csharp
 using Saven;
+
+public sealed class PlayerProgressService
+{
+    readonly SaveState<PlayerProgress> _state;
+
+    public PlayerProgressService(SaveState<PlayerProgress> state)
+    {
+        _state = state;
+    }
+
+    public int Level => _state.Model.level;
+
+    public void SetLevel(int level)
+    {
+        _state.Model.level = level;
+    }
+}
+```
+
+## VContainer
+
+次のコードを `GameLifetimeScope.cs` に保存し、シーン内の空の GameObject に `GameLifetimeScope` をアタッチします。
+
+```csharp
 using Saven.Integrations.VContainer;
 using VContainer;
 using VContainer.Unity;
@@ -62,102 +92,41 @@ public sealed class GameLifetimeScope : LifetimeScope
     protected override void Configure(IContainerBuilder builder)
     {
         var saves = GameSaves.Initialize();
-        builder.RegisterSaveState<PlayerProgress>(saves); // 読み込み済みのデータ
-        builder.RegisterInstance(saves);                   // 保存に使うサービス
-        builder.RegisterComponentInHierarchy<ProgressView>();
-    }
-}
-```
-
-### 2. 注入を受け取る
-
-```csharp
-using Saven;
-using UnityEngine;
-using VContainer;
-
-public sealed class ProgressView : MonoBehaviour
-{
-    SaveState<PlayerProgress> _state;
-    SavenService _saves;
-
-    [Inject]
-    void Construct(SaveState<PlayerProgress> state, SavenService saves)
-    {
-        _state = state;
-        _saves = saves;
-    }
-
-    public void SaveLevel(int level)
-    {
-        _state.Model.level = level;
-        _saves.Save<PlayerProgress>();
+        builder.RegisterSaveState<PlayerProgress>(saves);
+        builder.Register<PlayerProgressService>(Lifetime.Singleton);
     }
 }
 ```
 
 ## Reflex
 
-先に [共通の GameSaves](#共通の初期化コード) を用意します。
-
-### 1. InstallBindings() で初期化して登録する
-
-`ContainerScope` と同じ GameObject（または子）に Installer を置きます。
+次のコードを `GameInstaller.cs` に保存し、シーン内の空の GameObject に `GameInstaller` をアタッチします。`RequireComponent` により、同じ GameObject に `ContainerScope` も自動で追加されます。
 
 ```csharp
 using Reflex.Core;
-using Saven;
+using Reflex.Enums;
 using Saven.Integrations.Reflex;
 using UnityEngine;
 
+[RequireComponent(typeof(ContainerScope))]
 public sealed class GameInstaller : MonoBehaviour, IInstaller
 {
     public void InstallBindings(ContainerBuilder builder)
     {
         var saves = GameSaves.Initialize();
-        builder.RegisterSaveState<PlayerProgress>(saves); // 読み込み済みのデータ
-        builder.RegisterValue(saves);                      // 保存に使うサービス
-    }
-}
-```
-
-### 2. 注入を受け取る
-
-```csharp
-using Reflex.Attributes;
-using Saven;
-using UnityEngine;
-
-public sealed class ProgressView : MonoBehaviour
-{
-    SaveState<PlayerProgress> _state;
-    SavenService _saves;
-
-    [Inject]
-    void Construct(SaveState<PlayerProgress> state, SavenService saves)
-    {
-        _state = state;
-        _saves = saves;
-    }
-
-    public void SaveLevel(int level)
-    {
-        _state.Model.level = level;
-        _saves.Save<PlayerProgress>();
+        builder.RegisterSaveState<PlayerProgress>(saves);
+        builder.RegisterType(typeof(PlayerProgressService), Lifetime.Singleton, Reflex.Enums.Resolution.Lazy);
     }
 }
 ```
 
 ## 非同期 Importer を登録する場合
 
-`ISavenAsyncImporter<T>`（非同期）を登録した場合は、コンテナを作る前に `await SavenManager.InitializeAsync(GameSaves.Configuration)` を完了させてください（VContainer なら `Awake` で待ってから `base.Awake()`、Reflex なら起動シーンで待ってからゲームシーンを読み込む）。初期化後も同期の `Initialize()` は例外を投げるため、上の登録例では `GameSaves.Initialize()` を `SavenManager.GetInitializedService()` に置き換えます。[Importer の詳細](importer.md)
+`ISavenAsyncImporter<T>`（非同期）を登録した場合は、コンテナを作る前に `await SavenManager.InitializeAsync(GameSaves.Configuration)` を完了させてください（VContainer なら `Awake` で待ってから `base.Awake()`、Reflex なら起動シーンで待ってからゲームシーンを読み込む）。初期化が完了していれば、上の `GameSaves.Initialize()` はそのまま使えます。[Importer の詳細](importer.md)
 
 ## 注入される値
 
-| 型 | 内容 |
-| --- | --- |
-| `SaveState<T>` | `Model` に読み込み済みのデータ、`LoadStatus` に読み込み結果 |
-| `SavenService` | `Save<T>()` / `SaveAsync<T>()` などの保存 API（`RegisterInstance` / `RegisterValue` で登録した場合） |
+`SaveState<T>` の `Model` から読み込み済みのデータを、`LoadStatus` から読み込み結果を取得できます。
 
 - 型ごとに登録する場合は `RegisterSaveState<T>(saves)`、登録済みの全モデルなら `builder.RegisterAllSaveStates(saves)` を使います。
 - 注入された `SaveState<T>` は、`SavenManager.GetState<T>()` と同じインスタンスです。
@@ -167,7 +136,7 @@ public sealed class ProgressView : MonoBehaviour
 
 ## Edit Mode テスト
 
-Edit Mode では `SavenManager` を使えないため、`SavenInitializer` で初期化します。DI の登録コードはそのまま使えます。
+Edit Mode では、テストごとに独立した `SavenService` を使います。`SavenInitializer` を使うと、Play Mode の `SavenManager` と同じように `SavenConfiguration` で登録と初期化をまとめられます。
 
 ```csharp
 var configuration = new SavenConfiguration(saveDirectoryRoot: testDirectory);
@@ -176,8 +145,31 @@ var saves = SavenInitializer.Initialize(configuration);
 builder.RegisterSaveState<PlayerProgress>(saves);
 ```
 
-- `saveDirectoryRoot` に一時フォルダーを指定し、テストの終わりに削除してください。
-- フォルダー名とシリアライザは Saven Settings の値を使います。
+`testDirectory` にはテスト用の一時フォルダーを指定し、テストの終了後に削除してください。上の例では、その配下のフォルダー名とシリアライザに Saven Settings の設定を使います。
+
+<details>
+<summary>低レベル API で保存先や保存形式、初期値を指定する</summary>
+
+Saven Settings に依存せずにテストするには、上のコードを次のように置き換えます。[SaveStore](advanced-api.md#savestore) でファイルごとの設定を指定し、すべてのモデルを登録してから `Initialize()` で読み込みます。
+
+```csharp
+var store = new SaveStore(
+    directory: testDirectory,
+    serializer: new JsonSavenSerializer(),
+    schemaVersion: 1,
+    fileName: "progress.dat",
+    protector: null); // 暗号化しない
+
+var saves = new SavenService();
+saves.Register<PlayerProgress>(store, () => new PlayerProgress { level = 1 });
+saves.Initialize();
+
+builder.RegisterSaveState<PlayerProgress>(saves);
+```
+
+この例では `testDirectory` 直下の `progress.dat` を読み込み、ファイルがなければレベル 1 で始めます。`PlayerProgressService` に注入するのは `SaveState<PlayerProgress>` だけです。保存まで確認する場合は、テスト側で `SetLevel(5)` の後に `await saves.SaveAsync<PlayerProgress>()` を呼び、同じ保存先で新しい `SavenService` を初期化してレベルを確認します。
+
+</details>
 
 ## サンプル
 
