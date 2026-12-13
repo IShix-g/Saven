@@ -177,7 +177,7 @@ namespace Saven
             return entry.PendingLoadError == null;
         }
 
-        /// <summary>Persists a downloaded model and publishes it to the existing state after the write succeeds.</summary>
+        /// <summary>Persists a downloaded model as a new local save and publishes it after the write succeeds.</summary>
         public Task RestoreFromCloudAsync<T>(T model) where T : class
         {
             if (model == null)
@@ -187,6 +187,15 @@ namespace Saven
             return GetEntry<T>().RestoreFromCloudAsync(model);
         }
 
+        /// <summary>Restores the original cloud binary and records its identity as the last shared save.</summary>
+        /// <remarks>Call on the game thread. Changes to the comparison model do not affect the restored save.</remarks>
+        public Task RestoreFromCloudAsync<T>(SavenCloudSave<T> cloudSave) where T : class
+        {
+            if (cloudSave == null)
+                throw new ArgumentNullException(nameof(cloudSave));
+            return RestoreCloudSnapshotAsync<T>(cloudSave.Binary);
+        }
+
         /// <summary>Validates and restores a cloud binary, recording its identity as the last shared save.</summary>
         /// <remarks>Call on the game thread. Publishes the replacement model through SaveState.Reloaded after both writes.</remarks>
         public Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
@@ -194,10 +203,26 @@ namespace Saven
             if (binary == null)
                 throw new ArgumentNullException(nameof(binary));
             // The caller can reuse the download buffer while this operation is queued.
+            return RestoreCloudSnapshotAsync<T>((byte[])binary.Clone());
+        }
+
+        Task RestoreCloudSnapshotAsync<T>(byte[] snapshot) where T : class => ShouldDefer
+            ? DeferUntilBatchPrepared(() => GetEntry<T>().RestoreFromCloudBinaryAsync(snapshot))
+            : GetEntry<T>().RestoreFromCloudBinaryAsync(snapshot);
+
+        /// <summary>Validates a cloud binary and reads its model, save count and UTC timestamp.</summary>
+        /// <remarks>
+        /// Call on the game thread after initialization. Applies the registered schema migration and leaves
+        /// the local model, files and sync point untouched. Invalid or unsupported binaries report exceptions.
+        /// </remarks>
+        public SavenCloudSave<T> ReadCloudSave<T>(byte[] binary) where T : class
+        {
+            if (binary == null)
+                throw new ArgumentNullException(nameof(binary));
+            var store = GetEntry<T>().Store;
             var snapshot = (byte[])binary.Clone();
-            if (ShouldDefer)
-                return DeferUntilBatchPrepared(() => GetEntry<T>().RestoreFromCloudBinaryAsync(snapshot));
-            return GetEntry<T>().RestoreFromCloudBinaryAsync(snapshot);
+            var (model, count, savedUtc) = store.ReadCloudBinary<T>(snapshot);
+            return new SavenCloudSave<T>(model, count, savedUtc, snapshot);
         }
 
         /// <summary>Exports the latest committed save as an unencrypted, portable binary.</summary>

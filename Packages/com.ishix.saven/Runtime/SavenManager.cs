@@ -167,12 +167,20 @@ namespace Saven
         public static Task<bool> RecoverLoadAsync<T>(SavenLoadRecoveryAction action) where T : class
             => s_saves.RecoverLoadAsync<T>(action);
 
-        /// <inheritdoc cref="SavenService.RestoreFromCloudAsync{T}"/>
+        /// <inheritdoc cref="SavenService.RestoreFromCloudAsync{T}(T)"/>
         public static Task RestoreFromCloudAsync<T>(T model) where T : class => s_saves.RestoreFromCloudAsync(model);
+
+        /// <inheritdoc cref="SavenService.RestoreFromCloudAsync{T}(SavenCloudSave{T})"/>
+        public static Task RestoreFromCloudAsync<T>(SavenCloudSave<T> cloudSave) where T : class
+            => s_saves.RestoreFromCloudAsync<T>(cloudSave);
 
         /// <inheritdoc cref="SavenService.RestoreFromCloudBinaryAsync{T}"/>
         public static Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
             => s_saves.RestoreFromCloudBinaryAsync<T>(binary);
+
+        /// <inheritdoc cref="SavenService.ReadCloudSave{T}"/>
+        public static SavenCloudSave<T> ReadCloudSave<T>(byte[] binary) where T : class
+            => s_saves.ReadCloudSave<T>(binary);
 
         /// <inheritdoc cref="SavenService.TryGetCloudSaveBinary{T}"/>
         public static bool TryGetCloudSaveBinary<T>(out byte[] binary) where T : class

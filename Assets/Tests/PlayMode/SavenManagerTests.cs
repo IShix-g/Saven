@@ -577,6 +577,52 @@ namespace Saven.Tests
             }
         }
 
+        [Test]
+        public async Task CloudReadAndRestoreUseTheManagerRegistration()
+        {
+            var settings = UseRecoverySettings(null, SavenRecoveryDialogMode.GameManaged);
+            var directory = Path.Combine(Application.persistentDataPath, settings.SaveFolderName);
+            try
+            {
+                var source = new SavenService();
+                source.Register<Model>(settings.CreateSaveStore("download.dat"), () => new Model { Level = 12 });
+                source.Initialize();
+                await source.SaveAsync<Model>();
+                Assert.That(source.TryGetCloudSaveBinary<Model>(out var binary), Is.True);
+
+                SavenManager.Register<Model>("local.dat", () => new Model { Level = 4 });
+                SavenManager.Initialize();
+                await SavenManager.SaveAsync<Model>();
+                await SavenManager.SaveAsync<Model>();
+                Assert.That(SavenManager.GetCloudSyncStatus<Model>(binary), Is.EqualTo(SavenCloudSyncStatus.Conflict));
+
+                var downloaded = SavenManager.ReadCloudSave<Model>(binary);
+                Assert.That(downloaded.Model.Level, Is.EqualTo(12));
+                Assert.That(SavenManager.Get<Model>().Level, Is.EqualTo(4));
+                downloaded.Model.Level = 99;
+                await SavenManager.RestoreFromCloudAsync(downloaded);
+
+                Assert.That(SavenManager.Get<Model>().Level, Is.EqualTo(12));
+                Assert.That(SavenManager.TryGetSaveMetadata<Model>(out var count, out var utc), Is.True);
+                Assert.That(count, Is.EqualTo(downloaded.SaveCount));
+                Assert.That(utc, Is.EqualTo(downloaded.SavedUtc));
+                Assert.That(SavenManager.GetCloudSyncStatus<Model>(binary), Is.EqualTo(SavenCloudSyncStatus.InSync));
+
+                await SavenManager.RestoreFromCloudAsync(new Model { Level = 21 });
+                Assert.That(SavenManager.Get<Model>().Level, Is.EqualTo(21));
+                Assert.That(SavenManager.TryGetSaveMetadata<Model>(out count, out _), Is.True);
+                Assert.That(count, Is.EqualTo(downloaded.SaveCount + 1));
+                Assert.That(SavenManager.GetCloudSyncStatus<Model>(binary), Is.EqualTo(SavenCloudSyncStatus.LocalAhead));
+            }
+            finally
+            {
+                ResetManager();
+                Object.DestroyImmediate(settings);
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
         [UnityTest]
         public IEnumerator GameManagedLoadRecoveryCanRetryAndStartOver()
         {

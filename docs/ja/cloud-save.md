@@ -17,7 +17,7 @@ Saven は端末とクラウドのセーブを比較し、送信用のデータ�
 
 1. クラウドから取得したデータを `GetCloudSyncStatus<T>` に渡します。**データがないと確認できた場合だけ** `null` を渡します。通信エラーなら同期を中断します。
 2. クラウド側だけが進んでいれば復元し、端末側だけが進んでいれば最後に保存した内容を送ります。
-3. 送信が成功したら、送った配列で `MarkCloudSynced<T>` を呼びます。
+3. **クラウド SDK でアップロードの成功を確認した後にだけ**、送信に使った配列を `MarkCloudSynced<T>` に渡して、端末に同期点を記録します。
 
 **転送用のデータは平文です。** 端末の **Encrypt Saves** を有効にしていても同じです。[転送時の暗号化](#暗号化)
 
@@ -33,12 +33,13 @@ else if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.Local
          && SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var binary))
 {
     await cloud.UploadAsync(binary); // ご利用のクラウド SDK でセーブデータを送信
+    // クラウド SDK でアップロードの成功を確認できたら、同期済みとしてマーク
     if (!SavenManager.MarkCloudSynced<PlayerProgress>(binary))
         Debug.LogWarning("同期を記録できませんでした");
 }
 ```
 
-この例では `Conflict` と `Reset` のときは何も上書きしません。進行度やプレイ時間を表示してプレイヤーに選んでもらうなど、採用するデータをゲーム側で決めてください。旧形式も扱う場合は、状態を判定する前に [形式を確認](#旧形式のクラウドデータから引っ越す) します。
+この例で `Conflict` が返った場合は、[競合を解決する](#競合を解決する) を参照してください。`Reset` が返った場合は、[リセット後の扱い](#同期点とリセット) を参照してください。旧形式も扱う場合は、状態を判定する前に [形式を確認](#旧形式のクラウドデータから引っ越す) します。
 
 ### テスト用データで同期を確認する
 
@@ -56,8 +57,43 @@ else if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.Local
 | `InSync` | 両方が同期点と一致しています。 |
 | `LocalAhead` / `LocalOnly` | ローカルだけが同期点から変わったか、クラウドにデータがありません。アップロードします。 |
 | `CloudAhead` / `CloudOnly` | クラウドだけが同期点から変わったか、ローカルにデータがありません。復元します。 |
-| `Conflict` | 両方が同期点から変わった場合、両方にセーブがあり同期点がない場合、または中断された復元で一致を確認できない場合です。アプリが採用するセーブを決めます。 |
-| `Reset` | ローカルを意図的に消しました。新しい進行を送るか、明示的にクラウドから復元するかをアプリで決めます。 |
+| `Conflict` | 両方が同期点から変わった場合、両方にセーブがあり同期点がない場合、または中断された復元で一致を確認できない場合です。アプリ側で採用するセーブを決めてください。[競合を解決する](#競合を解決する) |
+| `Reset` | ローカルを意図的に消去した状態です。新しい進行を送るか、明示的にクラウドから復元するかを決めてください。 |
+
+## 競合を解決する
+
+レベルが上がるほどゲームが進む場合は、端末とクラウドの `PlayerProgress.level` を比較し、**レベルが高い方のセーブを採用する**方法があります。この例では、同じレベルの場合は両方のセーブを残します。
+
+`ReadCloudSave<T>` は、バイナリを検証して、スキーマ移行を適用した `Model`、保存回数 `SaveCount`、UTC の保存時刻 `SavedUtc` を返します。読み取り中は端末のモデル、セーブファイル、同期点を変更しません。
+
+次の分岐は、[同期状態の確認と復元](#同期状態の確認と復元)の例に追加します。端末側も最後に保存したバイナリを読み、そのまま送信できるセーブ同士で比較します。
+
+```csharp
+if (status == SavenCloudSyncStatus.Conflict && cloudBinary != null
+    && SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var localBinary))
+{
+    var local = SavenManager.ReadCloudSave<PlayerProgress>(localBinary);
+    var downloaded = SavenManager.ReadCloudSave<PlayerProgress>(cloudBinary);
+
+    if (local.Model.level > downloaded.Model.level)
+    {
+        // 端末の方が進んでいるので、クラウドを更新
+        await cloud.UploadAsync(localBinary);
+        // アップロードに成功したら、同期済みとしてマーク
+        if (!SavenManager.MarkCloudSynced<PlayerProgress>(localBinary))
+            Debug.LogWarning("同期を記録できませんでした");
+    }
+    else if (downloaded.Model.level > local.Model.level)
+    {
+        // クラウドの方が進んでいるので、端末に復元
+        await SavenManager.RestoreFromCloudAsync(downloaded);
+    }
+}
+```
+
+`RestoreFromCloudAsync` に読み取り結果を渡すと、比較用の `Model` を編集していても、読み取り時のバイナリから復元します。
+
+ゲームに合わせて、クリア済みのステージ数などを比較することもできます。自動で判断しにくい場合は、両方の進行度や `SavedUtc` を表示し、プレイヤーが選んだ方のアップロードまたは復元を実行してください。
 
 ## 復元後のモデルとファイル
 
@@ -105,6 +141,7 @@ if (cloudBinary != null && !SavenManager.TryGetCloudSaveMetadata(cloudBinary, ou
     if (SavenManager.TryGetCloudSaveBinary<PlayerProgress>(out var converted))
     {
         await cloud.UploadAsync(converted); // ご利用のクラウド SDK でセーブデータを送信
+        // クラウド SDK でアップロードの成功を確認できたら、同期済みとしてマーク
         if (!SavenManager.MarkCloudSynced<PlayerProgress>(converted))
             Debug.LogWarning("同期を記録できませんでした");
     }
