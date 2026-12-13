@@ -624,6 +624,136 @@ namespace Saven.Tests
         }
 
         [UnityTest]
+        public IEnumerator InitializeAsyncWaitsForEveryStandardLoadRecovery()
+            => CheckStandardLoadRecovery(useConfiguration: false);
+
+        [UnityTest]
+        public IEnumerator InitializeAsyncWithConfigurationWaitsForEveryStandardLoadRecovery()
+            => CheckStandardLoadRecovery(useConfiguration: true);
+
+        static IEnumerator CheckStandardLoadRecovery(bool useConfiguration)
+        {
+            var presenter = new ControlledLoadRecoveryPresenter();
+            var settings = UseRecoverySettings(presenter, SavenRecoveryDialogMode.SavenDefault);
+            const string first = "first.dat";
+            const string second = "second.dat";
+            var firstPath = settings.CreateSaveStore(first).FilePath;
+            var secondPath = settings.CreateSaveStore(second).FilePath;
+            var directory = Path.GetDirectoryName(firstPath);
+            Directory.CreateDirectory(directory);
+            byte[] original = { 0 };
+            try
+            {
+                File.WriteAllBytes(firstPath, original);
+                File.WriteAllBytes(secondPath, original);
+                var loaded = SavenManager.WhenInitializedAsync();
+                Task initialize;
+                if (useConfiguration)
+                {
+                    var configuration = new SavenConfiguration();
+                    configuration.Register<Model>(first);
+                    configuration.Register<SecondModel>(second);
+                    initialize = SavenManager.InitializeAsync(configuration);
+                }
+                else
+                {
+                    SavenManager.Register<Model>(first);
+                    SavenManager.Register<SecondModel>(second);
+                    initialize = SavenManager.InitializeAsync();
+                }
+
+                yield return WaitForLoadRecoveryStep(() => presenter.Calls > 0 || initialize.IsCompleted,
+                    "The first recovery dialog did not open.");
+                Assert.That(loaded.IsCompletedSuccessfully, Is.True);
+                Assert.That(SavenManager.GetState<Model>().LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveryPending));
+                Assert.That(SavenManager.GetState<SecondModel>().LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveryPending));
+                Assert.That(initialize.IsCompleted, Is.False);
+
+                var secondCaller = SavenManager.InitializeAsync();
+                Assert.That(secondCaller.IsCompleted, Is.False);
+                presenter.Choose(startOver: false);
+                yield return WaitForLoadRecoveryStep(() => presenter.Calls >= 2 || initialize.IsCompleted,
+                    "Load retry failure did not reopen the recovery dialog.");
+                Assert.That(presenter.Calls, Is.EqualTo(2));
+                Assert.That(initialize.IsCompleted || secondCaller.IsCompleted, Is.False);
+                Assert.That(File.ReadAllBytes(firstPath), Is.EqualTo(original));
+                Assert.That(File.ReadAllBytes(secondPath), Is.EqualTo(original));
+
+                presenter.Choose(startOver: true);
+                yield return WaitForLoadRecoveryStep(() => presenter.Calls >= 3 || initialize.IsCompleted,
+                    "The next save did not receive a recovery dialog.");
+                Assert.That(presenter.Calls, Is.EqualTo(3));
+                Assert.That(initialize.IsCompleted || secondCaller.IsCompleted, Is.False);
+                Assert.That(new[] { SavenManager.GetState<Model>().LoadStatus, SavenManager.GetState<SecondModel>().LoadStatus },
+                    Is.EquivalentTo(new[] { SavenLoadStatus.DefaultedAfterInvalidData, SavenLoadStatus.RecoveryPending }));
+
+                presenter.Choose(startOver: true);
+                var callers = Task.WhenAll(initialize, secondCaller);
+                yield return WaitForLoadRecoveryStep(() => callers.IsCompleted, "InitializeAsync did not finish after recovery.");
+                callers.GetAwaiter().GetResult();
+                Assert.That(SavenManager.HasPendingLoadRecovery, Is.False);
+                Assert.That(SavenManager.GetState<Model>().LoadStatus, Is.EqualTo(SavenLoadStatus.DefaultedAfterInvalidData));
+                Assert.That(SavenManager.GetState<SecondModel>().LoadStatus, Is.EqualTo(SavenLoadStatus.DefaultedAfterInvalidData));
+            }
+            finally
+            {
+                ResetManager();
+                Object.DestroyImmediate(settings);
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator GameManagedInitializeAsyncReturnsWithUnresolvedSave()
+        {
+            var presenter = new ControlledLoadRecoveryPresenter();
+            var settings = UseRecoverySettings(presenter, SavenRecoveryDialogMode.GameManaged);
+            const string fileName = "progress.dat";
+            var path = settings.CreateSaveStore(fileName).FilePath;
+            var directory = Path.GetDirectoryName(path);
+            Directory.CreateDirectory(directory);
+            try
+            {
+                byte[] original = { 0 };
+                File.WriteAllBytes(path, original);
+                SavenManager.Register<Model>(fileName);
+                var initialize = SavenManager.InitializeAsync();
+                yield return WaitForLoadRecoveryStep(() => initialize.IsCompleted, "Game Managed initialization waited for recovery.");
+                initialize.GetAwaiter().GetResult();
+                Assert.That(SavenManager.WhenInitializedAsync().IsCompletedSuccessfully, Is.True);
+                Assert.That(SavenManager.GetState<Model>().LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveryPending));
+                Assert.That(presenter.Calls, Is.Zero);
+                Assert.That(File.ReadAllBytes(path), Is.EqualTo(original));
+            }
+            finally
+            {
+                ResetManager();
+                Object.DestroyImmediate(settings);
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        static WaitUntil WaitForLoadRecoveryStep(Func<bool> completed, string timeoutMessage)
+            => new(completed, TimeSpan.FromSeconds(5), () => Assert.Fail(timeoutMessage));
+
+        sealed class ControlledLoadRecoveryPresenter : ISavenDialogPresenter
+        {
+            TaskCompletionSource<bool> _choice;
+            public int Calls { get; private set; }
+
+            public void Choose(bool startOver) => _choice.SetResult(startOver);
+
+            public async Task<bool> ConfirmAsync(string title, string message, string confirmButtonText, string cancelButtonText,
+                CancellationToken cancellationToken = default)
+            {
+                var choice = _choice = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                Calls++;
+                using var registration = cancellationToken.Register(() => choice.TrySetCanceled(cancellationToken));
+                return await choice.Task;
+            }
+        }
+
+        [UnityTest]
         public IEnumerator GameManagedLoadRecoveryCanRetryAndStartOver()
         {
             var presenter = new StartupNoticePresenter();

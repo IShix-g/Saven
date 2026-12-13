@@ -149,7 +149,7 @@ Debug.Log($"リセット後のレベル {resetProgress.level}");
 
 ## セーブが壊れていたとき
 
-読み込めず、バックアップからも復旧できないセーブがあっても、初期化は**初期データで完了**します。壊れたファイルは上書きされず、そのモデルの保存・リセット・一括保存は止まります。
+読み込めず、バックアップからも復旧できないセーブには初期データを用意します。壊れたファイルは上書きされず、そのモデルの保存・リセット・一括保存は止まります。
 
 | 確認する API | 内容 |
 | --- | --- |
@@ -157,7 +157,7 @@ Debug.Log($"リセット後のレベル {resetProgress.level}");
 | `GetState<T>().PendingLoadError` | 読み込めなかった理由 |
 | `HasPendingLoadRecovery` | 復旧待ちのモデルが 1 つでもあれば `true` |
 
-Saven Default で Dialog Presenter を設定していれば、初期化の後に Saven が「もう一度読み込む」「はじめから遊ぶ」を表示します。ゲーム側で扱う方法は [保存できないときのダイアログ](dialogs.md#ゲーム独自の画面を出す) を参照してください。
+Saven Default で Dialog Presenter を設定していれば、Saven が「もう一度読み込む」「はじめから遊ぶ」を表示します。ゲーム側で扱う方法は [保存できないときのダイアログ](dialogs.md#ゲーム独自の画面を出す) を参照してください。
 
 復旧で `Model` が差し替わると `GetState<T>().Reloaded` が呼ばれます。モデルを保持している画面は、ここで取得し直してください。
 
@@ -180,7 +180,9 @@ SavenManager.Initialize(configuration);
 | `Initialize()`（標準） | その場で読み込みを終えます。DI の登録処理の中からも呼べます |
 | `InitializeAsync()` | 非同期の Importer を登録した場合は必須です。JSON 系はワーカースレッドで読み込み、フレーム落ちを抑えます |
 
-[標準の復旧ダイアログ](dialogs.md) を有効にした場合、どちらでも初期化の後に表示します。同じ構成での読み込みは 1 回だけです。非同期の Importer を登録していると、初期化後も同期の `Initialize()` は例外を投げます。
+**Saven Default** で **Dialog Presenter** を設定している場合、`InitializeAsync()` は [標準の復旧ダイアログ](dialogs.md) で復旧待ちのセーブがすべて解決するまで完了しません。再試行に失敗した場合は、次の選択を待ちます。復旧が不要な場合、**Game Managed** の場合、**Dialog Presenter** が未設定の場合は、読み込み時点で完了します。同期の `Initialize()` は復旧の選択を待たずに戻ります。
+
+同じ構成での読み込みは 1 回だけです。非同期の Importer を登録していると、初期化後も同期の `Initialize()` は例外を投げます。
 
 ワーカースレッドでの読み込みは **Settings → Save Settings → Allow Worker Deserialization** で切り替えられます（既定はオン）。問題が出た場合はオフにしてください。
 
@@ -203,6 +205,7 @@ void Awake()
 
 - 非同期の Importer（`ISavenAsyncImporter<T>`）を登録している
 - セーブが大きく、ロード画面のアニメーションなどを止めずに読み込みたい
+- ロードシーンで標準の復旧が済んでからゲームシーンへ移りたい
 
 ```csharp
 async void Start()
@@ -213,11 +216,14 @@ async void Start()
 }
 ```
 
+標準の復旧を待ってからシーンを切り替える場合は、`await SavenManager.InitializeAsync()` の後でゲームシーンを読み込みます。待機中は、ロード画面が復旧ダイアログを覆ったり入力を遮ったりしないようにしてください。
+
 ワーカースレッドで読み込むのは、JsonUtility と Newtonsoft.Json で、スキーマ移行を登録していない場合です。それ以外のシリアライザ、またはスキーマ移行を登録している場合は、`InitializeAsync()` でもメインスレッドで読み込みます。移行処理はゲーム側のコードなので、メインスレッドで動かします。
 
 ## 初期化の完了を待つ
 
 初期化する場所と、データを使う場所が別の場合に使います。
+`WhenInitializedAsync()` と `OnInitialized(callback)` は、どちらも読み込み時点で通知されます。
 
 ```csharp
 // 初期化はしない。初期化済みならすぐ完了する

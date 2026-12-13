@@ -11,7 +11,7 @@
 3. **Dialog Presenter** で **Canvas Prefab** か **UI Toolkit Prefab** を選びます。
 4. **Prefab** と **Dialog Texts** にアセットが入っていることを確認します。標準の文言は **DefaultDialogTexts** です。
 
-同期の `Initialize()`・非同期の `InitializeAsync()` のどちらでも、起動時の復旧ダイアログは**初期化の後**に表示します。初期化は待たされません。Dialog Presenter を設定していない場合は、ダイアログは出ず、ゲーム側で復旧するまで壊れたセーブを保護します。
+**Saven Default** で **Dialog Presenter** を設定している場合、`await SavenManager.InitializeAsync()` は、起動時に復旧が必要なセーブがすべて解決するまで待ちます。`Initialize()` と `WhenInitializedAsync()` は、読み込み時点で完了します。**Game Managed** の場合や **Dialog Presenter** が未設定の場合は、`InitializeAsync()` も復旧の選択を待たずに完了します。
 
 [設定画面の例](settings.md#設定画面) では下部の **Dialogs** に **UI Toolkit Prefab** を選んでいます。表示だけを試すには [Dialog Test](#表示を確認する) を使います。
 
@@ -33,7 +33,7 @@
 
 ## 起動時に読み込めなかったとき
 
-初期化は初期データで完了し、`LoadStatus` が `RecoveryPending` になります。壊れたファイルは上書きされず、そのモデルの保存・リセット・一括保存は、プレイヤーが選ぶまで止まります。
+読み込めなかったセーブには初期データを用意し、`LoadStatus` が `RecoveryPending` になります。壊れたファイルは上書きされず、そのモデルの保存・リセット・一括保存は、復旧が完了するまで止まります。
 
 - **もう一度読み込む**：その場で読み込みをやり直します。
 - **はじめから遊ぶ**：元のファイルを `CorruptSaves/<ID>/` に移してから、初期データで新しいセーブを作ります。結果は `GetState<T>().LoadStatus` が `DefaultedAfterInvalidData` になります。

@@ -16,10 +16,21 @@ namespace Saven
         Action<bool> _pauseSaveCompleted;
 
         readonly CancellationTokenSource _loadRecoveryCancellation = new();
+        TaskCompletionSource<bool> _loadRecoveryCompletion;
         bool _checkLoadRecovery;
         bool _loadDialogActive;
 
         internal CancellationToken LoadRecoveryCancellation => _loadRecoveryCancellation.Token;
+
+        internal Task WaitForLoadRecoveryAsync()
+        {
+            if (_settings == null || _settings.UsesGameManagedRecovery || _settings.DialogPresenter == null ||
+                _saves == null || !_saves.HasPendingLoadRecovery)
+                return Task.CompletedTask;
+
+            _loadRecoveryCompletion ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _loadRecoveryCompletion.Task;
+        }
 
         float _elapsed;
         bool _paused;
@@ -127,6 +138,7 @@ namespace Saven
 
             _saves.StorageSavePending -= PauseForStorage;
             _saves = null;
+            _loadRecoveryCompletion?.TrySetCanceled();
             _loadRecoveryCancellation.Cancel();
             _loadRecoveryCancellation.Dispose();
             _storageDialogCancellation?.Cancel();
@@ -139,6 +151,12 @@ namespace Saven
             if (_paused || _saves == null)
                 return;
 
+            if (_checkLoadRecovery && !_saves.HasPendingLoadRecovery)
+            {
+                _checkLoadRecovery = false;
+                _loadRecoveryCompletion?.TrySetResult(true);
+            }
+
             if (_storageBlocked)
             {
                 if (_startupStorageNotice is not { IsCompleted: false })
@@ -146,7 +164,7 @@ namespace Saven
                 return;
             }
 
-            if (_checkLoadRecovery && _saves.HasPendingLoadRecovery)
+            if (_checkLoadRecovery)
             {
                 if (!_loadDialogActive && _settings != null && !_settings.UsesGameManagedRecovery &&
                     _settings.DialogPresenter is { } presenter)
@@ -156,8 +174,6 @@ namespace Saven
                 }
                 return;
             }
-
-            _checkLoadRecovery = false;
 
             if (!_checkedStartupStorage && Application.isFocused)
                 CheckStartupStorageOnce(SavenStorageCapacity.GetAvailableBytes);

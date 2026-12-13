@@ -241,7 +241,11 @@ namespace Saven.Tests
         public async Task UnreadableSaveExposesDefaultsAndBlocksWritesUntilRetry(bool useAsync)
         {
             var fileName = $"saven-invalid-{Guid.NewGuid():N}.dat";
-            var store = SavenSettings.LoadFromResources().CreateSaveStore(fileName);
+            var settings = UnityEngine.Object.Instantiate(SavenSettings.LoadFromResources());
+            typeof(SavenSettings).GetField("_dialogPresenter", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(settings, null);
+            UseManagerSettings(settings);
+            var store = settings.CreateSaveStore(fileName);
             var invalid = new byte[] { 0 };
             var model = new NewData();
             var configuration = new SavenConfiguration();
@@ -270,6 +274,8 @@ namespace Saven.Tests
             }
             finally
             {
+                ResetManager();
+                UnityEngine.Object.DestroyImmediate(settings);
                 File.Delete(store.FilePath);
             }
         }
@@ -277,8 +283,9 @@ namespace Saven.Tests
         [TestCase(false, false, false)]
         [TestCase(false, false, true)]
         [TestCase(true, false, false)]
+        [TestCase(true, false, true)]
         [TestCase(true, true, false)]
-        public async Task DefaultPresenterRunsAfterInitialization(bool useAsync, bool importFails, bool retry)
+        public async Task DefaultPresenterRunsAfterSavesLoad(bool useAsync, bool importFails, bool retry)
         {
             const BindingFlags instanceFields = BindingFlags.Instance | BindingFlags.NonPublic;
             var presenter = new RecoveryPresenter();
@@ -307,11 +314,13 @@ namespace Saven.Tests
                 if (importFails)
                     registration.WithImporter(new FailingImporter());
                 var waiter = SavenManager.WhenInitializedAsync();
+                Task initialize = Task.CompletedTask;
                 if (useAsync)
-                    await SavenManager.InitializeAsync(configuration);
+                    initialize = SavenManager.InitializeAsync(configuration);
                 else
                     SavenManager.Initialize(configuration);
                 Assert.That(waiter.IsCompletedSuccessfully, Is.True);
+                Assert.That(initialize.IsCompleted, Is.EqualTo(!useAsync));
                 var state = SavenManager.GetState<NewData>();
                 Assert.That(state.Model.Coins, Is.EqualTo(3));
                 Assert.That(presenter.Calls, Is.Zero);
@@ -327,6 +336,8 @@ namespace Saven.Tests
                 }
                 presenter.Choice.SetResult(!retry);
                 Assert.That(await Task.WhenAny(reloaded.Task, Task.Delay(5000)), Is.SameAs(reloaded.Task));
+                Assert.That(await Task.WhenAny(initialize, Task.Delay(5000)), Is.SameAs(initialize));
+                await initialize;
                 Assert.That(state.LoadStatus, Is.EqualTo(retry ? SavenLoadStatus.Loaded : SavenLoadStatus.DefaultedAfterInvalidData));
                 Assert.That(store.TryLoad<NewData>(out var saved, out _), Is.True);
                 Assert.That(saved.Coins, Is.EqualTo(retry ? 42 : 3));
@@ -344,6 +355,7 @@ namespace Saven.Tests
             }
             finally
             {
+                ResetManager();
                 UnityEngine.Object.DestroyImmediate(settings);
                 Directory.Delete(directory, recursive: true);
             }

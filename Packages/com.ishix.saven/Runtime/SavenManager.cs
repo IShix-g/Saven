@@ -119,8 +119,9 @@ namespace Saven
             => InitializeCoreAsync(useAsync: false, () => ApplyConfiguration(configuration, synchronous: true)).GetAwaiter().GetResult();
 
         /// <summary>Applies the configuration and asynchronously loads registered saves on startup.</summary>
+        /// <remarks>In Saven Default mode with a configured dialog presenter, waits for all pending load recovery.</remarks>
         public static Task InitializeAsync(SavenConfiguration configuration)
-            => InitializeCoreAsync(useAsync: true, () => ApplyConfiguration(configuration));
+            => InitializeAndWaitForLoadRecoveryAsync(() => ApplyConfiguration(configuration));
 
         static void ApplyConfiguration(SavenConfiguration configuration, bool synchronous = false)
         {
@@ -134,7 +135,8 @@ namespace Saven
         public static void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
 
         /// <summary>Loads registered saves. Call and await from the Unity main thread before accessing models.</summary>
-        public static Task InitializeAsync() => InitializeCoreAsync(useAsync: true);
+        /// <remarks>In Saven Default mode with a configured dialog presenter, waits for all pending load recovery.</remarks>
+        public static Task InitializeAsync() => InitializeAndWaitForLoadRecoveryAsync();
 
         /// <summary>Initializes, then handles recovery choices in Game Managed mode.
         /// WhenInitializedAsync and model access are available before the first choice.</summary>
@@ -204,7 +206,8 @@ namespace Saven
         public static bool TryGetSaveMetadata<T>(out long saveCount, out DateTime savedUtc) where T : class
             => s_saves.TryGetSaveMetadata<T>(out saveCount, out savedUtc);
 
-        /// <summary>Waits for initialization without starting it. Call from the Unity main thread.</summary>
+        /// <summary>Waits for registered saves to load, without starting initialization or waiting for load recovery.
+        /// Call from the Unity main thread.</summary>
         /// <remarks>If initialization fails, the task reports the failure. A retry starts a new completion task.</remarks>
         public static Task WhenInitializedAsync() => s_initialization.Task;
 
@@ -221,6 +224,14 @@ namespace Saven
             else
                 s_initializedCallbacks += subscription.Invoke;
             return subscription;
+        }
+
+        static async Task InitializeAndWaitForLoadRecoveryAsync(Action applyConfiguration = null)
+        {
+            var saves = s_saves;
+            await InitializeCoreAsync(useAsync: true, applyConfiguration);
+            if (ReferenceEquals(saves, s_saves) && s_lifecycle != null)
+                await s_lifecycle.WaitForLoadRecoveryAsync();
         }
 
         static async Task InitializeCoreAsync(bool useAsync, Action applyConfiguration = null)
