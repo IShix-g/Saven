@@ -15,7 +15,10 @@ namespace Saven
         Conflict,
         CloudOnly,
         LocalOnly,
-        Reset
+        Reset,
+
+        /// <summary>The local save awaits load recovery. Sync status has not been compared.</summary>
+        RecoveryPending
     }
 
     // A single sidecar follows the logical save even when its data moves to Recovery.

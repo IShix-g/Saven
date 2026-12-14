@@ -363,6 +363,10 @@ namespace Saven
             Debug.LogWarning(pending ? message + " The save is pending." : message);
         }
 
+        internal void LogPendingLoadRecovery()
+            => Debug.LogWarning($"Saven: '{Path.GetFileName(_file.FilePath)}' is awaiting load recovery. " +
+                "Saving this model is blocked to protect the existing save. Call SavenManager.RecoverAsync() for standard load recovery.");
+
         internal void LogImportFailure(string operation, Exception error)
             => Debug.LogWarning($"Saven: Import failed for '{Path.GetFileName(_file.FilePath)}' while {operation}.\n{error}");
 

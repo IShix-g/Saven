@@ -285,7 +285,7 @@ namespace Saven.Tests
         [TestCase(true, false, false)]
         [TestCase(true, false, true)]
         [TestCase(true, true, false)]
-        public async Task DefaultPresenterRunsAfterSavesLoad(bool useAsync, bool importFails, bool retry)
+        public async Task ExplicitRecoveryRunsAfterSavesLoad(bool useAsync, bool importFails, bool retry)
         {
             const BindingFlags instanceFields = BindingFlags.Instance | BindingFlags.NonPublic;
             var presenter = new RecoveryPresenter();
@@ -314,17 +314,16 @@ namespace Saven.Tests
                 if (importFails)
                     registration.WithImporter(new FailingImporter());
                 var waiter = SavenManager.WhenInitializedAsync();
-                Task initialize = Task.CompletedTask;
                 if (useAsync)
-                    initialize = SavenManager.InitializeAsync(configuration);
+                    await SavenManager.InitializeAsync(configuration);
                 else
                     SavenManager.Initialize(configuration);
                 Assert.That(waiter.IsCompletedSuccessfully, Is.True);
-                Assert.That(initialize.IsCompleted, Is.EqualTo(!useAsync));
                 var state = SavenManager.GetState<NewData>();
                 Assert.That(state.Model.Coins, Is.EqualTo(3));
-                Assert.That(presenter.Calls, Is.Zero);
                 UnityEngine.Object.FindFirstObjectByType<SavenLifecycle>().SendMessage("Update");
+                Assert.That(presenter.Calls, Is.Zero);
+                var recovery = SavenManager.RecoverAsync();
                 Assert.That(presenter.Calls, Is.EqualTo(1));
                 Assert.That(File.ReadAllBytes(sourcePath), Is.EqualTo(original));
                 var reloaded = new TaskCompletionSource<bool>();
@@ -336,8 +335,8 @@ namespace Saven.Tests
                 }
                 presenter.Choice.SetResult(!retry);
                 Assert.That(await Task.WhenAny(reloaded.Task, Task.Delay(5000)), Is.SameAs(reloaded.Task));
-                Assert.That(await Task.WhenAny(initialize, Task.Delay(5000)), Is.SameAs(initialize));
-                await initialize;
+                Assert.That(await Task.WhenAny(recovery, Task.Delay(5000)), Is.SameAs(recovery));
+                await recovery;
                 Assert.That(state.LoadStatus, Is.EqualTo(retry ? SavenLoadStatus.Loaded : SavenLoadStatus.DefaultedAfterInvalidData));
                 Assert.That(store.TryLoad<NewData>(out var saved, out _), Is.True);
                 Assert.That(saved.Coins, Is.EqualTo(retry ? 42 : 3));

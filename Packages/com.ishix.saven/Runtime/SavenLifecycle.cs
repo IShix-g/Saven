@@ -17,19 +17,25 @@ namespace Saven
 
         readonly CancellationTokenSource _loadRecoveryCancellation = new();
         TaskCompletionSource<bool> _loadRecoveryCompletion;
-        bool _checkLoadRecovery;
-        bool _loadDialogActive;
+        bool _loadRecoveryPending;
 
         internal CancellationToken LoadRecoveryCancellation => _loadRecoveryCancellation.Token;
 
-        internal Task WaitForLoadRecoveryAsync()
+        internal Task RecoverAsync(SavenSettings settings)
         {
-            if (_settings == null || _settings.UsesGameManagedRecovery || _settings.DialogPresenter == null ||
-                _saves == null || !_saves.HasPendingLoadRecovery)
+            if (settings.DialogPresenter is not { } presenter)
+                throw new InvalidOperationException("Select a Dialog Presenter in Saven Settings before calling SavenManager.RecoverAsync().");
+
+            if (_loadRecoveryCompletion is { Task: { IsCompleted: false } } active)
+                return active.Task;
+            if (!_saves.HasPendingLoadRecovery)
                 return Task.CompletedTask;
 
-            _loadRecoveryCompletion ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            return _loadRecoveryCompletion.Task;
+            // Publish the shared task before calling the presenter, which may call back into Saven.
+            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _loadRecoveryCompletion = completion;
+            _ = ShowLoadRecoveryAsync(settings, presenter, completion);
+            return completion.Task;
         }
 
         float _elapsed;
@@ -97,7 +103,7 @@ namespace Saven
             host.SetActive(false);
             var lifecycle = host.AddComponent<SavenLifecycle>();
             lifecycle._saves = saves;
-            lifecycle._checkLoadRecovery = saves.HasPendingLoadRecovery;
+            lifecycle._loadRecoveryPending = saves.HasPendingLoadRecovery;
             lifecycle._settings = settings;
             lifecycle._getSaveOnPause = getSaveOnPause;
             lifecycle._beforePauseSave = beforePauseSave;
@@ -151,12 +157,6 @@ namespace Saven
             if (_paused || _saves == null)
                 return;
 
-            if (_checkLoadRecovery && !_saves.HasPendingLoadRecovery)
-            {
-                _checkLoadRecovery = false;
-                _loadRecoveryCompletion?.TrySetResult(true);
-            }
-
             if (_storageBlocked)
             {
                 if (_startupStorageNotice is not { IsCompleted: false })
@@ -164,15 +164,12 @@ namespace Saven
                 return;
             }
 
-            if (_checkLoadRecovery)
+            // While a load is pending, defer the startup warning and the automatic save timer.
+            if (_loadRecoveryPending)
             {
-                if (!_loadDialogActive && _settings != null && !_settings.UsesGameManagedRecovery &&
-                    _settings.DialogPresenter is { } presenter)
-                {
-                    _loadDialogActive = true;
-                    _ = ShowLoadRecoveryAsync(presenter);
-                }
-                return;
+                _loadRecoveryPending = _saves.HasPendingLoadRecovery;
+                if (_loadRecoveryPending)
+                    return;
             }
 
             if (!_checkedStartupStorage && Application.isFocused)
@@ -203,24 +200,23 @@ namespace Saven
                 SaveFromLifecycle(SavenSaveTrigger.AutoSave);
         }
 
-        async Task ShowLoadRecoveryAsync(ISavenDialogPresenter presenter)
+        async Task ShowLoadRecoveryAsync(SavenSettings settings, ISavenDialogPresenter presenter,
+            TaskCompletionSource<bool> completion)
         {
             var token = LoadRecoveryCancellation;
             try
             {
-                await _saves.ResolvePendingLoadsAsync(_ => _settings.ResolveDialogTexts(Application.systemLanguage)
+                await _saves.ResolvePendingLoadsAsync(_ => settings.ResolveDialogTexts(Application.systemLanguage)
                     .ConfirmRecoveryAsync(presenter, token), token);
+                completion.TrySetResult(true);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
+                completion.TrySetCanceled(token);
             }
             catch (Exception error)
             {
-                Debug.LogException(error, this);
-            }
-            finally
-            {
-                _loadDialogActive = false;
+                completion.TrySetException(error);
             }
         }
 

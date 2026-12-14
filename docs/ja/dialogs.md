@@ -7,11 +7,11 @@
 **Create Settings** で新規作成した場合は **UI Toolkit Prefab** が設定済みです。既存プロジェクトで表示されない場合は、次の項目を確認してください。
 
 1. **Window → Saven → Settings → Dialogs** を開きます。
-2. **Recovery Dialog Mode** を **Saven Default**（既定）にします。
+2. 保存に失敗したときも Saven の画面を自動表示する場合は、**Recovery Dialog Mode** を **Saven Default**（既定）にします。
 3. **Dialog Presenter** で **Canvas Prefab** か **UI Toolkit Prefab** を選びます。
 4. **Prefab** と **Dialog Texts** にアセットが入っていることを確認します。標準の文言は **DefaultDialogTexts** です。
 
-**Saven Default** で **Dialog Presenter** を設定している場合、`await SavenManager.InitializeAsync()` は、起動時に復旧が必要なセーブがすべて解決するまで待ちます。`Initialize()` と `WhenInitializedAsync()` は、読み込み時点で完了します。**Game Managed** の場合や **Dialog Presenter** が未設定の場合は、`InitializeAsync()` も復旧の選択を待たずに完了します。
+`Initialize()` と `InitializeAsync()` は読み込みと自動復旧を終えると完了します。読み込みの標準復旧画面を表示するには、初期化後に `await SavenManager.RecoverAsync()` を呼びます。**Saven Default** と **Game Managed** の両方で使用でき、**Dialog Presenter** の設定が必要です。
 
 [設定画面の例](settings.md#設定画面) では下部の **Dialogs** に **UI Toolkit Prefab** を選んでいます。表示だけを試すには [Dialog Test](#表示を確認する) を使います。
 
@@ -25,7 +25,7 @@
 | 保存中に容量が足りない | 空き容量が足りず、セーブできませんでした | もう一度セーブ |
 | どこにも書き込めない | セーブできませんでした | もう一度セーブ |
 | 再試行にも失敗した | 同じダイアログに選択肢を追加 | もう一度セーブ / セーブせずに続ける |
-| セーブを読めず、復旧もできない | セーブデータを読み込めませんでした | もう一度読み込む / はじめから遊ぶ |
+| 自動復旧できないセーブがあり、`RecoverAsync()` を呼んだ | セーブデータを読み込めませんでした | もう一度読み込む / はじめから遊ぶ |
 
 <img src="../images/dialog-recovery.webp" alt="復旧できなかったときのダイアログ" width="500">
 
@@ -35,9 +35,11 @@
 
 読み込めなかったセーブには初期データを用意し、`LoadStatus` が `RecoveryPending` になります。壊れたファイルは上書きされず、そのモデルの保存・リセット・一括保存は、復旧が完了するまで止まります。
 
-- **もう一度読み込む**：その場で読み込みをやり直します。
-- **はじめから遊ぶ**：元のファイルを `CorruptSaves/<ID>/` に移してから、初期データで新しいセーブを作ります。結果は `GetState<T>().LoadStatus` が `DefaultedAfterInvalidData` になります。
-- 退避や書き込みに失敗した場合も、保護したまま再びダイアログを出します。
+初期化後のメインスレッドで `await SavenManager.RecoverAsync()` を呼んでください。復旧待ちがなければ即時に完了し、残っていればすべて解決するまで待ちます。複数回呼ぶと進行中の同じ処理を待ちます。Lifecycle が破棄されると、待機中の呼び出しはすべてキャンセルされます。Presenter が未設定なら、復旧待ちの有無にかかわらず `InvalidOperationException` が発生します。[先にクラウドから復元する方法](cloud-save.md#読み込みに失敗したセーブを復元する)
+
+- **もう一度読み込む** — その場で読み込みをやり直します。失敗して復旧待ちが続く間は、次の選択を待ちます。
+- **はじめから遊ぶ** — 元のファイルを `CorruptSaves/<ID>/` に移してから、初期データで新しいセーブを作ります。結果は `GetState<T>().LoadStatus` が `DefaultedAfterInvalidData` になります。
+- 退避や書き込みに失敗した場合はエラーが返り、保護は続きます。問題を解消して `RecoverAsync()` をもう一度呼べます。
 - 復旧で `Model` が差し替わると `SaveState<T>.Reloaded` が呼ばれます。
 
 ## プレイ中に保存できなかったとき
@@ -60,7 +62,7 @@
 
 | 設定 | 初期値 | 内容 |
 | --- | --- | --- |
-| Dialogs → Recovery Dialog Mode | Saven Default | Saven の画面を使うか、ゲーム独自の画面を使うか |
+| Dialogs → Recovery Dialog Mode | Saven Default | 保存失敗時の画面を Saven が自動表示するか、ゲームが扱うか |
 | Dialogs → Dialog Presenter | UI Toolkit Prefab | Canvas Prefab / UI Toolkit Prefab |
 | Dialogs → Startup Space Warning | オン | 起動時の空き容量の案内 |
 | Save Settings → Startup Space | 50 MB | 案内を出す空き容量の基準。`0` で無効 |
@@ -68,7 +70,7 @@
 
 ## ゲーム独自の画面を出す
 
-**Recovery Dialog Mode** を **Game Managed** にすると、読み込み・保存の復旧画面をゲーム側で表示できます。[起動時の空き容量案内](save-recovery.md#起動時の空き容量案内) は別設定です。案内もゲーム側で行う場合は **Startup Space Warning** をオフにします。
+保存失敗時の復旧画面をゲーム側で表示するには **Recovery Dialog Mode** を **Game Managed** にします。読み込みの選択を渡す `RecoverLoadAsync<T>()` も使えます。[起動時の空き容量案内](save-recovery.md#起動時の空き容量案内) は別設定です。案内もゲーム側で行う場合は **Startup Space Warning** をオフにします。
 
 **起動時**は、初期化の後にモデルごとの状態を調べ、プレイヤーの選択を渡します。
 

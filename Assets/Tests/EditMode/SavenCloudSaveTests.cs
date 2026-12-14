@@ -409,6 +409,44 @@ namespace Saven.Tests
         }
 
         [Test]
+        public async Task RecoveryPendingBlocksSyncEvenWhenTheLocalHeaderCanBeRead()
+        {
+            var binary = await MakeBinary();
+            var store = CreateStore("target", encrypted: true);
+            var writer = Open(store);
+            writer.Get<Progress>().Coins = 18;
+            await writer.SaveAsync<Progress>();
+            Assert.That(writer.TryGetCloudSaveBinary<Progress>(out var shared), Is.True);
+            Assert.That(writer.MarkCloudSynced<Progress>(shared), Is.True);
+            await writer.SaveAsync<Progress>();
+            var localMetadata = LocalMetadata(writer);
+            // Keep the authenticated header intact but make the body unreadable in both candidates.
+            File.WriteAllBytes(store.FilePath, File.ReadAllBytes(store.FilePath)[..^1]);
+            File.WriteAllBytes(store.BackupFilePath, File.ReadAllBytes(store.BackupFilePath)[..^1]);
+            var before = CaptureFiles();
+
+            var target = Open(store);
+            Assert.That(target.GetState<Progress>().LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveryPending));
+            Assert.That(LocalMetadata(target), Is.EqualTo(localMetadata));
+            Assert.That(target.Get<Progress>().Coins, Is.Zero);
+            target.Get<Progress>().Coins = 99;
+            Assert.That(target.GetCloudSyncStatus<Progress>(binary), Is.EqualTo(SavenCloudSyncStatus.RecoveryPending));
+            Assert.That(target.GetCloudSyncStatus<Progress>(null), Is.EqualTo(SavenCloudSyncStatus.RecoveryPending));
+            Assert.That(target.TryGetCloudSaveBinary<Progress>(out var unavailable), Is.False);
+            Assert.That(unavailable, Is.Null);
+            Assert.That(target.MarkCloudSynced<Progress>(binary), Is.False);
+            Assert.That(target.MarkCloudSynced<Progress>(null), Is.False);
+            Assert.That(target.ReadCloudSave<Progress>(binary).Model.Coins, Is.EqualTo(42));
+            Assert.That(CaptureFiles(), Is.EqualTo(before));
+
+            await target.RestoreFromCloudBinaryAsync<Progress>(binary);
+            Assert.That(target.GetState<Progress>().PendingLoadError, Is.Null);
+            Assert.That(target.Get<Progress>().Coins, Is.EqualTo(42));
+            Assert.That(target.GetCloudSyncStatus<Progress>(binary), Is.EqualTo(SavenCloudSyncStatus.InSync));
+            Assert.That(LocalMetadata(target), Is.EqualTo(ReadMetadata(binary)));
+        }
+
+        [Test]
         public async Task ExportsTheBackupSelectedByLoadRecovery()
         {
             var store = CreateStore("source", encrypted: true);

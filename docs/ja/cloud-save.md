@@ -39,9 +39,30 @@ else if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.Local
 }
 ```
 
-この例で `Conflict` が返った場合は、[競合を解決する](#競合を解決する) を参照してください。`Reset` が返った場合は、[リセット後の扱い](#同期点とリセット) を参照してください。旧形式も扱う場合は、状態を判定する前に [形式を確認](#旧形式のクラウドデータから引っ越す) します。
+この例で `RecoveryPending` が返った場合は、[読み込みに失敗したセーブの復元](#読み込みに失敗したセーブを復元する)を参照してください。`Conflict` が返った場合は、[競合を解決する](#競合を解決する) を参照してください。`Reset` が返った場合は、[リセット後の扱い](#同期点とリセット) を参照してください。旧形式も扱う場合は、状態を判定する前に [形式を確認](#旧形式のクラウドデータから引っ越す) します。
 
-### テスト用データで同期を確認する
+## 読み込みに失敗したセーブを復元する
+
+初期化を終えた後、標準の復旧ダイアログを呼ぶ前にクラウド復元を試せます。読み込みに失敗した型は、ローカルのヘッダーを読める場合でも `GetCloudSyncStatus<T>()` が `RecoveryPending` を返します。`TryGetCloudSaveBinary<T>()` は `false` と `null` を返し、`MarkCloudSynced<T>()` は `false` を返して同期点を維持します。ほかの型は通常どおり同期できます。
+
+クラウドにセーブがあれば、復旧待ちの型でも `ReadCloudSave<T>()` で中身を確認でき、既存の復元 API で採用できます。バイナリからの復元に成功すると、保存回数と UTC の保存時刻を引き継いで対象の復旧待ちを解除します。復元に失敗した場合は保護が続きます。
+
+```csharp
+await SavenManager.InitializeAsync();
+
+var cloudBinary = await cloud.DownloadAsync(); // データなしと確認した場合は null、通信失敗は例外
+if (cloudBinary != null && SavenManager.GetCloudSyncStatus<PlayerProgress>(cloudBinary)
+    == SavenCloudSyncStatus.RecoveryPending)
+{
+    await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(cloudBinary);
+}
+
+await SavenManager.RecoverAsync(); // Dialog Presenter を設定しておく
+```
+
+複数の型を扱う場合は、ダイアログを呼ぶ前に対象ごとの復元を試します。`RecoverAsync()` は未解決の型だけを表示します。通信エラーや復元エラーの場合は、ゲーム側で再試行するか、標準復旧に進むかを選びます。通信失敗とクラウドにデータがない場合を区別し、新規開始はプレイヤーの明示的な選択で行います。[標準ダイアログの設定](dialogs.md#使えるようにする)
+
+## テスト用データで同期を確認する
 
 1. クラウドにデータのないテスト用アカウントで、端末 A にだけ進行を保存します。同期時に `LocalOnly` となり、送信と同期点の記録が成功することを確認します。
 2. 新しい端末 B で初期化し、ローカルに保存する前に同じアカウントで同期します。`CloudOnly` の復元後に `SavenManager.Get<PlayerProgress>().level` を取得し、端末 A と同じ値になったか確認します。
@@ -59,6 +80,7 @@ else if ((status is SavenCloudSyncStatus.LocalOnly or SavenCloudSyncStatus.Local
 | `CloudAhead` / `CloudOnly` | クラウドだけが同期点から変わったか、ローカルにデータがありません。復元します。 |
 | `Conflict` | 両方が同期点から変わった場合、両方にセーブがあり同期点がない場合、または中断された復元で一致を確認できない場合です。アプリ側で採用するセーブを決めてください。[競合を解決する](#競合を解決する) |
 | `Reset` | ローカルを意図的に消去した状態です。新しい進行を送るか、明示的にクラウドから復元するかを決めてください。 |
+| `RecoveryPending` | ローカルの読み込みに失敗し、復旧を待っています。同期の比較と送信を止め、利用できるクラウドセーブを確認して復元できます。 |
 
 ## 競合を解決する
 
@@ -123,7 +145,7 @@ if (status == SavenCloudSyncStatus.Conflict && cloudBinary != null
 
 ## アップロード
 
-`TryGetCloudSaveBinary<T>` は、型ごとに最後に保存に成功したバイナリを返します。保存がまだなければ `false` が返ります。直前の保存を送る場合は、成功した `SaveCompleted` の通知内か、`SaveAsync<T>` の完了後にバイナリを取得してください。
+`TryGetCloudSaveBinary<T>` は、型ごとに最後に保存に成功したバイナリを返します。保存がまだない場合や対象の型が復旧待ちの場合は、`false` と `null` が返ります。直前の保存を送る場合は、成功した `SaveCompleted` の通知内か、`SaveAsync<T>` の完了後にバイナリを取得してください。
 
 クラウド SDK がアップロード成功を確認したら、取得した元の配列を変更せず `MarkCloudSynced<T>` に渡します。送信中にローカルが保存されても、同期点には送った時点の識別子が記録されます。同じ型のアップロードは、送信と確認が順番どおりに完了するよう直列化してください。
 

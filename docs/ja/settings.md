@@ -39,7 +39,7 @@
 | Pause on Save Error | オン | 保存できないときにゲーム内時間を止める | [ダイアログ](dialogs.md#設定) |
 | Startup Space | 50 MB | 起動時に空き容量を案内する基準 | [ダイアログ](dialogs.md#設定) |
 | Startup Space Warning | オン | 起動時に空き容量の不足を案内する | [表示条件](save-recovery.md#起動時の空き容量案内) |
-| Recovery Dialog Mode | Saven Default | 復旧画面を Saven とゲームのどちらが出すか | [ダイアログ](dialogs.md) |
+| Recovery Dialog Mode | Saven Default | 保存失敗時の画面を Saven が自動表示するか、ゲームが扱うか | [ダイアログ](dialogs.md) |
 | Dialog Presenter | UI Toolkit Prefab | ダイアログの表示方法 | [ダイアログ](dialogs.md) |
 
 コードから設定を読む場合は `SavenSettings.LoadFromResources()` を使います。アセットがなければ `null` を返します。

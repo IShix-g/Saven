@@ -12,7 +12,7 @@
 
 ## 起動時の読み込み
 
-セーブを読み込めたら、その進行で始めます。セーブがなければ、初期データを用意します。読み込めないセーブを自動で復旧できなかったときは、初期データを用意し、復旧が完了するまで対象の保存を止めます。
+セーブを読み込めたら、その進行で始めます。セーブがなければ、初期データを用意します。読み込めないセーブを自動で復旧できなかったときは、初期データを用意して初期化を完了し、復旧が済むまで対象の保存を止めます。ゲーム側は先にクラウドから復元を試すか、`RecoverAsync()` を呼んで残ったセーブに標準ダイアログを表示できます。
 
 ```mermaid
 flowchart LR
@@ -22,7 +22,8 @@ flowchart LR
     prepare -->|成功| first_run["初期データで開始"]
     prepare -->|失敗| failed["初期データの作成失敗をゲーム側へ通知"]
     load -->|復旧できない| protected["初期データを用意・保存を保護"]
-    protected --> dialog["ダイアログを表示<br/>セーブデータを読み込めませんでした"]
+    protected -->|クラウドから復元できた| ready
+    protected -->|ゲームが RecoverAsync を呼ぶ| dialog["ダイアログを表示<br/>セーブデータを読み込めませんでした"]
     dialog --> reset_button[/"ユーザー操作<br/>「はじめから遊ぶ」を押す"/]
     dialog --> retry_button[/"ユーザー操作<br/>「もう一度読み込む」を押す"/]
     retry_button --> start
@@ -85,9 +86,8 @@ Android・iOS では、**Startup Space Warning** をオンにして **Dialog Pre
 
 ### Unity での設定
 
-- **Window → Saven → Settings → Dialogs** の **Recovery Dialog Mode** は、読み込み・保存に失敗したときに、誰が復旧画面を出してプレイヤーの選択を受け取るかを決めます。
-  - **Saven Default（既定）** で **Dialog Presenter** を設定すると、`InitializeAsync()` はすべての復旧が完了するまで待ちます。`Initialize()` と `WhenInitializedAsync()` は読み込み時点で完了します。Presenter が未設定の場合は `InitializeAsync()` も読み込み時点で完了し、ゲーム側で復旧するまで保護を維持します。
-  - **Game Managed** では、読み込み時点で初期化が完了します。ゲーム側で独自の復旧画面を表示し、選ばれた操作を Saven の API に渡します。[ゲーム側で復旧画面を出す](dialogs.md#ゲーム独自の画面を出す)
+- **Window → Saven → Settings → Dialogs** の **Recovery Dialog Mode** は、保存失敗時の画面を Saven が自動表示するか、ゲームが扱うかを決めます。
+- 読み込みの標準復旧は、どちらのモードでも `RecoverAsync()` を呼びます。**Dialog Presenter** を設定すると、初期化済みの未解決セーブにだけ表示できます。Presenter が未設定でも、復旧するまでセーブの保護は続きます。[標準の復旧画面](dialogs.md#起動時に読み込めなかったとき) · [ゲーム独自の復旧画面](dialogs.md#ゲーム独自の画面を出す)
 - **Save Settings → Pause on Save Error** でゲーム内時間の停止をオン・オフできます。図は既定のオンの動作です。オフでもダイアログと再試行は動作します。
 - **Dialogs → Startup Space Warning** で起動時の案内をオン・オフできます。既定はオンで、表示には **Dialog Presenter** が必要です。**Save Settings → Startup Space** の既定値は 50 MB です。`0` でも案内を無効にできます。既存セーブの書き直しに設定値より多くの容量が必要と見込まれる場合は、その容量を基準にします。案内中もゲーム内時間と保存処理は動作します。
 

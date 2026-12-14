@@ -113,8 +113,8 @@ public sealed class ImportLegacyJson : ISavenAsyncImporter<PlayerProgress>
 
 - 旧データの読み込み・変換・保存に失敗すると、初期データを用意して `LoadStatus` が `RecoveryPending` になり、そのモデルの保存は止まります。
 - ファイル名・処理段階・例外を Unity Console に記録します。
-- Saven Default で Dialog Presenter を設定していれば、「もう一度読み込む」「はじめから遊ぶ」を表示します。「もう一度読み込む」では旧データの取得からやり直します。[`InitializeAsync()` の完了条件](getting-started.md#同期と非同期の初期化)
-- Game Managed の場合は `SavenManager.RecoverLoadAsync<T>()` で選択を渡します。[ゲーム独自の画面を出す](dialogs.md#ゲーム独自の画面を出す)
+- **Dialog Presenter** を設定し、初期化後に `await SavenManager.RecoverAsync()` を呼ぶと、「もう一度読み込む」「はじめから遊ぶ」を表示します。「もう一度読み込む」では旧データの取得からやり直します。[`InitializeAsync()` の完了条件](getting-started.md#同期と非同期の初期化)
+- ゲーム独自の画面では `SavenManager.RecoverLoadAsync<T>()` で選択を渡します。[ゲーム独自の画面を出す](dialogs.md#ゲーム独自の画面を出す)
 
 ## 注意
 

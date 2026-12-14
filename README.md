@@ -99,7 +99,7 @@ SavenManager.Save<PlayerProgress>();
 
 - **値を取得する** — `Get<T>()` はメモリ上のモデルへの参照を返します。毎回ファイルを読む処理はありません。リセット・復旧・クラウド復元の後はモデルが入れ替わるので、取得し直してください。
 - **保存の完了を待つ** — `Save<T>()` は通常、書き込みの完了を待たずに戻ります。保存後にシーンを切り替える場合は [`await SaveAsync<T>()`](docs/ja/getting-started.md#saveasync-で完了を待つ) を使います。
-- **復旧待ちを確認する** — 同期の `Initialize()` は、自動復旧できないセーブに初期データを用意して戻ります。元のセーブを上書きしないよう、[復旧待ち](docs/ja/getting-started.md#セーブが壊れていたとき) のモデルは保存できません。標準の復旧ダイアログで選択を待ってから進む場合は、[`InitializeAsync()`](docs/ja/getting-started.md#同期と非同期の初期化) を使います。
+- **復旧待ちを確認する** — `Initialize()` と `InitializeAsync()` は、読み込みと自動復旧を終えると完了します。復旧待ちのモデルは初期データを参照でき、元のセーブは保存やクラウド送信から保護されます。**Dialog Presenter** を設定し、初期化後に `await SavenManager.RecoverAsync()` を呼ぶと、未解決のセーブだけに [標準の復旧ダイアログ](docs/ja/dialogs.md#起動時に読み込めなかったとき) を表示します。[クラウドからの復元](docs/ja/cloud-save.md#読み込みに失敗したセーブを復元する) は先に試せます。
 
 ## Save File Viewer
 

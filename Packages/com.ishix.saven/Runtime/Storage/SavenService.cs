@@ -178,6 +178,7 @@ namespace Saven
         }
 
         /// <summary>Persists a downloaded model as a new local save and publishes it after the write succeeds.</summary>
+        /// <remarks>Successful restoration clears pending load recovery for this model.</remarks>
         public Task RestoreFromCloudAsync<T>(T model) where T : class
         {
             if (model == null)
@@ -188,7 +189,8 @@ namespace Saven
         }
 
         /// <summary>Restores the original cloud binary and records its identity as the last shared save.</summary>
-        /// <remarks>Call on the game thread. Changes to the comparison model do not affect the restored save.</remarks>
+        /// <remarks>Call on the game thread. Changes to the comparison model do not affect the restored save.
+        /// Successful restoration retains the binary's save count and UTC timestamp and clears pending load recovery.</remarks>
         public Task RestoreFromCloudAsync<T>(SavenCloudSave<T> cloudSave) where T : class
         {
             if (cloudSave == null)
@@ -197,7 +199,8 @@ namespace Saven
         }
 
         /// <summary>Validates and restores a cloud binary, recording its identity as the last shared save.</summary>
-        /// <remarks>Call on the game thread. Publishes the replacement model through SaveState.Reloaded after both writes.</remarks>
+        /// <remarks>Call on the game thread. Publishes the replacement model through SaveState.Reloaded after both writes.
+        /// Successful restoration retains the binary's save count and UTC timestamp and clears pending load recovery.</remarks>
         public Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
         {
             if (binary == null)
@@ -213,7 +216,8 @@ namespace Saven
         /// <summary>Validates a cloud binary and reads its model, save count and UTC timestamp.</summary>
         /// <remarks>
         /// Call on the game thread after initialization. Applies the registered schema migration and leaves
-        /// the local model, files and sync point untouched. Invalid or unsupported binaries report exceptions.
+        /// the local model, files and sync point untouched. Available while the model is awaiting load recovery.
+        /// Invalid or unsupported binaries report exceptions.
         /// </remarks>
         public SavenCloudSave<T> ReadCloudSave<T>(byte[] binary) where T : class
         {
@@ -226,26 +230,44 @@ namespace Saven
         }
 
         /// <summary>Exports the latest committed save as an unencrypted, portable binary.</summary>
-        /// <remarks>Call on the game thread. Returns false when there is no local save.
-        /// An unreadable local save reports a read error.</remarks>
+        /// <remarks>Call on the game thread. Returns false with a null binary when there is no local save or
+        /// the model is awaiting load recovery. Other local read failures report exceptions.</remarks>
         public bool TryGetCloudSaveBinary<T>(out byte[] binary) where T : class
-            => GetEntry<T>().Store.TryGetCloudSaveBinary<T>(out binary);
+        {
+            var entry = GetEntry<T>();
+            if (entry.PendingLoadError != null)
+            {
+                binary = null;
+                return false;
+            }
+            return entry.Store.TryGetCloudSaveBinary<T>(out binary);
+        }
 
         /// <summary>Compares the committed local and cloud saves with the last confirmed shared save.</summary>
         /// <param name="cloudBinary">A Saven cloud binary, or null when the cloud has no data.</param>
-        /// <remarks>Call on the game thread. Invalid or unsupported binaries and file read failures report exceptions.</remarks>
+        /// <remarks>Call on the game thread. Returns <see cref="SavenCloudSyncStatus.RecoveryPending"/> without
+        /// comparing saves while the model is awaiting load recovery. Otherwise, invalid or unsupported
+        /// binaries and file read failures report exceptions.</remarks>
         public SavenCloudSyncStatus GetCloudSyncStatus<T>(byte[] cloudBinary) where T : class
-            => GetEntry<T>().Store.GetCloudSyncStatus<T>(cloudBinary);
+        {
+            var entry = GetEntry<T>();
+            return entry.PendingLoadError != null ? SavenCloudSyncStatus.RecoveryPending
+                : entry.Store.GetCloudSyncStatus<T>(cloudBinary);
+        }
 
         /// <summary>Records the identity of a successfully uploaded Saven binary as the last shared save.</summary>
         /// <remarks>Call on the game thread after the cloud confirms the upload. Keep the original array from
         /// TryGetCloudSaveBinary. After a Reset, only arrays exported from this service since that Reset can be
-        /// confirmed. A stale or unrecognized export returns false. Invalid binaries and file errors report exceptions.</remarks>
+        /// confirmed. A stale or unrecognized export returns false. When the model is awaiting load recovery,
+        /// returns false and leaves the sync record unchanged. Other invalid binaries and file errors report exceptions.</remarks>
         public bool MarkCloudSynced<T>(byte[] uploadedBinary) where T : class
         {
+            var entry = GetEntry<T>();
+            if (entry.PendingLoadError != null)
+                return false;
             if (uploadedBinary == null)
                 throw new ArgumentNullException(nameof(uploadedBinary));
-            return GetEntry<T>().Store.MarkCloudSynced<T>(uploadedBinary);
+            return entry.Store.MarkCloudSynced<T>(uploadedBinary);
         }
 
         /// <inheritdoc cref="SaveStore.TryGetSaveMetadata"/>
@@ -636,8 +658,11 @@ namespace Saven
                     State.ApplyReload(status, model);
                 else
                 {
+                    var becamePending = status == SavenLoadStatus.RecoveryPending && State.LoadStatus != status;
                     State.Model = status == SavenLoadStatus.RecoveryPending ? State.Model ?? PrepareModel(null) : model;
                     State.LoadStatus = status;
+                    if (becamePending)
+                        Store.LogPendingLoadRecovery();
                 }
             }
 

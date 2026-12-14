@@ -25,7 +25,7 @@
 
 `SavenManager.Initialize()` は同期で終わります。VContainer の `Configure()`、Reflex の `InstallBindings()` の中で初期化して、そのまま登録できます。起動用のシーンは要りません。
 
-自動復旧できない場合も初期化は初期データで完了します。[復旧ダイアログ](dialogs.md) を使うには Dialog Presenter を設定してください。
+自動復旧できない場合も初期化は初期データで完了します。[復旧ダイアログ](dialogs.md) を使うには **Dialog Presenter** を設定し、初期化後に `await SavenManager.RecoverAsync()` を呼びます。
 
 セーブの登録と初期化は `GameSaves` にまとめます。初回だけ `SavenManager.Initialize()` を呼び、シーンの再読み込みや別のスコープからの呼び出しでは、初期化済みのサービスを返します。
 
