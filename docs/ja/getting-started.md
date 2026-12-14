@@ -263,7 +263,7 @@ await SavenManager.RecoverAsync();
 
 1. ビルドのシーンリストに、起動用の `Loading` を先頭にして、次に `Game` を追加します。
 2. `Loading` シーンのルートに空の GameObject を作り、次の `LoadObject.cs` をアタッチします。子にロード画面用の Canvas を置き、**Render Mode** を **Screen Space - Overlay** にします。
-3. [標準の復旧ダイアログ](dialogs.md#使えるようにする)を有効にします。この例では復旧待ちの間、ゲームシーンに進みません。ロード画面がダイアログの表示や操作を妨げないようにしてください。
+3. [標準の復旧ダイアログ](dialogs.md#使えるようにする)の手順で **Dialog Presenter** を設定します。この例では `RecoverAsync()` ですべての復旧が終わるまで待ってから、ゲームシーンに進みます。ロード画面がダイアログの表示や操作を妨げないようにしてください。
 
 ```csharp
 using Saven;
@@ -286,6 +286,7 @@ public sealed class LoadObject : MonoBehaviour
 
         SavenManager.Register<PlayerProgress>("progress.dat");
         await SavenManager.InitializeAsync();
+        await SavenManager.RecoverAsync();
 
         await SceneManager.LoadSceneAsync("Game", LoadSceneMode.Single);
 
