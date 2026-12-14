@@ -912,8 +912,14 @@ namespace Saven.Tests
             => CheckRecoveryCompletedOutsideDialog(SavenRecoveryDialogMode.GameManaged,
                 presenter => presenter.Fail(new InvalidOperationException("The old presenter failed after cancellation.")));
 
+        [UnityTest]
+        public IEnumerator PresenterFailureBeforeUpdateDoesNotReplaceSuccessfulExternalRecovery()
+            => CheckRecoveryCompletedOutsideDialog(SavenRecoveryDialogMode.GameManaged,
+                presenter => presenter.Fail(new InvalidOperationException("The presenter failed before Update.")),
+                finishBeforeUpdate: true);
+
         static IEnumerator CheckRecoveryCompletedOutsideDialog(SavenRecoveryDialogMode mode,
-            Action<ControlledLoadRecoveryPresenter> finishOldDialog)
+            Action<ControlledLoadRecoveryPresenter> finishOldDialog, bool finishBeforeUpdate = false)
         {
             var presenter = new ControlledLoadRecoveryPresenter { HonorCancellation = false };
             var settings = UseRecoverySettings(presenter, mode, verifyAfterSave: false);
@@ -942,9 +948,16 @@ namespace Saven.Tests
                 Assert.That(SavenManager.HasPendingLoadRecovery, Is.True);
                 Assert.That(recovery.IsCompleted, Is.False);
 
+                if (finishBeforeUpdate)
+                    Object.FindFirstObjectByType<SavenLifecycle>().enabled = false;
                 var startOver = SavenManager.RecoverLoadAsync<SecondModel>(SavenLoadRecoveryAction.StartOver);
                 yield return WaitForLoadRecoveryStep(() => startOver.IsCompleted, "Game-managed load recovery did not finish.");
                 Assert.That(startOver.GetAwaiter().GetResult(), Is.True);
+                if (finishBeforeUpdate)
+                {
+                    Assert.That(recovery.IsCompleted, Is.False);
+                    finishOldDialog(presenter);
+                }
                 yield return WaitForLoadRecoveryStep(() => recovery.IsCompleted && secondCaller.IsCompleted,
                     "External recovery did not release both callers before the old dialog answered.");
                 Assert.That(recovery.IsCompletedSuccessfully && secondCaller.IsCompletedSuccessfully, Is.True);
@@ -953,7 +966,8 @@ namespace Saven.Tests
 
                 var restoredFile = File.ReadAllBytes(firstStore.FilePath);
                 var newFile = File.ReadAllBytes(secondStore.FilePath);
-                finishOldDialog(presenter);
+                if (!finishBeforeUpdate)
+                    finishOldDialog(presenter);
                 yield return null;
                 yield return null;
                 Assert.That(recovery.IsCompletedSuccessfully, Is.True);

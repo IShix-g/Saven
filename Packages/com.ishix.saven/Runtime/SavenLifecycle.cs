@@ -168,12 +168,8 @@ namespace Saven
             if (_saves == null)
                 return;
 
-            // A cloud restore or a game-managed choice can resolve the last save while the dialog awaits input.
-            if (_loadRecovery is { } recovery && !_saves.HasPendingLoadRecovery)
-            {
-                recovery.Completion.TrySetResult(true);
-                CancelLoadRecoveryDialog(recovery);
-            }
+            if (_loadRecovery is { } recovery)
+                CompleteResolvedLoadRecovery(recovery);
 
             if (_paused || _saves == null)
                 return;
@@ -227,8 +223,7 @@ namespace Saven
             var token = recovery.DialogCancellation.Token;
             try
             {
-                await _saves.ResolvePendingLoadsAsync(_ => settings.ResolveDialogTexts(Application.systemLanguage)
-                    .ConfirmRecoveryAsync(presenter, token), token);
+                await _saves.ResolvePendingLoadsAsync(ConfirmAsync, token);
                 recovery.Completion.TrySetResult(true);
             }
             catch (Exception error)
@@ -243,6 +238,29 @@ namespace Saven
                     recovery.DialogCancellation.Dispose();
                 }
             }
+
+            async Task<bool> ConfirmAsync(Exception _)
+            {
+                try
+                {
+                    return await settings.ResolveDialogTexts(Application.systemLanguage).ConfirmRecoveryAsync(presenter, token);
+                }
+                catch
+                {
+                    // The presenter can fail after an external recovery, before the next Update observes it.
+                    CompleteResolvedLoadRecovery(recovery);
+                    throw;
+                }
+            }
+        }
+
+        void CompleteResolvedLoadRecovery(LoadRecovery recovery)
+        {
+            if (!ReferenceEquals(_loadRecovery, recovery) || _saves == null || _saves.HasPendingLoadRecovery)
+                return;
+
+            recovery.Completion.TrySetResult(true);
+            CancelLoadRecoveryDialog(recovery);
         }
 
         void CancelLoadRecoveryDialog(LoadRecovery recovery)
