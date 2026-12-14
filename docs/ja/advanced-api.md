@@ -1,6 +1,6 @@
 # 低レベル API
 
-`SavenManager` を使わず、保存と読み込みのタイミングを自分で管理したい場合の API です。通常は [SavenManager](getting-started.md) を使ってください。
+`SavenManager` を使わず、保存と読み込みのタイミングを自分で管理したい場合の API です。たとえば [DI のテスト](di.md#edit-mode-テスト) で、Saven Settings に依存せずに保存先や保存形式を指定したいときに使えます。ゲームでは通常、[SavenManager](getting-started.md) を使ってください。
 
 | API | 役割 |
 | --- | --- |
@@ -142,7 +142,7 @@ var (status, loaded) = await saves.InitializeWithRecoveryAsync(
 - 定期保存の成否は `SaveCompleted`、失敗の原因は `SaveFailed` で受け取ります。上の例ではセッションを作成した後に購読し、コンポーネントの破棄時に解除します。
 - 画面遷移などで保存を要求し、その完了を待つときは `try` / `catch` 内で `await session.RequestSaveAsync()` を使います。書き込み中の手動保存要求は次の 1 回にまとめられ、失敗した場合は `await` から原因の例外を受け取れます。
 
-再生中は通常、シリアライズと暗号化をゲームスレッドで、ファイルの書き込みをワーカースレッドで行います。WebGL Player などでは同期書き込みになります。
+再生中は通常、シリアライズと暗号化をゲームスレッドで、ファイルの書き込みをワーカースレッドで行います。WebGL 向けのビルドなどでは同期書き込みになります。
 
 ## バックグラウンド移行時の保存
 

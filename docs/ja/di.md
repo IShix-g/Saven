@@ -4,7 +4,7 @@
 
 | コンテナ | 対応バージョン | 名前空間 |
 | --- | --- | --- |
-| VContainer | — | `Saven.Integrations.VContainer` |
+| VContainer | 1.19.0 以降 | `Saven.Integrations.VContainer` |
 | Reflex | 14.5.0 以降 | `Saven.Integrations.Reflex` |
 
 パッケージがプロジェクトにあれば、連携コードが自動で有効になります。独自の asmdef を使う場合は、`Saven` とコンテナのアセンブリ（`VContainer` / `Reflex`）を参照に追加してください。

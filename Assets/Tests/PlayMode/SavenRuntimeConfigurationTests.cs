@@ -141,7 +141,7 @@ namespace Saven.Tests
                     ? await ObserveFailure(SavenManager.InitializeAsync(configuration))
                     : Assert.Throws<InvalidOperationException>(() => SavenManager.Initialize(configuration));
                 Assert.That(error, Is.TypeOf<InvalidOperationException>());
-                Assert.That(error.Message, Does.Contain(encryptLocalSaves ? "Encrypt Saves" : "65536"));
+                Assert.That(error.Message, Does.Contain(encryptLocalSaves ? "Encrypt Local Saves" : "65536"));
                 Assert.That(ready.Exception?.GetBaseException(), Is.SameAs(error));
                 Assert.That(factoryCalls, Is.EqualTo(encryptLocalSaves ? 0 : 1));
                 Assert.That(protector.CallSites, Is.Empty);

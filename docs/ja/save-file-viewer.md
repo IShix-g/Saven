@@ -23,7 +23,7 @@ Viewer は Editor で読み込み・保存に成功したファイルを `Assets
 ## 編集する
 
 1. ツールバー右端の鍵が閉じている場合は、クリックしてロックを解除します。
-2. 変更したい値をクリックして編集します。**Edit Mode** をオンにする必要はありません。
+2. 変更したい値をクリックして編集します。
 3. **Save** を押して上書きします。
 
 <img src="../images/viewer-edit.gif" alt="Save File Viewer でフィールドを検索し、値を編集する様子" width="500">
@@ -61,7 +61,7 @@ Viewer は Editor で読み込み・保存に成功したファイルを `Assets
 
 ### コードから作る
 
-Play 中の好きなタイミングで、メインスレッドから呼べます。Player では何もせず、すぐに完了します。
+Play 中の好きなタイミングで、メインスレッドから呼べます。ビルドしたアプリ（Player）では何もせず、すぐに完了します。
 
 ```csharp
 await SavenManager.SaveSnapshotAsyncOnEditor<PlayerProgress>("ボス戦直前");

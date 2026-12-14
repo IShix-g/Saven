@@ -80,7 +80,7 @@ flowchart LR
 
 ## 起動時の空き容量案内
 
-Android・iOS では、**Startup Space Warning** をオンにして **Dialog Presenter** を設定すると、起動時に空き容量を一度確認します。空き容量が少ないと **「空き容量が少なくなっています」** と表示します。プレイヤーは **OK** で案内を閉じ、そのままプレイできます。
+Android・iOS では、**Show Startup Storage Warning** をオンにして **Dialog Presenter** を設定すると、起動時に空き容量を一度確認します。空き容量が少ないと **「空き容量が少なくなっています」** と表示します。プレイヤーは **OK** で案内を閉じ、そのままプレイできます。
 
 ## 設定と実装の補足
 
@@ -88,13 +88,13 @@ Android・iOS では、**Startup Space Warning** をオンにして **Dialog Pre
 
 - **Window → Saven → Settings → Dialogs** の **Recovery Dialog Mode** は、保存失敗時の画面を Saven が自動表示するか、ゲームが扱うかを決めます。
 - 読み込みの標準復旧は、どちらのモードでも `RecoverAsync()` を呼びます。**Dialog Presenter** を設定すると、初期化済みの未解決セーブにだけ表示できます。Presenter が未設定でも、復旧するまでセーブの保護は続きます。[標準の復旧画面](dialogs.md#起動時に読み込めなかったとき) · [ゲーム独自の復旧画面](dialogs.md#ゲーム独自の画面を出す)
-- **Save Settings → Pause on Save Error** でゲーム内時間の停止をオン・オフできます。図は既定のオンの動作です。オフでもダイアログと再試行は動作します。
-- **Dialogs → Startup Space Warning** で起動時の案内をオン・オフできます。既定はオンで、表示には **Dialog Presenter** が必要です。**Save Settings → Startup Space** の既定値は 50 MB です。`0` でも案内を無効にできます。既存セーブの書き直しに設定値より多くの容量が必要と見込まれる場合は、その容量を基準にします。案内中もゲーム内時間と保存処理は動作します。
+- **Save Settings → Pause Time On Save Failure** でゲーム内時間の停止をオン・オフできます。図は既定のオンの動作です。オフでもダイアログと再試行は動作します。
+- **Dialogs → Show Startup Storage Warning** で起動時の案内をオン・オフできます。既定はオンで、表示には **Dialog Presenter** が必要です。**Save Settings → Startup Space** の既定値は 50 MB です。`0` でも案内を無効にできます。既存セーブの書き直しに設定値より多くの容量が必要と見込まれる場合は、その容量を基準にします。案内中もゲーム内時間と保存処理は動作します。
 
 ### 復旧時のデータと API
 
 - セーブがない状態で始めた場合、初期データは通常の保存時に書き込みます。**はじめから遊ぶ** を選んだ場合は、本体・バックアップ・一時ファイルを `CorruptSaves/<ID>/` に移し、その場で新しいセーブを書き込みます。結果は `GetState<T>().LoadStatus` の `DefaultedAfterInvalidData` で確認できます。
-- 通常の保存先に書き込めない場合、空き容量不足以外のエラーでは `Recovery/` 内の同じファイル名で保存を試みます。書き込みと検証に成功すると、次回の起動時もそのファイルを使います。
+- ファイルのアクセス権限のエラーなど、空き容量不足以外の理由で通常の保存先に書き込めない場合は、`Recovery/` 内の同じファイル名で保存を試みます。書き込みと検証に成功すると、次回の起動時もそのファイルを使います。
 - 再試行はメモリに保持した書き込み用データを使います。`BeforeSave` は再実行しません。独自の画面から再試行する場合は `SavenManager.RetryPendingStorageSavesAsync()` を呼びます。復旧中にゲーム側の処理や入力を止める場合は `SavenManager.IsStorageSaveBlocked` を確認します。
 
 ### 表示と動作を確認する

@@ -27,7 +27,6 @@ namespace Saven
         string _saveFolderName = "Saven";
 
         [SerializeField]
-        [InspectorName("Encrypt Saves")]
         [Tooltip("Encrypts new saves with AES-256-GCM in iOS and Android Player builds.\n" +
             "Keys are stored in iOS Keychain or Android Keystore.\n" +
             "Editor test saves are unencrypted. Use Editor Serializer Override.")]
@@ -50,12 +49,10 @@ namespace Saven
         bool _allowWorkerDeserialization = true;
 
         [SerializeField]
-        [InspectorName("Pause on Save Error")]
         [Tooltip("Set Time.timeScale to zero while Saven waits for recovery after a write failure.")]
         bool _pauseTimeOnSaveFailure = true;
 
         [SerializeField, Min(0)]
-        [InspectorName("Startup Space (MB)")]
         [Tooltip("Warn once on startup when free space is below this value or the estimated space for rewriting existing saves. Set to zero to disable.")]
         int _startupStorageWarningMegabytes = 50;
 
@@ -70,7 +67,6 @@ namespace Saven
         SavenRecoveryDialogMode _recoveryDialogMode = SavenRecoveryDialogMode.SavenDefault;
 
         [SerializeField]
-        [InspectorName("Startup Space Warning")]
         [Tooltip("Show a low-space warning once at startup when the threshold is enabled.")]
         bool _showStartupStorageWarning = true;
 

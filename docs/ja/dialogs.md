@@ -35,7 +35,7 @@
 
 読み込めなかったセーブには初期データを用意し、`LoadStatus` が `RecoveryPending` になります。壊れたファイルは上書きされず、そのモデルの保存・リセット・一括保存は、復旧が完了するまで止まります。
 
-初期化後のメインスレッドで `await SavenManager.RecoverAsync()` を呼んでください。復旧待ちがなければ即時に完了し、残っていればすべて解決するまで待ちます。複数回呼ぶと進行中の同じ処理を待ちます。Lifecycle が破棄されると、待機中の呼び出しはすべてキャンセルされます。Presenter が未設定なら、復旧待ちの有無にかかわらず `InvalidOperationException` が発生します。[先にクラウドから復元する方法](cloud-save.md#読み込みに失敗したセーブを復元する)
+初期化後のメインスレッドで `await SavenManager.RecoverAsync()` を呼んでください。復旧待ちがなければ即時に完了し、残っていればすべて解決するまで待ちます。複数回呼ぶと進行中の同じ処理を待ちます。Presenter が未設定なら、復旧待ちの有無にかかわらず `InvalidOperationException` が発生します。[先にクラウドから復元する方法](cloud-save.md#読み込みに失敗したセーブを復元する)
 
 - **もう一度読み込む** — その場で読み込みをやり直します。失敗して復旧待ちが続く間は、次の選択を待ちます。
 - **はじめから遊ぶ** — 元のファイルを `CorruptSaves/<ID>/` に移してから、初期データで新しいセーブを作ります。結果は `GetState<T>().LoadStatus` が `DefaultedAfterInvalidData` になります。
@@ -56,7 +56,7 @@
 
 時間の影響を受けない入力や処理は、`SavenManager.IsStorageSaveBlocked` が `true` の間、ゲーム側で止めてください。保存に成功する前にアプリが終了すると、未保存の進行は失われます。
 
-空き容量不足以外の理由で通常の保存先に書けなかった場合、Saven はまず `Recovery/` への退避を試みます。退避に成功した場合、ダイアログは出ません。[セーブを壊さない仕組み](data-safety.md)
+ファイルのアクセス権限のエラーなど、空き容量不足以外の理由で通常の保存先に書けなかった場合、Saven はまず `Recovery/` への退避を試みます。退避に成功した場合、ダイアログは出ません。[セーブを壊さない仕組み](data-safety.md)
 
 ## 設定
 
@@ -64,13 +64,13 @@
 | --- | --- | --- |
 | Dialogs → Recovery Dialog Mode | Saven Default | 保存失敗時の画面を Saven が自動表示するか、ゲームが扱うか |
 | Dialogs → Dialog Presenter | UI Toolkit Prefab | Canvas Prefab / UI Toolkit Prefab |
-| Dialogs → Startup Space Warning | オン | 起動時の空き容量の案内 |
+| Dialogs → Show Startup Storage Warning | オン | 起動時の空き容量の案内 |
 | Save Settings → Startup Space | 50 MB | 案内を出す空き容量の基準。`0` で無効 |
-| Save Settings → Pause on Save Error | オン | 保存できないときにゲーム内時間を止める |
+| Save Settings → Pause Time On Save Failure | オン | 保存できないときにゲーム内時間を止める |
 
 ## ゲーム独自の画面を出す
 
-保存失敗時の復旧画面をゲーム側で表示するには **Recovery Dialog Mode** を **Game Managed** にします。読み込みの選択を渡す `RecoverLoadAsync<T>()` も使えます。[起動時の空き容量案内](save-recovery.md#起動時の空き容量案内) は別設定です。案内もゲーム側で行う場合は **Startup Space Warning** をオフにします。
+保存失敗時の復旧画面をゲーム側で表示するには **Recovery Dialog Mode** を **Game Managed** にします。読み込みの選択を渡す `RecoverLoadAsync<T>()` も使えます。[起動時の空き容量案内](save-recovery.md#起動時の空き容量案内) は別設定です。案内もゲーム側で行う場合は **Show Startup Storage Warning** をオフにします。
 
 **起動時**は、初期化の後にモデルごとの状態を調べ、プレイヤーの選択を渡します。
 

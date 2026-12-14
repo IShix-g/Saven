@@ -98,7 +98,7 @@ namespace Saven.Tests
             var configuration = CreateConfiguration(_ => throw new AssertionException("The factory must not run."));
 
             var error = Assert.Throws<InvalidOperationException>(() => SavenInitializer.Initialize(configuration));
-            Assert.That(error.Message, Does.Contain("Encrypt Saves"));
+            Assert.That(error.Message, Does.Contain("Encrypt Local Saves"));
             Assert.That(Directory.GetFileSystemEntries(_root), Is.Empty);
         }
 

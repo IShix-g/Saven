@@ -30,7 +30,7 @@ namespace Saven
 
         /// <summary>Sets the local save protector factory for the saves registered with this configuration.</summary>
         /// <remarks>Set before initialization. The factory runs on the game thread with each registered file name.
-        /// Turn off Encrypt Saves in Saven Settings. An Editor text JSON override takes priority.</remarks>
+        /// Turn off Encrypt Local Saves in Saven Settings. An Editor text JSON override takes priority.</remarks>
         public void SetSaveProtectorFactory(Func<string, ISaveProtector> createSaveProtector)
         {
             if (createSaveProtector == null)
@@ -45,7 +45,7 @@ namespace Saven
         {
             var createProtector = _createSaveProtector;
             if (createProtector != null && getSettings().EncryptLocalSaves)
-                throw new InvalidOperationException("Turn off Encrypt Saves in Saven Settings before configuring a custom save protector.");
+                throw new InvalidOperationException("Turn off Encrypt Local Saves in Saven Settings before configuring a custom save protector.");
 
             return (fileName, schemaVersion) =>
                 getSettings().CreateSaveStore(fileName, schemaVersion, SaveDirectoryRoot, createProtector);

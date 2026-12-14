@@ -19,7 +19,7 @@
 
 ## 暗号化セーブの確認
 
-1. **Window → Saven → Settings** の **Encrypt Saves** をオンにして iOS・Android 向けにビルドします。テストには専用の `reflex-test-encrypted.dat` とその `.bak` を使います。
+1. **Window → Saven → Settings** の **Encrypt Local Saves** をオンにして iOS・Android 向けにビルドします。テストには専用の `reflex-test-encrypted.dat` とその `.bak` を使います。
 2. 上の実機確認手順を繰り返します。起動時の結果に `(AES-GCM)` が付き、再起動で最新の値、故意にメインファイルを破損させると、その場でバックアップの値が表示されます。
 3. オフにしてビルドし直すと、通常のテストファイルに戻ります。暗号化モードは iOS・Android の Player で確認します。
 

@@ -1,17 +1,17 @@
 # 暗号化
 
-iOS・Android の Player では設定だけで端末の鍵を使えます。PC や Editor でも暗号化する場合は [独自の暗号化](#独自の暗号化)、端末間でデータを引き継ぐ場合は [クラウドとの併用](#クラウドと組み合わせる) を確認してください。
+iOS・Android 向けにビルドしたアプリ（Player）では、設定だけで端末の鍵を使えます。PC や Editor でも暗号化する場合は [独自の暗号化](#独自の暗号化)、端末間でデータを引き継ぐ場合は [クラウドとの併用](#クラウドと組み合わせる) を確認してください。
 
 ## 端末の鍵で暗号化する
 
-**Window → Saven → Settings → Encrypt Saves** をオンにすると、セーブを AES-256-GCM で暗号化します（既定はオフ）。鍵は OS の安全な領域に保存されるので、アプリ側で鍵を管理する必要はありません。
+**Window → Saven → Settings → Encrypt Local Saves** をオンにすると、セーブを AES-256-GCM で暗号化します（既定はオフ）。鍵は OS の安全な領域に保存されるので、アプリ側で鍵を管理する必要はありません。
 
 | OS | 鍵の保管 |
 | --- | --- |
 | iOS 13 以降 | Keychain + CryptoKit |
 | Android API 23 以降 | Android Keystore |
 
-端末の鍵を使えるのは iOS・Android の Player です。[設定画面](settings.md#設定画面) の **Save Settings** にある項目をオンにし、[Save Test の暗号化セーブの確認](../../Packages/com.ishix.saven/Samples~/SaveTest/README.md#暗号化セーブの確認) で実機でアプリを再起動した後にも読み込めるか試せます。
+端末の鍵を使えるのは、iOS・Android 向けにビルドしたアプリだけです。[設定画面](settings.md#設定画面) の **Save Settings** にある項目をオンにし、[Save Test の暗号化セーブの確認](../../Packages/com.ishix.saven/Samples~/SaveTest/README.md#暗号化セーブの確認) で実機でアプリを再起動した後にも読み込めるか試せます。
 
 **端末の鍵で暗号化したセーブは、別の端末では復号できません。** 機種変更に備えるには、[クラウドセーブ](#クラウドと組み合わせる)を利用してください。
 
@@ -37,20 +37,19 @@ iOS・Android の Player では設定だけで端末の鍵を使えます。PC �
 
 ### 署名の設定を変えるとき
 
-- **iOS**：署名の Team ID や Keychain Sharing を変えると、旧バージョンの鍵にアクセスできなくなるおそれがあります。[Release モード](settings.md#release-基準値)では、Team ID の変更をビルド時に警告します。
-- **Android**：R8 の Minify を有効にしても、Saven が同梱する保持ルールが適用されます。
+iOS では、署名の Team ID や Keychain Sharing を変えると、旧バージョンの鍵にアクセスできなくなるおそれがあります。[Release モード](settings.md#release-基準値)では、Team ID の変更をビルド時に警告します。
 
 ## クラウドと組み合わせる
 
 機種変更や再インストールに備えて、元の端末でセーブを読み込めるうちに `TryGetCloudSaveBinary<T>` で転送用データを取得し、クラウドに保存します。
 
-**Encrypt Saves** がオンでも、転送用データは平文です。通信には HTTPS などを使い、必要に応じて[クラウド用の鍵で暗号化](cloud-save.md#暗号化)してください。
+**Encrypt Local Saves** がオンでも、転送用データは平文です。通信には HTTPS などを使い、必要に応じて[クラウド用の鍵で暗号化](cloud-save.md#暗号化)してください。
 
 送信と新しい端末での復元手順は、[クラウドセーブと連携する](cloud-save.md)を参照してください。
 
 ## 独自の暗号化
 
-**Encrypt Saves** をオフにし、Unity のメインスレッドで `SavenConfiguration.SetSaveProtectorFactory` を呼んでから初期化します。`SavenManager.Initialize` / `InitializeAsync` はこの構成で登録したセーブにプロテクターを使います。Edit Mode では同じ構成を `SavenInitializer.Initialize` / `InitializeAsync` に渡します。Saven Settings でストアを作るオーバーロードを使ってください。
+**Encrypt Local Saves** をオフにし、Unity のメインスレッドで `SavenConfiguration.SetSaveProtectorFactory` を呼んでから初期化します。`SavenManager.Initialize` / `InitializeAsync` はこの構成で登録したセーブにプロテクターを使います。Edit Mode では同じ構成を `SavenInitializer.Initialize` / `InitializeAsync` に渡します。Saven Settings でストアを作るオーバーロードを使ってください。
 
 次のコード例で使う鍵管理用のオブジェクト `localKeys` を用意してください。同じファイルを次回も復号できるように、`LoadForFile` は保存時と同じ鍵を返す必要があります。`CbcHmacSaveProtector` の定義と鍵の長さは [実装例](#aes-cbc-と-hmac-sha256-の実装例) を参照してください。
 
@@ -65,7 +64,7 @@ configuration.SetSaveProtectorFactory(fileName =>
 await SavenManager.InitializeAsync(configuration);
 ```
 
-ファクトリーは初期化時に、`Register<T>` で指定したファイル名を受け取ります。ファイルごとに対応する鍵を選んで `ISaveProtector` を返します。**Encrypt Saves** との併用や、`null`、利用者範囲外の ID を返す設定は初期化でエラーになります。テキスト JSON の Editor オーバーライドでは、設定を検証したうえで平文の JSON 保存を優先します。独自の暗号化は PC や Editor でも利用できます。
+ファクトリーは初期化時に、`Register<T>` で指定したファイル名を受け取ります。ファイルごとに対応する鍵を選んで `ISaveProtector` を返します。**Encrypt Local Saves** との併用や、`null`、利用者範囲外の ID を返す設定は初期化でエラーになります。テキスト JSON の Editor オーバーライドでは、設定を検証したうえで平文の JSON 保存を優先します。独自の暗号化は PC や Editor でも利用できます。
 
 ### プロテクターの約束
 

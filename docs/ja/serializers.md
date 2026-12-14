@@ -15,7 +15,7 @@
 
 1. [導入方法](#導入方法) に沿ってパッケージを追加し、[設定画面](settings.md#設定画面) の **Serialization → Serializer** で形式を選びます。
 2. 下の表に合わせてモデルの属性やフィールドを設定します。モデルの例は [MemoryPack](#memorypack) と [MessagePack v3](#messagepack-v3) にあります。
-3. 新しいファイル名で [保存と再読み込み](../../README.md#クイックスタート) を試します。Player と同じ形式を Editor で試すには **Editor Serializer Override** を **None** にします。
+3. 新しいファイル名で [保存と再読み込み](../../README.md#クイックスタート) を試します。ビルドしたアプリ（Player）と同じ形式を Editor で試すには **Editor Serializer Override** を **None** にします。
 
 ## 保存できる値
 
@@ -102,7 +102,7 @@ public sealed partial class PlayerProgress
 
 ## Editor だけ別の形式で保存する
 
-**Editor Serializer Override** を設定すると、Editor では Player と別の形式・別のファイルで保存します。たとえば Player は MemoryPack、Editor は読みやすい JSON にできます。
+**Editor Serializer Override** を設定すると、Editor ではビルドしたアプリと別の形式・別のファイルで保存します。たとえば、ビルドしたアプリでは MemoryPack、Editor では読みやすい JSON にできます。
 
 - JSON 系を選ぶと **Editor Text Saves** が既定でオンになり、`<ファイル名>.editor.json` に整形済みの JSON を保存します。
 - 暗号化を使うプロジェクトでも、Editor では暗号化しないファイルで確認できます。
@@ -110,7 +110,7 @@ public sealed partial class PlayerProgress
 
 ## 独自のシリアライザ
 
-`ISavenSerializer` の実装を Player に含まれるアセンブリに置き、コンパイル後に **Serializer** で選びます。候補に出すには、`[Serializable]` を付け、引数なしの public コンストラクターを持つ具象クラスにします。`MonoBehaviour` や `ScriptableObject` は使えません。
+`ISavenSerializer` の実装を、ビルドに含まれるアセンブリ（Editor 専用ではないアセンブリ）に置き、コンパイル後に **Serializer** で選びます。候補に出すには、`[Serializable]` を付け、引数なしの public コンストラクターを持つ具象クラスにします。`MonoBehaviour` や `ScriptableObject` は使えません。
 
 次の例は、文字列を UTF-8 に変換する部分と独自の形式 ID を指定する場所を示しています。通常の JSON 保存には組み込みの JsonUtility が使えます。
 

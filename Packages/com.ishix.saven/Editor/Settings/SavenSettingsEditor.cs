@@ -126,7 +126,7 @@ namespace Saven.Editor
                 if (editMode == SavenSettingsEditMode.Release)
                 {
                     EditorGUILayout.HelpBox(
-                        "Release mode locks Save Folder Name, Serializer, Encrypt Saves, and the Android Write Permission build policy.",
+                        "Release mode locks Save Folder Name, Serializer, Encrypt Local Saves, and the Android Write Permission build policy.",
                         MessageType.Info);
                 }
             }
@@ -201,7 +201,7 @@ namespace Saven.Editor
 
             if (selected == SavenSettingsEditMode.Development && !EditorUtility.DisplayDialog(
                     "Switch to Development Mode?",
-                    "This unlocks Save Folder Name, Serializer, Encrypt Saves, and the Android Write Permission build policy. " +
+                    "This unlocks Save Folder Name, Serializer, Encrypt Local Saves, and the Android Write Permission build policy. " +
                     "The project's Release baseline is kept.",
                     "Switch to Development", "Cancel"))
                 return;

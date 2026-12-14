@@ -19,8 +19,6 @@
 
 どちらも **30 秒ごとの保存** と **MemoryPack** を選んだ例です。[初期値の一覧](#設定項目) とは異なります。
 
-画像の **Encrypt Local Saves**、**Pause Time On Save Failure**、**Show Startup Storage Warning** は、以下の表でそれぞれ **Encrypt Saves**、**Pause on Save Error**、**Startup Space Warning** と表記しています。
-
 ## 設定項目
 
 初期値は **Create Settings** で新規作成した場合のものです。
@@ -31,20 +29,20 @@
 | Save Folder Name | `Saven` | `Application.persistentDataPath` 配下の保存フォルダー | |
 | Serializer | JSON | セーブの保存形式 | [シリアライザ](serializers.md) |
 | Editor Serializer Override | None | Editor だけ別の形式で保存 | [シリアライザ](serializers.md#editor-だけ別の形式で保存する) |
-| Encrypt Saves | オフ | iOS・Android でセーブを暗号化 | [暗号化](encryption.md) |
+| Encrypt Local Saves | オフ | iOS・Android でセーブを暗号化 | [暗号化](encryption.md) |
 | Verify After Save | オン | 保存後にファイルを検証 | [セーブを壊さない仕組み](data-safety.md) |
 | Allow Worker Deserialization | オン | 対応する形式で非同期初期化時にワーカースレッドを使う | [基本](getting-started.md#同期と非同期の初期化) |
 | Save Interval | Off | プレイ中の定期保存 | [自動保存](auto-save.md) |
 | Save On Pause | オン | バックグラウンド移行時の保存 | [自動保存](auto-save.md) |
-| Pause on Save Error | オン | 保存できないときにゲーム内時間を止める | [ダイアログ](dialogs.md#設定) |
+| Pause Time On Save Failure | オン | 保存できないときにゲーム内時間を止める | [ダイアログ](dialogs.md#設定) |
 | Startup Space | 50 MB | 起動時に空き容量を案内する基準 | [ダイアログ](dialogs.md#設定) |
-| Startup Space Warning | オン | 起動時に空き容量の不足を案内する | [表示条件](save-recovery.md#起動時の空き容量案内) |
+| Show Startup Storage Warning | オン | 起動時に空き容量の不足を案内する | [表示条件](save-recovery.md#起動時の空き容量案内) |
 | Recovery Dialog Mode | Saven Default | 保存失敗時の画面を Saven が自動表示するか、ゲームが扱うか | [ダイアログ](dialogs.md) |
 | Dialog Presenter | UI Toolkit Prefab | ダイアログの表示方法 | [ダイアログ](dialogs.md) |
 
 コードから設定を読む場合は `SavenSettings.LoadFromResources()` を使います。アセットがなければ `null` を返します。
 
-アプリで独自の暗号化を使う場合は、**Encrypt Saves** をオフにして `SavenConfiguration.SetSaveProtectorFactory` で設定します。Editor のテキスト JSON 保存を有効にすると、Editor 専用ファイルが平文で保存されます。[独自の暗号化](encryption.md#独自の暗号化)
+アプリで独自の暗号化を使う場合は、**Encrypt Local Saves** をオフにして `SavenConfiguration.SetSaveProtectorFactory` で設定します。Editor のテキスト JSON 保存を有効にすると、Editor 専用ファイルが平文で保存されます。[独自の暗号化](encryption.md#独自の暗号化)
 
 ## Release モード
 
@@ -54,7 +52,7 @@
 
 - **Save Folder Name**
 - **Serializer**（個別のオプションを含む）
-- **Encrypt Saves**
+- **Encrypt Local Saves**
 - **Android Write Permission → Build Policy**
 
 **Editor Serializer Override** と自動保存の設定は、Release でも変更できます。

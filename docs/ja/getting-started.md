@@ -121,7 +121,7 @@ catch (System.Exception error)
 
 ### 保存回数と UTC の保存時刻を取得する
 
-初期化した後、ゲームスレッドから `TryGetSaveMetadata<T>()` を呼びます。直前の保存の値が必要な場合は、`SaveAsync<T>()` の完了を待ってから取得します。
+クラウドセーブとどちらが新しいかを比べたり、前回の保存からどれくらいゲームを閉じていたかを調べたりできます。初期化した後、ゲームスレッドから `TryGetSaveMetadata<T>()` を呼びます。直前の保存の値が必要な場合は、`SaveAsync<T>()` の完了を待ってから取得します。
 
 ```csharp
 if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var saveCount, out var savedUtc))
@@ -213,7 +213,7 @@ SavenManager.Initialize(configuration);
 
 同期・非同期とも、構成引数や Dialog Presenter の有無にかかわらず、読み込みとバックアップなどの自動復旧を終えると完了します。自動復旧できないセーブには初期データを用意し、標準ダイアログは明示的に呼び出すまで表示しません。
 
-同じ構成での読み込みは 1 回だけです。非同期の Importer を登録していると、初期化後も同期の `Initialize()` は例外を投げます。
+非同期の Importer を登録していると、初期化後も同期の `Initialize()` は例外を投げます。
 
 ワーカースレッドでの読み込みは **Settings → Save Settings → Allow Worker Deserialization** で切り替えられます（既定はオン）。問題が出た場合はオフにしてください。
 

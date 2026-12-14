@@ -98,7 +98,7 @@ SavenManager.Save<PlayerProgress>();
 
 ## Save File Viewer
 
-**Window → Saven → Save File Viewer** を開きます。Play を止めた状態でファイルを選び、**Edit Mode** をオンにすると、所持金やレベルを変更して **Save** で書き込めます。変更前のファイルは自動で退避されます。
+**Window → Saven → Save File Viewer** を開きます。Play を止めた状態でファイルを選ぶと、所持金やレベルを変更して **Save** で書き込めます。変更前のファイルは自動で退避されます。
 
 | [スナップショット](docs/ja/save-file-viewer.md#スナップショット) | [Play 中のプレビュー](docs/ja/save-file-viewer.md#play-中のプレビュー) |
 | --- | --- |
@@ -115,7 +115,7 @@ SavenManager.Save<PlayerProgress>();
 2. **保存後** — 既定ではファイルを読み直し、書き込み時の SHA-256 と照合します。
 3. **次の起動時** — 本体が壊れていれば、新しいバックアップから順に読み込みを試みます。本体と入れ替える前にアプリが終了していた場合は、残った一時ファイルを検証し、正常なら本体に戻します。
 
-空き容量不足以外のエラーで保存先に書き込めないときは、保存フォルダー内の `Recovery/` に保存し直し、以降はそちらを使います。
+ファイルのアクセス権限のエラーなど、空き容量不足以外の理由で保存先に書き込めないときは、保存フォルダー内の `Recovery/` に保存し直し、以降はそちらを使います。
 
 [読み込みと保存の図解](docs/ja/save-recovery.md) · [検証・バックアップ・退避先の詳細](docs/ja/data-safety.md)
 
