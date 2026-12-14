@@ -903,6 +903,76 @@ namespace Saven.Tests
         }
 
         [UnityTest]
+        public IEnumerator ExternalRecoveryCompletesAllCallersAndIgnoresLateChoice(
+            [ValueSource(nameof(s_recoveryModes))] SavenRecoveryDialogMode mode)
+            => CheckRecoveryCompletedOutsideDialog(mode, presenter => presenter.Choose(startOver: true));
+
+        [UnityTest]
+        public IEnumerator LatePresenterFailureDoesNotReplaceSuccessfulExternalRecovery()
+            => CheckRecoveryCompletedOutsideDialog(SavenRecoveryDialogMode.GameManaged,
+                presenter => presenter.Fail(new InvalidOperationException("The old presenter failed after cancellation.")));
+
+        static IEnumerator CheckRecoveryCompletedOutsideDialog(SavenRecoveryDialogMode mode,
+            Action<ControlledLoadRecoveryPresenter> finishOldDialog)
+        {
+            var presenter = new ControlledLoadRecoveryPresenter { HonorCancellation = false };
+            var settings = UseRecoverySettings(presenter, mode, verifyAfterSave: false);
+            const string first = "first.dat";
+            const string second = "second.dat";
+            var firstStore = settings.CreateSaveStore(first);
+            var secondStore = settings.CreateSaveStore(second);
+            var directory = Path.GetDirectoryName(firstStore.FilePath);
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var original = new byte[] { 0 };
+                File.WriteAllBytes(firstStore.FilePath, original);
+                File.WriteAllBytes(secondStore.FilePath, original);
+                InitializeTwoSaves(first, second, useAsync: false, useConfiguration: false).GetAwaiter().GetResult();
+
+                var recovery = SavenManager.RecoverAsync();
+                var secondCaller = SavenManager.RecoverAsync();
+                Assert.That(secondCaller, Is.SameAs(recovery));
+                Assert.That(presenter.Calls, Is.EqualTo(1));
+                var dialogToken = presenter.LastCancellationToken;
+
+                var restore = SavenManager.RestoreFromCloudAsync(new Model { Level = 12 });
+                yield return WaitForLoadRecoveryStep(() => restore.IsCompleted, "Cloud restoration did not finish.");
+                restore.GetAwaiter().GetResult();
+                Assert.That(SavenManager.HasPendingLoadRecovery, Is.True);
+                Assert.That(recovery.IsCompleted, Is.False);
+
+                var startOver = SavenManager.RecoverLoadAsync<SecondModel>(SavenLoadRecoveryAction.StartOver);
+                yield return WaitForLoadRecoveryStep(() => startOver.IsCompleted, "Game-managed load recovery did not finish.");
+                Assert.That(startOver.GetAwaiter().GetResult(), Is.True);
+                yield return WaitForLoadRecoveryStep(() => recovery.IsCompleted && secondCaller.IsCompleted,
+                    "External recovery did not release both callers before the old dialog answered.");
+                Assert.That(recovery.IsCompletedSuccessfully && secondCaller.IsCompletedSuccessfully, Is.True);
+                Assert.That(dialogToken.IsCancellationRequested, Is.True);
+                Assert.That(SavenManager.RecoverAsync().IsCompletedSuccessfully, Is.True);
+
+                var restoredFile = File.ReadAllBytes(firstStore.FilePath);
+                var newFile = File.ReadAllBytes(secondStore.FilePath);
+                finishOldDialog(presenter);
+                yield return null;
+                yield return null;
+                Assert.That(recovery.IsCompletedSuccessfully, Is.True);
+                Assert.That(SavenManager.HasPendingLoadRecovery, Is.False);
+                Assert.That(SavenManager.Get<Model>().Level, Is.EqualTo(12));
+                Assert.That(SavenManager.GetState<Model>().LoadStatus, Is.EqualTo(SavenLoadStatus.RestoredFromCloud));
+                Assert.That(File.ReadAllBytes(firstStore.FilePath), Is.EqualTo(restoredFile));
+                Assert.That(File.ReadAllBytes(secondStore.FilePath), Is.EqualTo(newFile));
+                Assert.That(presenter.Calls, Is.EqualTo(1));
+            }
+            finally
+            {
+                ResetManager();
+                Object.DestroyImmediate(settings);
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator DestroyingLifecycleCancelsEveryStandardRecoveryCaller()
         {
             var presenter = new ControlledLoadRecoveryPresenter { HonorCancellation = false };
@@ -926,6 +996,7 @@ namespace Saven.Tests
                 yield return WaitForLoadRecoveryStep(() => first.IsCompleted && second.IsCompleted,
                     "Lifecycle destruction did not cancel recovery callers.");
                 Assert.That(first.IsCanceled && second.IsCanceled, Is.True);
+                Assert.That(presenter.LastCancellationToken.IsCancellationRequested, Is.True);
                 presenter.Choose(startOver: true);
                 yield return null;
                 yield return null;
@@ -978,14 +1049,17 @@ namespace Saven.Tests
             TaskCompletionSource<bool> _choice;
             public bool HonorCancellation { get; set; } = true;
             public int Calls { get; private set; }
+            public CancellationToken LastCancellationToken { get; private set; }
 
             public void Choose(bool startOver) => _choice.SetResult(startOver);
+            public void Fail(Exception error) => _choice.SetException(error);
 
             public async Task<bool> ConfirmAsync(string title, string message, string confirmButtonText, string cancelButtonText,
                 CancellationToken cancellationToken = default)
             {
                 var choice = _choice = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 Calls++;
+                LastCancellationToken = cancellationToken;
                 using var registration = HonorCancellation
                     ? cancellationToken.Register(() => choice.TrySetCanceled(cancellationToken)) : default;
                 return await choice.Task;

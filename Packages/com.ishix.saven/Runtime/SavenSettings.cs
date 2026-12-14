@@ -66,7 +66,7 @@ namespace Saven
         ISavenDialogPresenter _dialogPresenter;
 
         [SerializeField]
-        [Tooltip("Choose who displays and handles recovery options when a save cannot be loaded or written.")]
+        [Tooltip("Choose who displays and handles recovery options when a save cannot be written.")]
         SavenRecoveryDialogMode _recoveryDialogMode = SavenRecoveryDialogMode.SavenDefault;
 
         [SerializeField]

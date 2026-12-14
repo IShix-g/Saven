@@ -16,8 +16,14 @@ namespace Saven
         Action<bool> _pauseSaveCompleted;
 
         readonly CancellationTokenSource _loadRecoveryCancellation = new();
-        TaskCompletionSource<bool> _loadRecoveryCompletion;
+        LoadRecovery _loadRecovery;
         bool _loadRecoveryPending;
+
+        sealed class LoadRecovery
+        {
+            internal readonly TaskCompletionSource<bool> Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            internal readonly CancellationTokenSource DialogCancellation = new();
+        }
 
         internal CancellationToken LoadRecoveryCancellation => _loadRecoveryCancellation.Token;
 
@@ -25,17 +31,18 @@ namespace Saven
         {
             if (settings.DialogPresenter is not { } presenter)
                 throw new InvalidOperationException("Select a Dialog Presenter in Saven Settings before calling SavenManager.RecoverAsync().");
+            if (_saves == null)
+                throw new InvalidOperationException("Initialize SavenManager before starting standard load recovery.");
 
-            if (_loadRecoveryCompletion is { Task: { IsCompleted: false } } active)
-                return active.Task;
+            if (_loadRecovery is { } active)
+                return active.Completion.Task;
             if (!_saves.HasPendingLoadRecovery)
                 return Task.CompletedTask;
 
             // Publish the shared task before calling the presenter, which may call back into Saven.
-            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _loadRecoveryCompletion = completion;
-            _ = ShowLoadRecoveryAsync(settings, presenter, completion);
-            return completion.Task;
+            var recovery = _loadRecovery = new LoadRecovery();
+            _ = ShowLoadRecoveryAsync(settings, presenter, recovery);
+            return recovery.Completion.Task;
         }
 
         float _elapsed;
@@ -144,7 +151,11 @@ namespace Saven
 
             _saves.StorageSavePending -= PauseForStorage;
             _saves = null;
-            _loadRecoveryCompletion?.TrySetCanceled();
+            if (_loadRecovery is { } recovery)
+            {
+                recovery.Completion.TrySetCanceled();
+                CancelLoadRecoveryDialog(recovery);
+            }
             _loadRecoveryCancellation.Cancel();
             _loadRecoveryCancellation.Dispose();
             _storageDialogCancellation?.Cancel();
@@ -154,6 +165,16 @@ namespace Saven
 
         void Update()
         {
+            if (_saves == null)
+                return;
+
+            // A cloud restore or a game-managed choice can resolve the last save while the dialog awaits input.
+            if (_loadRecovery is { } recovery && !_saves.HasPendingLoadRecovery)
+            {
+                recovery.Completion.TrySetResult(true);
+                CancelLoadRecoveryDialog(recovery);
+            }
+
             if (_paused || _saves == null)
                 return;
 
@@ -201,22 +222,43 @@ namespace Saven
         }
 
         async Task ShowLoadRecoveryAsync(SavenSettings settings, ISavenDialogPresenter presenter,
-            TaskCompletionSource<bool> completion)
+            LoadRecovery recovery)
         {
-            var token = LoadRecoveryCancellation;
+            var token = recovery.DialogCancellation.Token;
             try
             {
                 await _saves.ResolvePendingLoadsAsync(_ => settings.ResolveDialogTexts(Application.systemLanguage)
                     .ConfirmRecoveryAsync(presenter, token), token);
-                completion.TrySetResult(true);
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
-            {
-                completion.TrySetCanceled(token);
+                recovery.Completion.TrySetResult(true);
             }
             catch (Exception error)
             {
-                completion.TrySetException(error);
+                recovery.Completion.TrySetException(error);
+            }
+            finally
+            {
+                if (ReferenceEquals(_loadRecovery, recovery))
+                {
+                    _loadRecovery = null;
+                    recovery.DialogCancellation.Dispose();
+                }
+            }
+        }
+
+        void CancelLoadRecoveryDialog(LoadRecovery recovery)
+        {
+            // Detach before calling presenter cancellation code, which can run synchronously.
+            _loadRecovery = null;
+            using (recovery.DialogCancellation)
+            {
+                try
+                {
+                    recovery.DialogCancellation.Cancel();
+                }
+                catch (AggregateException error)
+                {
+                    Debug.LogException(error, this);
+                }
             }
         }
 
