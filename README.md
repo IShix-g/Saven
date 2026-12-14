@@ -2,7 +2,7 @@
 ![iOS 13.0+](https://img.shields.io/badge/iOS-13.0%2B-black)
 ![Android API 23+](https://img.shields.io/badge/Android-API%2023%2B-black)
 
-# Unityのセーブデータ管理
+# Unityのセーブデータ管理プラグイン
 
 <p align="center">
   <img src="./docs/saven-logo.webp" alt="Saven ロゴ" width="324">
