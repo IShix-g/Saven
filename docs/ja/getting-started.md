@@ -4,7 +4,11 @@
 
 ここではゲームの進行と音量を別々に保存します。
 
-[保存方法](#保存の使い方) · [復旧待ちの確認](#セーブが壊れていたとき) · [非同期初期化](#どちらを使うか)
+[保存方法](#保存の使い方) · [復旧待ちの確認](#セーブが壊れていたとき) · [非同期初期化](#どちらを使うか) · [初期化の完了を待つ](#初期化の完了を待つ)
+
+- [シーンが 1 つのゲームで復旧ダイアログを使いたい場合](#シーンが-1-つのゲームで復旧ダイアログを使いたい場合)
+- [起動シーンで復旧を待つ](#起動シーンで復旧を待つ)
+  - [Editor でゲームシーンから直接 Play する](#editor-でゲームシーンから直接-play-する)
 
 ## 流れ
 
@@ -244,7 +248,93 @@ async void Start()
 }
 ```
 
-標準の復旧を待つ処理は、初期化の後に `RecoverAsync()` を追加します。同期の `Initialize()` の後からも呼べます。同期初期化を行ったシーンで表示するか、復旧専用シーンへ移ってから呼び出せます。
+ワーカースレッドで読み込むのは、JsonUtility と Newtonsoft.Json で、スキーマ移行を登録していない場合です。それ以外のシリアライザ、またはスキーマ移行を登録している場合は、`InitializeAsync()` でもメインスレッドで読み込みます。移行処理はゲーム側のコードなので、メインスレッドで動かします。
+
+## 初期化の完了を待つ
+
+別のスクリプトで初期化を始めた場合は、次のように読み込みと自動復旧の完了を待てます。初期化済みならすぐに次の行に進みます。
+
+```csharp
+// 初期化を始めるのは別のスクリプト
+await SavenManager.WhenInitializedAsync();
+var progress = SavenManager.Get<PlayerProgress>();
+```
+
+コールバックで受け取る場合は `SavenManager.OnInitialized(callback)` を使います。戻り値の `IDisposable` を `OnDisable` などで破棄すると、登録を解除できます。
+
+初期化に失敗すると、`WhenInitializedAsync()` を待っている側にも同じ例外が伝わります。
+
+**どちらの方法も、復旧ダイアログでのプレイヤーの選択は待ちません。** 標準ダイアログを使う場合は、初期化に続けて `RecoverAsync()` の完了も待ちます。
+
+## シーンが 1 つのゲームで復旧ダイアログを使いたい場合
+
+起動処理で復旧を待っていても、ほかのスクリプトの `Awake()` や `Start()` は実行されます。たとえば、プレイヤーが「もう一度読み込む」を選ぶ前にレベルを表示すると、仮の初期データから「レベル 1」と表示してしまいます。
+
+これを防ぐには、**セーブデータを使うすべてのスクリプトで、初期化と復旧の両方が終わるまで待ちます**。次の例では、この 2 つの処理をまとめた `Task` に `Ready` という名前を付け、各スクリプトで `await` します。
+
+1. [クイックスタート](../../README.md#クイックスタート)の `PlayerProgress` を用意し、[Dialog Presenter を設定](dialogs.md#使えるようにする)します。登録と初期化が重複しないように、シーンから `SaveExample` を外します。
+2. 空の GameObject に次の `SaveStartup.cs` を 1 つだけ追加します。ゲーム開始時から有効にしておきます。
+
+```csharp
+using System.Threading.Tasks;
+using Saven;
+using UnityEngine;
+
+public sealed class SaveStartup : MonoBehaviour
+{
+    public Task Ready { get; private set; }
+
+    void Awake()
+    {
+        Ready = LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        // 同じシーンを開き直したときは、登録と初期化を繰り返さない
+        if (!SavenManager.WhenInitializedAsync().IsCompletedSuccessfully)
+        {
+            SavenManager.Register<PlayerProgress>("progress.dat");
+            await SavenManager.InitializeAsync();
+        }
+
+        await SavenManager.RecoverAsync();
+    }
+}
+```
+
+3. 次の `LevelDisplay.cs` をレベル表示用の GameObject に追加します。Inspector の **Startup** 欄に、手順 2 の GameObject をドラッグしてください。
+
+```csharp
+using Saven;
+using UnityEngine;
+
+public sealed class LevelDisplay : MonoBehaviour
+{
+    [SerializeField] SaveStartup startup = null;
+
+    async void Start()
+    {
+        await startup.Ready;
+        if (this == null) return;
+
+        var progress = SavenManager.Get<PlayerProgress>();
+        Debug.Log($"レベル {progress.level}");
+    }
+}
+```
+
+`Ready` は `SaveStartup.Awake()` で用意するので、利用側は `Start()` で待ちます。復旧が必要なときは、プレイヤーが選択して復旧が終わってから Console にレベルが表示されます。
+
+所持品画面やプレイヤーの位置を復元する処理にも、同じ待機処理が必要です。`Start()` で待っていても `Update()` やボタンの処理は動くので、そこからも復旧前にデータを使わないようにしてください。
+
+ゲームの各機能が Saven の初期化や復旧のタイミングに依存するため、[起動シーンに待機処理をまとめる方法](#起動シーンで復旧を待つ)がおすすめです。シーンを増やせず、すべての利用箇所で待つのが難しい場合は、標準ダイアログを省いて自動復旧だけを使う方法もあります。自動復旧できなかったモデルには[復旧待ちの保存制限](#セーブが壊れていたとき)が続きます。
+
+## 起動シーンで復旧を待つ
+
+最初に開くシーンを `Loading`、実際に遊ぶシーンを `Game` とします。`Loading` で初期化と復旧を済ませてから `Game` に移ると、ゲーム側では待機処理を一切書かずに `Awake()` からセーブデータを使えます。
+
+[Dialog Presenter を設定](dialogs.md#使えるようにする)し、型を登録した後に次の順で呼び出します。
 
 ```csharp
 await SavenManager.InitializeAsync();
@@ -252,16 +342,12 @@ await SavenManager.InitializeAsync();
 await SavenManager.RecoverAsync();
 ```
 
-復旧を終えてからシーンを切り替える場合は、`RecoverAsync()` の完了を待ちます。待機中にロード画面を表示する場合は、復旧ダイアログを覆ったり入力を遮ったりしないようにしてください。
-
-ワーカースレッドで読み込むのは、JsonUtility と Newtonsoft.Json で、スキーマ移行を登録していない場合です。それ以外のシリアライザ、またはスキーマ移行を登録している場合は、`InitializeAsync()` でもメインスレッドで読み込みます。移行処理はゲーム側のコードなので、メインスレッドで動かします。
-
-ゲーム開始時にセーブが必要なら、起動用のロードシーンで `InitializeAsync()` の完了を待ってからゲームシーンに移ると、ゲーム側の `Awake()` から読み込み済みのデータを使えます。
+`RecoverAsync()` は復旧待ちのセーブがなければすぐに完了します。復旧待ちがあれば、すべて解決するまで待ちます。
 
 <details>
 <summary>サンプルコードを見る（ロード画面を表示したままゲームシーンに移る）</summary>
 
-1. ビルドのシーンリストに、起動用の `Loading` を先頭にして、次に `Game` を追加します。
+1. [クイックスタート](../../README.md#クイックスタート)の `PlayerProgress` を用意し、ビルドのシーンリストに `Loading`、`Game` の順に追加します。`Game` からは `SaveExample` や、先ほどの例の `SaveStartup` と `LevelDisplay` を外します。
 2. `Loading` シーンのルートに空の GameObject を作り、次の `LoadObject.cs` をアタッチします。子にロード画面用の Canvas を置き、**Render Mode** を **Screen Space - Overlay** にします。
 3. [標準の復旧ダイアログ](dialogs.md#使えるようにする)の手順で **Dialog Presenter** を設定します。この例では `RecoverAsync()` ですべての復旧が終わるまで待ってから、ゲームシーンに進みます。ロード画面がダイアログの表示や操作を妨げないようにしてください。
 
@@ -274,6 +360,11 @@ public sealed class LoadObject : MonoBehaviour
 {
     [SerializeField] bool unloadUnusedAssets = false;
 
+    static void RegisterSaves()
+    {
+        SavenManager.Register<PlayerProgress>("progress.dat");
+    }
+
     void Awake()
     {
         DontDestroyOnLoad(gameObject);
@@ -284,7 +375,7 @@ public sealed class LoadObject : MonoBehaviour
         // 最初にロード画面を表示する
         await Awaitable.NextFrameAsync();
 
-        SavenManager.Register<PlayerProgress>("progress.dat");
+        RegisterSaves();
         await SavenManager.InitializeAsync();
         await SavenManager.RecoverAsync();
 
@@ -304,20 +395,59 @@ public sealed class LoadObject : MonoBehaviour
 
 </details>
 
-## 初期化の完了を待つ
-
-初期化する場所と、データを使う場所が別の場合に使います。
-`WhenInitializedAsync()` と `OnInitialized(callback)` は、どちらも読み込み時点で通知されます。
+ゲームシーンでレベルを表示するには、次の `GameLevelDisplay.cs` を `Game` の空の GameObject に追加します。起動処理への参照も `await` も要りません。
 
 ```csharp
-// 初期化はしない。初期化済みならすぐ完了する
-await SavenManager.WhenInitializedAsync();
-var progress = SavenManager.Get<PlayerProgress>();
+using Saven;
+using UnityEngine;
+
+public sealed class GameLevelDisplay : MonoBehaviour
+{
+    void Awake()
+    {
+        var progress = SavenManager.Get<PlayerProgress>();
+        Debug.Log($"レベル {progress.level}");
+    }
+}
 ```
 
-コールバックで受け取る場合は `SavenManager.OnInitialized(callback)` を使います。戻り値の `IDisposable` を `OnDisable` などで破棄すると、登録を解除できます。
+### Editor でゲームシーンから直接 Play する
 
-初期化が失敗すると、待っている側にも同じ例外が伝わります。
+起動シーンを用意すると、ゲーム側のコードはシンプルになります。ただし、このまま `Game` を開いて Play すると、`Loading` で行うはずの初期化が抜けてしまいます。
+
+毎回 `Loading` を開き直さずに済むように、**Editor で `Game` から直接 Play したときだけ、同期版の `Initialize()` で読み込みを済ませます**。同期版は読み込みが終わるまで次に進まないので、先ほどの `GameLevelDisplay` をそのまま使えます。
+
+1. 上の「サンプルコードを見る」を開き、`LoadObject.cs` を用意します。
+2. `LoadObject` クラスの中に、次のコードを追加します。`RegisterSaves()` の下、`Awake()` の前に貼り付けてください。`Game` に `LoadObject` を追加する必要はありません。
+
+```csharp
+#if UNITY_EDITOR
+[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+static void InitializeForDirectPlay()
+{
+    // 起動シーンから Play したときは、通常の起動処理に任せる
+    if (SceneManager.GetActiveScene().name != "Game")
+        return;
+
+    RegisterSaves();
+    SavenManager.Initialize();
+
+    if (SavenManager.HasPendingLoadRecovery)
+        Debug.LogWarning("復旧が必要です。Play を止めて Loading から再生してください。");
+}
+#endif
+```
+
+3. `Game` だけを開いて Play し、Console に保存済みのレベル（初回は 1）が表示されることを確認します。シーン名を変えた場合は、上の `"Game"` と `LoadSceneAsync("Game", ...)` の両方を変更してください。
+
+`#if UNITY_EDITOR` で囲んだ部分はビルドに含まれません。[`BeforeSceneLoad`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/RuntimeInitializeLoadType.BeforeSceneLoad.html) で Play 開始時に一度だけ、最初のシーンの `Awake()` より先に実行します。どちらの経路でも同じ `RegisterSaves()` を使うので、保存する型を追加するときは 1 か所だけ変更します。
+
+| 確認したいこと | Play を始めるシーン |
+| --- | --- |
+| レベル表示やキャラクターの動き | `Game` から直接 Play |
+| 復旧ダイアログ、クラウドからの復元、シーン遷移 | `Loading` から Play |
+
+直接 Play では自動復旧まで行い、復旧ダイアログは表示しません。復旧待ちの警告が出たら仮の初期データが返るので、Play を止めて `Loading` から再生してください。[非同期の Importer](importer.md) を登録している場合は同期初期化が使えないため、このコードを追加せず `Loading` から再生します。
 
 ## 保存の流れ
 

@@ -69,12 +69,6 @@ public sealed class SaveExample : MonoBehaviour
         SavenManager.Register<PlayerProgress>("progress.dat");
         SavenManager.Initialize();
 
-        if (SavenManager.HasPendingLoadRecovery)
-        {
-            Debug.LogWarning("セーブの復旧待ちです");
-            return;
-        }
-
         var progress = SavenManager.Get<PlayerProgress>();
         Debug.Log($"読み込み Level {progress.level}");
 
@@ -97,9 +91,10 @@ SavenManager.Get<PlayerProgress>().level++;
 SavenManager.Save<PlayerProgress>();
 ```
 
-- **値を取得する** — `Get<T>()` はメモリ上のモデルへの参照を返します。毎回ファイルを読む処理はありません。リセット・復旧・クラウド復元の後はモデルが入れ替わるので、取得し直してください。
-- **保存の完了を待つ** — `Save<T>()` は通常、書き込みの完了を待たずに戻ります。保存後にシーンを切り替える場合は [`await SaveAsync<T>()`](docs/ja/getting-started.md#saveasync-で完了を待つ) を使います。
-- **復旧待ちを確認する** — `Initialize()` と `InitializeAsync()` は、読み込みと自動復旧を終えると完了します。復旧待ちのモデルは初期データを参照でき、元のセーブは保存やクラウド送信から保護されます。**Dialog Presenter** を設定し、初期化後に `await SavenManager.RecoverAsync()` を呼ぶと、未解決のセーブだけに [標準の復旧ダイアログ](docs/ja/dialogs.md#起動時に読み込めなかったとき) を表示します。[クラウドからの復元](docs/ja/cloud-save.md#読み込みに失敗したセーブを復元する) は先に試せます。
+- **値を取得する** — `Get<T>()` はメモリ上のモデルへの参照を返します。毎回ファイルを読む処理はありません。
+- **保存のタイミング** — `Update()` で毎フレーム呼ぶなど、`Save<T>()` の頻繁な呼び出しは避けてください。たとえば、プレイヤーの位置はメモリ上で更新し、チェックポイントに到達したときに保存します。
+- **複数のモデルを保存する** — [進行と設定を別々のファイルに保存する場合](docs/ja/getting-started.md#流れ)は、初期化の前に両方の型を登録します。進行だけを保存するには `Save<PlayerProgress>()`、登録したすべてのモデルをまとめて保存するには `SaveAll()` を使います。
+- **保存の完了を待つ** — `Save<T>()` と `SaveAll()` は通常、書き込みの完了を待たずに戻ります。保存後にシーンを切り替える場合は、[`SaveAsync<T>()` または `SaveAllAsync()` を `await` します](docs/ja/getting-started.md#saveasync-で完了を待つ)。
 
 ## Save File Viewer
 
@@ -123,6 +118,37 @@ SavenManager.Save<PlayerProgress>();
 通常の保存先に容量不足以外の理由で書き込めないときは、`Recovery/` への保存も試みます。
 
 [読み込みと保存の図解](docs/ja/save-recovery.md) · [検証・バックアップ・退避先の詳細](docs/ja/data-safety.md)
+
+## 読み込みに失敗したセーブを復旧する
+
+バックアップからも自動復旧できなかったときは、Saven の復旧ダイアログを表示できます。プレイヤーは元のセーブデータを残したまま、その場でもう一度読み込みを試せます。詳しくは[復旧ダイアログの動作](docs/ja/dialogs.md#起動時に読み込めなかったとき)をご覧ください。
+
+[Dialog Presenter の設定](docs/ja/dialogs.md#使えるようにする)を確認し、[クイックスタート](#クイックスタート)の `SavenManager.Initialize();` を次の 2 行に置き換えます。
+
+```csharp
+await SavenManager.InitializeAsync(); // セーブを読み込み、自動復旧を試す
+await SavenManager.RecoverAsync();    // 必要なときだけダイアログを表示し、復旧を待つ
+```
+
+復旧が必要なセーブがなければ、`RecoverAsync()` はすぐに完了します。
+
+### シーンが 1 つのゲームで復旧ダイアログを使いたい場合
+
+復旧ダイアログを表示している間も、ほかのスクリプトの `Awake()` や `Start()` は実行されます。**セーブデータを使うすべてのスクリプトで、初期化と復旧の両方が終わるまで待ってください**。`OnInitialized(callback)` や `WhenInitializedAsync()` だけでは、プレイヤーの選択を待てません。[復旧完了を待つコード例](docs/ja/getting-started.md#シーンが-1-つのゲームで復旧ダイアログを使いたい場合)
+
+この場合、レベル表示や所持品画面など、セーブデータを使う機能を追加するたびに待機処理も追加します。
+
+すべての箇所で待つのが難しい場合は、復旧ダイアログを使わず、自動復旧だけにする方法もありますが、その場合、壊れたファイルは上書きされず、そのまま初期データから開始されます。 [セーブが壊れていたとき](docs/ja/getting-started.md#セーブが壊れていたとき)
+
+### 起動シーンで初期化と復旧を済ませる
+
+復旧ダイアログを簡単に実装するには、[起動シーンを用意する方法](docs/ja/getting-started.md#起動シーンで復旧を待つ)がおすすめです。初期化と復旧を済ませてからゲームシーンに移るので、各スクリプトは待機処理を入れずに `Awake()` からセーブデータを使えます。[クラウドから先に復元する方法](docs/ja/cloud-save.md#読み込みに失敗したセーブを復元する)
+
+### Editor でゲームシーンから直接 Play したい
+
+起動シーンを用意すると、Editor でテストするときも毎回起動シーンから Play することになります。ゲームシーンを開いたまま Play すると、起動シーンで行う初期化が実行されないためです。
+
+この手間を省きたい場合は、ゲームシーンから直接 Play したときだけセーブデータを読み込むコードを追加します。このコードは Editor でだけ動き、ビルドには含まれません。[設定手順とコード例](docs/ja/getting-started.md#editor-でゲームシーンから直接-play-する)
 
 ## 保存できないときのダイアログ
 
@@ -218,6 +244,7 @@ builder.RegisterSaveState<PlayerProgress>(saves);
 | --- | --- |
 | 進行と設定を分けて保存する | [複数のモデルを登録する](docs/ja/getting-started.md) · [一括保存と完了通知](docs/ja/getting-started.md#まとめて保存する) |
 | ロード画面で初期化を待つ | [同期と非同期の選択](docs/ja/getting-started.md#どちらを使うか) · [別のスクリプトで待つ](docs/ja/getting-started.md#初期化の完了を待つ) |
+| 復旧ダイアログを使いたい | [シーンが 1 つの場合](#シーンが-1-つのゲームで復旧ダイアログを使いたい場合) · [起動シーンを用意する場合](#起動シーンで初期化と復旧を済ませる) · [Editor での動作確認](#editor-でゲームシーンから直接-play-する) |
 | 一定時間ごとやアプリ休止時に保存する | [自動保存の設定と保存前イベント](docs/ja/auto-save.md) |
 | 保存回数や日時を表示する、最初からやり直す | [保存回数と UTC 時刻](docs/ja/getting-started.md#保存回数と-utc-の保存時刻を取得する) · [リセット](docs/ja/getting-started.md#読み込み結果を確認するリセットする) |
 | Editor で値を調べる、テスト用の状態を残す | [Play 中のプレビュー](docs/ja/save-file-viewer.md#play-中のプレビュー) · [スナップショット](docs/ja/save-file-viewer.md#スナップショット) |
