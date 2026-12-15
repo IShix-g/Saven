@@ -69,7 +69,7 @@ await SavenManager.SaveSnapshotAsyncOnEditor<PlayerProgress>("ボス戦直前");
 
 ## Play 中のプレビュー
 
-Play を始めると、Viewer は **Play Mode Preview** に切り替わり、メモリ上のモデルを読み取り専用で表示します。
+Play を始めると、Viewer は **Play Mode Preview** に切り替わり、セーブファイルではなくメモリ上のモデルの値を表示します。まだ保存していない変更も確認できます。値の編集はできません。
 
 <img src="../images/viewer-playmode.webp" alt="Play 中のプレビュー" width="500">
 

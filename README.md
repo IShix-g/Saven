@@ -107,7 +107,7 @@ SavenManager.Save<PlayerProgress>();
 | [スナップショット](docs/ja/save-file-viewer.md#スナップショット) | [Play 中のプレビュー](docs/ja/save-file-viewer.md#play-中のプレビュー) |
 | --- | --- |
 | <img src="docs/images/viewer-snapshots.webp" alt="名前を付けて保存したスナップショットの一覧" width="420"> | <img src="docs/images/viewer-playmode.webp" alt="Play 中のモデルを表示する Play Mode Preview" width="420"> |
-| **Snapshots** で「ボス戦直前」などの名前を付けて保存。Play を止めて **Restore…** を押すと、その時点のセーブに戻せます。 | **Auto Refresh** をオンにすると、メモリ上の値を 1 秒ごとに表示します。保存前の変化も追えます。 |
+| **Snapshots** で「ボス戦直前」などの名前を付けて保存。Play を止めて **Restore…** を押すと、その時点のセーブに戻せます。 | Play 中は値を変更できませんが、メモリ上のモデルの値を確認できます。保存前の変更も見え、**Auto Refresh** をオンにすると 1 秒ごとに更新します。 |
 
 [編集できる値と検索方法](docs/ja/save-file-viewer.md#編集する) · [コードからスナップショットを作る](docs/ja/save-file-viewer.md#コードから作る)
 
