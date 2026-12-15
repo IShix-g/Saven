@@ -1167,6 +1167,49 @@ namespace Saven.Tests
         }
 
         [UnityTest]
+        public IEnumerator FilePathFollowsCurrentStoreAfterPrimaryWriteFails()
+        {
+            var settings = UseRecoverySettings(null, SavenRecoveryDialogMode.GameManaged, verifyAfterSave: false);
+            var directory = Path.Combine(Application.persistentDataPath, settings.SaveFolderName);
+            const string fileName = "save.dat";
+            var primaryPath = Path.Combine(directory, fileName);
+            var recoveryPath = Path.Combine(directory, SaveStore.RecoveryDirectoryName, fileName);
+            try
+            {
+                var store = settings.CreateSaveStore(fileName);
+                SavenManager.Register<Model>(fileName);
+                SavenManager.Initialize();
+                var state = SavenManager.GetState<Model>();
+                var model = state.Model;
+                model.Level = 3;
+                yield return WaitForSave(SavenManager.SaveAsync<Model>());
+
+                Assert.That(File.Exists(primaryPath), Is.True);
+                Assert.That(File.Exists(recoveryPath), Is.False);
+                Assert.That(state.FilePath, Is.EqualTo(primaryPath));
+                Assert.That(SavenManager.GetFilePath<Model>(), Is.EqualTo(primaryPath));
+
+                // Block only the primary staging file so the real write falls back to Recovery.
+                Directory.CreateDirectory(store.TemporaryFilePath);
+                model.Level = 7;
+                yield return WaitForSave(SavenManager.SaveAsync<Model>());
+
+                Assert.That(SavenManager.GetState<Model>(), Is.SameAs(state));
+                Assert.That(state.Model, Is.SameAs(model));
+                Assert.That(File.Exists(recoveryPath), Is.True);
+                Assert.That(state.FilePath, Is.EqualTo(recoveryPath));
+                Assert.That(SavenManager.GetFilePath<Model>(), Is.EqualTo(recoveryPath));
+            }
+            finally
+            {
+                ResetManager();
+                Object.DestroyImmediate(settings);
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator GameManagedWriteRecoveryCanRetryAndContinueWithoutSaving()
         {
             var presenter = new StartupNoticePresenter();

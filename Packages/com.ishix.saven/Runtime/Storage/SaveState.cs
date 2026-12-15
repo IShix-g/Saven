@@ -8,6 +8,13 @@ namespace Saven
         public T Model { get; internal set; }
         public SavenLoadStatus LoadStatus { get; internal set; }
 
+        /// <summary>The current save file path used to read and write this model.</summary>
+        /// <remarks>
+        /// After a save fails at the primary location, this can point to a file in the Recovery directory.
+        /// The path can change, so retrieve it just before each use.
+        /// </remarks>
+        public string FilePath => _session.FilePath;
+
         /// <summary>The read or import failure awaiting a recovery choice for this state.</summary>
         public Exception PendingLoadError => _session.PendingLoadError;
 
