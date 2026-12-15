@@ -22,7 +22,7 @@ public sealed class GameSettings
 }
 ```
 
-起動時に Unity のメインスレッドで、すべての型を登録してから一度だけ初期化します。クイックスタートの `async void Start()` を、次のメソッドに丸ごと置き換えてください。
+起動時に Unity のメインスレッドで、すべての型を登録してから一度だけ初期化します。クイックスタートの `Start()` を、次のメソッドに丸ごと置き換えてください。
 
 ```csharp
 void Start()

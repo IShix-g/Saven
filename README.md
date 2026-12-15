@@ -41,8 +41,6 @@ Unity 6.0（6000.0）以降に対応しています。モバイルの対象は i
 
 3. **Window → Saven → Settings** で **Create Settings** を押します。まずは既定の設定で試せます。
 
-この URL は `v1` を参照します。[バージョンを固定する方法](docs/ja/getting-started.md#バージョンを固定してインストールする)
-
 コードを書かずに試すには、Package Manager の **Saven → Samples** から [Save Test](Packages/com.ishix.saven/Samples~/SaveTest/README.md) をインポートし、`SaveTest.unity` を開きます。
 
 ## クイックスタート
@@ -63,7 +61,7 @@ public sealed class PlayerProgress
 
 public sealed class SaveExample : MonoBehaviour
 {
-    async void Start()
+    void Start()
     {
         // 起動時に一度だけ、保存する型とファイル名を登録して読み込む
         SavenManager.Register<PlayerProgress>("progress.dat");
@@ -73,13 +71,13 @@ public sealed class SaveExample : MonoBehaviour
         Debug.Log($"読み込み Level {progress.level}");
 
         progress.level++;
-        await SavenManager.SaveAsync<PlayerProgress>();
-        Debug.Log($"保存完了 Level {progress.level}");
+        SavenManager.Save<PlayerProgress>();
+        Debug.Log($"保存 Level {progress.level}");
     }
 }
 ```
 
-1. 初回は Console に「読み込み Level 1」「保存完了 Level 2」と表示されます。**保存完了を確認してから** Play を止めます。
+1. 初回は Console に「読み込み Level 1」「保存 Level 2」と表示されます。表示を確認したら Play を止めます。
 2. もう一度 Play して「読み込み Level 2」と表示されれば成功です。[Save File Viewer](docs/ja/save-file-viewer.md#表示する) で `progress.dat` の中身も確認できます。
 
 ### ゲームに組み込むとき
@@ -87,8 +85,14 @@ public sealed class SaveExample : MonoBehaviour
 起動時に一度だけ登録と初期化を済ませます。ステージをクリアしたら、次の 2 行でレベルを更新して保存できます。
 
 ```csharp
+// レベルを上げる（メモリ上の値を変えるだけで、ファイルには書き込みません）
 SavenManager.Get<PlayerProgress>().level++;
+
+// ファイルに保存する
 SavenManager.Save<PlayerProgress>();
+
+// 値を変えるたびに保存する必要はありません。
+// 保存はファイルへの書き込みを伴うため、ステージクリアなど区切りのよいときに呼びます。
 ```
 
 - **値を取得する** — `Get<T>()` はメモリ上のモデルへの参照を返します。毎回ファイルを読む処理はありません。
@@ -123,7 +127,7 @@ SavenManager.Save<PlayerProgress>();
 
 バックアップからも自動復旧できなかったときは、Saven の復旧ダイアログを表示できます。壊れたセーブをすぐ初期データで上書きせず、「もう一度読み込む」か「はじめから遊ぶ」かをプレイヤーに選んでもらえます。「はじめから遊ぶ」を選んだ場合も、元のファイルは別のフォルダーに退避します。詳しくは[復旧ダイアログの動作](docs/ja/dialogs.md#起動時に読み込めなかったとき)をご覧ください。
 
-[Dialog Presenter の設定](docs/ja/dialogs.md#使えるようにする)を確認し、[クイックスタート](#クイックスタート)の `SavenManager.Initialize();` を次の 2 行に置き換えます。
+[Dialog Presenter の設定](docs/ja/dialogs.md#使えるようにする)を確認し、[クイックスタート](#クイックスタート)の `void Start()` を `async void Start()` に変え、`SavenManager.Initialize();` を次の 2 行に置き換えます。
 
 ```csharp
 await SavenManager.InitializeAsync(); // セーブを読み込み、自動復旧を試す
