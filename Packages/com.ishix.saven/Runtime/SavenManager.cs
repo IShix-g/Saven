@@ -49,7 +49,10 @@ namespace Saven
         /// <summary>Raised once after a pause save attempt, with true if all models were saved.</summary>
         public static event Action<bool> PauseSaveCompleted;
 
-        internal static bool IsInitialized => s_saves.IsInitialized;
+        /// <summary>True after initialization completes successfully. False before and during initialization,
+        /// and after a failed initialization until a retry succeeds.</summary>
+        /// <remarks>Does not wait for load recovery choices. Use <see cref="WhenInitializedAsync"/> to wait.</remarks>
+        public static bool IsInitialized => s_initialization.Task.IsCompletedSuccessfully;
         internal static bool HasPendingStorageSave => s_saves.HasPendingStorageSave();
 
         /// <summary>True while save recovery is active after a storage write failure.</summary>

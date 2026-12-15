@@ -313,6 +313,8 @@ await SavenManager.WhenInitializedAsync();
 var progress = SavenManager.Get<PlayerProgress>();
 ```
 
+待たずに確認だけする場合は `SavenManager.IsInitialized` を使います。初期化が完了していれば `true`、開始前・実行中・失敗後は `false` です。
+
 コールバックで受け取る場合は `SavenManager.OnInitialized(callback)` を使います。戻り値の `IDisposable` を `OnDisable` などで破棄すると、登録を解除できます。
 
 初期化に失敗すると、`WhenInitializedAsync()` を待っている側にも同じ例外が伝わります。
@@ -345,7 +347,7 @@ public sealed class SaveStartup : MonoBehaviour
     async Task LoadAsync()
     {
         // 同じシーンを開き直したときは、登録と初期化を繰り返さない
-        if (!SavenManager.WhenInitializedAsync().IsCompletedSuccessfully)
+        if (!SavenManager.IsInitialized)
         {
             SavenManager.Register<PlayerProgress>("progress.dat");
             await SavenManager.InitializeAsync();
@@ -501,6 +503,94 @@ static void InitializeForDirectPlay()
 | 復旧ダイアログ、クラウドからの復元、シーン遷移 | `Loading` から Play |
 
 直接 Play では自動復旧まで行い、復旧ダイアログは表示しません。復旧待ちの警告が出たら、モデルは初期データのままなので、Play を止めて `Loading` から再生してください。[非同期の Importer](importer.md) を登録している場合は同期初期化が使えないため、このコードを追加せず `Loading` から再生します。
+
+<details>
+<summary>オプション: すべてのシーンに AppBootstrapper を置く</summary>
+
+ゲーム全体で一度だけ必要な初期化（Saven や共有プラグインなど）を、各シーンに置く `AppBootstrapper` にまとめる方法です。起動シーンの処理と直接 Play の処理を 1 つのコンポーネントで扱えます。この方法を使う場合、`LoadObject` と上の `InitializeForDirectPlay()` は不要です。
+
+1. 空の GameObject に次の `AppBootstrapper.cs` をアタッチして Prefab にします。ほかのコンポーネントは同じ GameObject に置かないでください。
+2. ビルドのシーンリストにあるすべてのシーンのルートに Prefab を置き、`Loading` のインスタンスだけ **Is Boot Scene** をオンにします。
+
+- **`Loading`**: セーブを非同期で読み込み、復旧を待ってから `Game` を読み込みます。
+- **それ以外のシーン**: `Loading` を通っていれば、何もせずに削除されます。Editor で直接 Play したときだけ、同期で読み込みます。
+
+```csharp
+using System;
+using Saven;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+// ほかのスクリプトより先に Awake() を実行する（DI のコンテナより先にも実行される値）
+[DefaultExecutionOrder(-1_000_000_100)]
+public sealed class AppBootstrapper : MonoBehaviour
+{
+    [SerializeField] bool _isBootScene;
+
+    static AppBootstrapper s_instance;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetInstance() => s_instance = null;
+
+    static void RegisterSaves()
+    {
+        SavenManager.Register<PlayerProgress>("progress.dat");
+    }
+
+    void Awake()
+    {
+        if (s_instance != null)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        s_instance = this;
+        DontDestroyOnLoad(gameObject);
+
+        if (_isBootScene)
+            Boot();
+        else
+            InitializeForDirectPlay();
+    }
+
+    async void Boot()
+    {
+        try
+        {
+            RegisterSaves();
+            await SavenManager.InitializeAsync();
+            await SavenManager.RecoverAsync();
+            // 共有プラグインなど、ゲーム全体で一度だけ必要な初期化もここで待つ
+            await SceneManager.LoadSceneAsync("Game");
+        }
+        catch (Exception error)
+        {
+            Debug.LogException(error);
+        }
+    }
+
+    static void InitializeForDirectPlay()
+    {
+#if UNITY_EDITOR
+        // Editor でゲームシーンから直接 Play したときだけ同期で読み込む
+        RegisterSaves();
+        SavenManager.Initialize();
+
+        if (SavenManager.HasPendingLoadRecovery)
+            Debug.LogWarning("復旧が必要です。Play を止めて Loading から再生してください。");
+#endif
+    }
+}
+```
+
+- **実行順**: `Game` のスクリプトが `Awake()` でセーブデータを使うため、`AppBootstrapper` の `Awake()` はそれより先に実行する必要があります。`BeforeSceneLoad` を使う上の方法と違い、`DefaultExecutionOrder` で順番を保証します。
+- **置き忘れ**: `AppBootstrapper` を置き忘れたシーンを Editor から直接 Play すると、セーブデータを使う箇所で例外が出るので、すぐに気づけます。ビルドは常に `Loading` から始まるため、置き忘れても動作は変わりません。
+- **シーン名**: 起動シーンかどうかをシーン名ではなく **Is Boot Scene** で判定するので、シーンを増やしてもコードを変更する必要はありません。
+
+DI と組み合わせる場合は [DI 連携](di.md#appbootstrapper-を使う場合) を参照してください。
+
+</details>
 
 ## 保存の流れ
 

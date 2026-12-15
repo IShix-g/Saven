@@ -156,6 +156,8 @@ await SavenManager.RecoverAsync();    // 必要なときだけダイアログを
 
 この手間を省きたい場合は、ゲームシーンから直接 Play したときだけセーブデータを読み込むコードを追加します。このコードは Editor でだけ動き、ビルドには含まれません。[設定手順とコード例](docs/ja/getting-started.md#editor-でゲームシーンから直接-play-する)
 
+すべてのシーンに `AppBootstrapper` を置いて、起動処理と直接 Play の処理をまとめる方法もあります。[AppBootstrapper のコード例](docs/ja/getting-started.md#editor-でゲームシーンから直接-play-する)
+
 ## 読み込み・保存に失敗したときのダイアログ
 
 セーブを読み込めなかったときや、空き容量が足りず保存できなかったときに、Saven の標準ダイアログでプレイヤーに知らせられます。
@@ -225,10 +227,10 @@ Pixel 3a で所持品 10,000 件を扱ったときの中央値です。JSON は�
 
 ### DI 連携
 
-VContainer の `Configure()` や Reflex の `InstallBindings()` で、読み込み済みのセーブを登録できます。次の例では [登録と初期化をまとめた GameSaves](docs/ja/di.md#共通の初期化コード) を使います。
+VContainer の `Configure()` や Reflex の `InstallBindings()` で、読み込み済みのセーブを登録できます。コンテナを組み立てる前に初期化を終えるため、[起動シーンで初期化](docs/ja/di.md#初期化の流れ)してから、次のシーンのコンテナに登録します。
 
 ```csharp
-var saves = GameSaves.Initialize();
+var saves = SavenManager.GetInitializedService();
 builder.RegisterSaveState<PlayerProgress>(saves);
 ```
 

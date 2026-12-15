@@ -171,6 +171,7 @@ namespace Saven.Tests
             var mainThread = Thread.CurrentThread.ManagedThreadId;
             var ready = SavenManager.WhenInitializedAsync();
             Assert.That(ready.IsCompleted, Is.False);
+            Assert.That(SavenManager.IsInitialized, Is.False);
             Assert.Throws<InvalidOperationException>(() => SavenManager.GetInitializedService());
 
             var configuration = new SavenConfiguration();
@@ -198,6 +199,7 @@ namespace Saven.Tests
 
             Assert.That(ready.IsCompletedSuccessfully, Is.True);
             Assert.That(SavenManager.WhenInitializedAsync().IsCompletedSuccessfully, Is.True);
+            Assert.That(SavenManager.IsInitialized, Is.True);
             var service = SavenManager.GetInitializedService();
             Assert.That(service.GetState<Model>(), Is.SameAs(SavenManager.GetState<Model>()));
             Assert.That(Object.FindFirstObjectByType<SavenLifecycle>() != null, Is.True);
@@ -224,11 +226,13 @@ namespace Saven.Tests
             Assert.That(Assert.Throws<InvalidOperationException>(SavenManager.Initialize), Is.SameAs(failure));
             Assert.That(ready.IsFaulted, Is.True);
             Assert.That(ready.Exception.InnerException, Is.SameAs(failure));
+            Assert.That(SavenManager.IsInitialized, Is.False);
             Assert.That(callbacks, Is.Zero);
 
             fail = false;
             SavenManager.Initialize();
             Assert.That(SavenManager.WhenInitializedAsync().IsCompletedSuccessfully, Is.True);
+            Assert.That(SavenManager.IsInitialized, Is.True);
             Assert.That(callbacks, Is.EqualTo(1));
         }
 
