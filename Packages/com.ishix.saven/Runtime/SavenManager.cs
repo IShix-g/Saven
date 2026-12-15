@@ -335,6 +335,13 @@ namespace Saven
 
         public static SaveState<T> GetState<T>() where T : class => s_saves.GetState<T>();
 
+        /// <summary>Gets the current save file path used to read and write the registered model.</summary>
+        /// <remarks>
+        /// After a save fails at the primary location, this can point to a file in the Recovery directory.
+        /// The path can change, so retrieve it just before each use.
+        /// </remarks>
+        public static string GetFilePath<T>() where T : class => GetState<T>().FilePath;
+
         /// <summary>Returns the initialized runtime service for DI registration.</summary>
         public static SavenService GetInitializedService()
         {

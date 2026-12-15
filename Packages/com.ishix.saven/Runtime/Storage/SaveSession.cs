@@ -49,6 +49,8 @@ namespace Saven
         /// <summary>Whether a snapshot is held after a storage write failure.</summary>
         public bool HasPendingStorageSave => _pendingStorageSave.HasValue;
 
+        internal string FilePath => _store.FilePath;
+
         internal Exception PendingStorageSaveError => _pendingStorageSave?.Error;
 
         internal bool HasSave() => _store.HasSave();
