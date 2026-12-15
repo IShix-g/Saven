@@ -15,6 +15,8 @@ namespace Saven.Editor
         const string _latestReleaseUrl = "https://api.github.com/repos/IShix-g/Saven/releases/latest";
         const string _githubUrl = "https://github.com/IShix-g/Saven";
         const string _packageGitUrl = _githubUrl + ".git?path=/Packages/com.ishix.saven";
+        const string _docsUrl = "https://ishix-g.github.io/Saven/";
+        const string _docsJapaneseUrl = _docsUrl + "ja/";
 
         internal const string LogoPath = "Packages/com.ishix.saven/Textures/saven-logo.png";
         const float _logoMaxWidth = 216f;
@@ -119,8 +121,8 @@ namespace Saven.Editor
                             CheckForUpdates();
                     }
 
-                    if (GUILayout.Button("GitHub", s_actionButtonOptions))
-                        Application.OpenURL(_githubUrl);
+                    if (GUILayout.Button("Docs", s_actionButtonOptions))
+                        Application.OpenURL(GetDocsUrl());
                 }
 
                 GUILayout.Space(_sectionSpacing);
@@ -277,6 +279,10 @@ namespace Saven.Editor
             string version = PackageInfo.FindForAssembly(typeof(SavenSettingsWindow).Assembly)?.version;
             _packageVersion = string.IsNullOrEmpty(version) ? string.Empty : "v" + version;
         }
+
+        // Unity has no public API for the Editor's UI language, so the OS language picks the docs language.
+        static string GetDocsUrl() =>
+            Application.systemLanguage == SystemLanguage.Japanese ? _docsJapaneseUrl : _docsUrl;
 
         async void CheckForUpdates()
         {

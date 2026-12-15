@@ -1,0 +1,9 @@
+{
+	"diagramViewer.open": "図を拡大表示",
+	"diagramViewer.dialog": "図の拡大表示",
+	"diagramViewer.zoomIn": "拡大",
+	"diagramViewer.zoomOut": "縮小",
+	"diagramViewer.fit": "全体を表示",
+	"diagramViewer.close": "閉じる",
+	"diagramViewer.hint": "ドラッグで移動・ホイールやピンチで拡大縮小"
+}

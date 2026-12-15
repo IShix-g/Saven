@@ -1,0 +1,9 @@
+{
+	"diagramViewer.open": "Open diagram in a larger view",
+	"diagramViewer.dialog": "Diagram viewer",
+	"diagramViewer.zoomIn": "Zoom in",
+	"diagramViewer.zoomOut": "Zoom out",
+	"diagramViewer.fit": "Fit to screen",
+	"diagramViewer.close": "Close",
+	"diagramViewer.hint": "Drag to move. Scroll or pinch to zoom."
+}

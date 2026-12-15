@@ -1,0 +1,72 @@
+---
+title: "How Saven Protects Saves"
+---
+
+Saven is designed so that saves are not lost even if the app crashes while saving or the storage has a problem. For diagrams, see the [load and save flow](../save-recovery/).
+
+[Normal saving](../getting-started/#how-to-save) alone enables backups and recovery on load. Verification after saving is also on by default. To let the player choose how to recover, set up the [Dialog Presenter](../dialogs/#enabling-dialogs).
+
+[Try backup recovery](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/SaveTest/README.md#実機で確認する手順) · [Checking when loading fails](../getting-started/#when-a-save-is-corrupted)
+
+## Save flow
+
+```mermaid
+flowchart LR
+    temp["① Write to a temporary file"] -->|Write complete| swap["② Swap it with the main file"]
+    swap -->|Old main file| backup["③ Keep it as a backup"]
+    swap -->|New main file, when verification is on| verify["④ Read the main file back<br/>and compare SHA-256"]
+```
+
+1. **Write to a temporary file**: Instead of overwriting the main file directly, Saven writes to a temporary file in the same folder.
+2. **Swap it with the main file**: The temporary file replaces the main file only after writing finishes. If the app crashes midway, the main file stays as it was.
+3. **Keep the old main file as a backup**: The previous main file remains as `*.saven.backup.*`.
+4. **Verify after saving**: When verification is on, Saven reads the latest main file back and compares it with the SHA-256 computed when writing.
+
+## Verification after saving
+
+Toggle it with **Settings → Save Settings → Verify After Save** (on by default).
+
+- Verification runs on a worker thread and does not stop the game. Even with encryption, no decryption is needed.
+- Even with consecutive saves, backup candidates are usually kept to 3 or fewer. When verification passes, Saven keeps one verified backup and cleans up the rest.
+- You can await the result with `GetState<T>().LatestVerification`. `false` means the comparison failed. Even then, the backups remain, and your game decides whether to save again.
+
+### Waiting for the verification result after writing
+
+After waiting for the write with `SaveAsync<T>()`, await `LatestVerification` only if you also need the comparison result. It is `null` if there is no verification result yet, and it may be canceled if a new save replaces the verification in progress.
+
+```csharp
+await SavenManager.SaveAsync<PlayerProgress>();
+var verification = SavenManager.GetState<PlayerProgress>().LatestVerification;
+if (verification != null)
+{
+    try
+    {
+        if (!await verification)
+            Debug.LogWarning("Could not verify the written file");
+    }
+    catch (System.OperationCanceledException)
+    {
+        Debug.Log("Verification of this save was canceled");
+    }
+}
+```
+
+## Automatic recovery on load
+
+If the main file is corrupted, Saven looks for a readable file in this order.
+
+1. Backup candidates (newest first)
+2. A temporary file left over from an interrupted write (`<file name>.saven.tmp`; restored as the main file if it passes verification)
+
+If none can be read, the save is [waiting for recovery](../getting-started/#when-a-save-is-corrupted). If you have [set up the standard dialog](../dialogs/#enabling-dialogs), the player can choose how to recover.
+
+## Falling back to another save location
+
+When the normal save location can't be written for reasons other than low storage, such as file permission errors, Saven tries to save with the same file name in `Recovery/` inside the save folder.
+
+- Once writing to and verifying the fallback location succeeds, later loads and saves use the fallback location. This continues after the app restarts.
+- If neither location can be written, the [dialog for when saving fails](../dialogs/#when-a-save-fails-during-play) is shown if the standard dialog is enabled.
+
+## Incompatible saves
+
+For a save that could not be loaded because of a compatibility problem, such as a mismatched serializer or schema, Saven stops saving to protect the original data. When the serializer differs, the error shows the format ID of the file and the format ID of the current settings.

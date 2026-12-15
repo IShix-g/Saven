@@ -1,0 +1,24 @@
+---
+// Wraps Starlight's page content to add the Mermaid diagram viewer.
+// Its UI strings come from src/content/i18n/*.json (English is the default).
+import Default from '@astrojs/starlight/components/MarkdownContent.astro';
+
+const { t } = Astro.locals;
+const viewerText = {
+	open: t('diagramViewer.open'),
+	dialog: t('diagramViewer.dialog'),
+	zoomIn: t('diagramViewer.zoomIn'),
+	zoomOut: t('diagramViewer.zoomOut'),
+	fit: t('diagramViewer.fit'),
+	close: t('diagramViewer.close'),
+	hint: t('diagramViewer.hint'),
+};
+---
+
+<Default><slot /></Default>
+
+<script id="diagram-viewer-text" type="application/json" set:html={JSON.stringify(viewerText)} is:inline />
+
+<script>
+	import '../scripts/diagram-viewer';
+</script>

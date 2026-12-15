@@ -1,0 +1,89 @@
+---
+title: "Auto-Save"
+---
+
+In **Window → Saven → Settings → Auto Save**, you can configure two kinds of auto-save. Both save all registered models together.
+
+| Setting | Default | Behavior |
+| --- | --- | --- |
+| Save Interval | Off | Saves every 30 seconds, 1 minute, or 2 minutes during play |
+| Save On Pause | On | Saves when the app moves to the background |
+
+For example, to save every minute, change **Save Interval** to **1 min**. Once [models are registered and initialized](../getting-started/), you don't need to set up a timer yourself. Saving on pause can be configured independently.
+
+## Checking that a save happened
+
+In the [settings window](../settings/#settings-window), set **Save Interval** to **30 sec**. Run the following code after initialization and keep playing without saving manually. If `True` appears in the Console after about 30 seconds, the write succeeded. A save may also run when Play stops, so check before stopping Play.
+
+```csharp
+SavenManager.SaveCompleted += LogSave;
+SavenManager.Get<PlayerProgress>().Level++;
+
+void LogSave(System.Type type, bool succeeded)
+{
+    if (type != typeof(PlayerProgress))
+        return;
+
+    SavenManager.SaveCompleted -= LogSave;
+    Debug.Log($"PlayerProgress save result {succeeded}");
+}
+```
+
+This example records only the first save result. The [Viewer preview](../save-file-viewer/#play-mode-preview) during Play shows values in memory, so it changes even before they are written.
+
+You can check saving on pause with the [device steps in Save Test](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/SaveTest/README.md#バックグラウンド移行時の自動保存).
+
+## Preparing before saving
+
+If you always use the models you get with `Get<T>()`, no extra code is needed. If you manage in-game values separately, copy them into the models right before saving everything.
+
+For example, to record play time, add `public double PlayTimeSeconds;` to [PlayerProgress](../#quick-start). Play time increases every frame, so count it in your game and add it to the model only right before saving. Place the following script in the scene. So that old objects are not called after a scene change, it unregisters when disabled.
+
+```csharp
+using Saven;
+using UnityEngine;
+
+public sealed class PlayTimeCounter : MonoBehaviour
+{
+    float _unsavedSeconds;
+
+    void OnEnable() => SavenManager.BeforeSaveAll += Capture;
+    void OnDisable() => SavenManager.BeforeSaveAll -= Capture;
+
+    void Update() => _unsavedSeconds += Time.unscaledDeltaTime;
+
+    void Capture()
+    {
+        SavenManager.Get<PlayerProgress>().PlayTimeSeconds += _unsavedSeconds;
+        _unsavedSeconds = 0;
+    }
+}
+```
+
+Even if the save fails, the added time stays in the model in memory and is written by the next save.
+
+To also apply it when saving a single model, as with `Save<PlayerProgress>()`, register with `SavenManager.GetState<PlayerProgress>().BeforeSave` after initialization.
+
+| Event | When it is called |
+| --- | --- |
+| `BeforePauseSave` | Right before the save when the app moves to the background (before `BeforeSaveAll`) |
+| `BeforeSaveAll` | Right before saving everything (manual, interval, on pause, or on quit) |
+| `PauseSaveCompleted` | When the save on moving to the background finishes |
+
+## Pausing it temporarily from code
+
+What you stop here is the save on pause. The interval for periodic saves is set with **Save Interval**.
+
+Assigning to `SavenManager.SaveOnPause` overrides the setting only while the app is running.
+
+```csharp
+SavenManager.SaveOnPause = false; // Set to true to resume
+```
+
+## Notes
+
+- If even one model is [waiting for recovery](../getting-started/#when-a-save-is-corrupted), auto-save does not run.
+- If the app is force-quit, the save on moving to the background may not run. Save important progress right away with `Save<T>()`.
+- Interval saves usually write the file on a worker thread. Saves on pause are written synchronously. [Auto-save device benchmarks](../autosave-performance/)
+
+For auto-save when using `SaveSession<T>` directly, see the [low-level API](../advanced-api/#auto-save).
