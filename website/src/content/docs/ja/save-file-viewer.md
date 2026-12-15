@@ -20,7 +20,7 @@ Viewer は Editor で読み込み・保存に成功したファイルを `Assets
 
 ### 一覧にファイルが出ないとき
 
-まず [クイックスタート](https://github.com/IShix-g/Saven#クイックスタート) を Play し、「保存 Level」の表示を確認してから Play を止めて **Refresh** を押します。Editor 専用の保存形式を使っている場合は、[Editor Serializer Override](../serializers/#editor-だけ別の形式で保存する) と保存先も確認してください。
+まず [クイックスタート](../#クイックスタート) を Play し、「保存 Level」の表示を確認してから Play を止めて **Refresh** を押します。Editor 専用の保存形式を使っている場合は、[Editor Serializer Override](../serializers/#editor-だけ別の形式で保存する) と保存先も確認してください。
 
 ## 編集する
 

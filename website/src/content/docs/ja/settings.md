@@ -6,7 +6,7 @@ title: "設定と Release モード"
 
 ## 最初に確認すること
 
-- **初めて試す** — 既定のまま [保存と読み込み](https://github.com/IShix-g/Saven#クイックスタート) を試せます。保存した値は画面上部の **Open Save File Viewer** から確認できます。
+- **初めて試す** — 既定のまま [保存と読み込み](../#クイックスタート) を試せます。保存した値は画面上部の **Open Save File Viewer** から確認できます。
 - **定期保存する** — **Auto Save → Save Interval** で間隔を選びます。初期値は Off です。
 - **エラー時に案内を出す** — **Create Settings** で新規作成すると、**Dialogs → Dialog Presenter** に **UI Toolkit Prefab** が設定されます。既存の設定で未選択の場合は [標準ダイアログを設定](../dialogs/#使えるようにする) します。
 - **公開前に設定を固定する** — [Release モード](#release-モード) に切り替えます。

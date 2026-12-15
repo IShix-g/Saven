@@ -14,7 +14,7 @@ title: "低レベル API"
 
 ## 例を試す前に
 
-[設定アセット](../settings/) と [PlayerProgress](https://github.com/IShix-g/Saven#クイックスタート) を用意し、`using Saven;` と `using UnityEngine;` を追加します。次の 2 例はそれぞれ独立しています。同じファイルに複数の保存処理が書き込まないよう、名前を分けています。
+[設定アセット](../settings/) と [PlayerProgress](../#クイックスタート) を用意し、`using Saven;` と `using UnityEngine;` を追加します。次の 2 例はそれぞれ独立しています。同じファイルに複数の保存処理が書き込まないよう、名前を分けています。
 
 ## SaveStore
 

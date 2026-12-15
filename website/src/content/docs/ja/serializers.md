@@ -17,7 +17,7 @@ title: "シリアライザ"
 
 1. [導入方法](#導入方法) に沿ってパッケージを追加し、[設定画面](../settings/#設定画面) の **Serialization → Serializer** で形式を選びます。
 2. 下の表に合わせてモデルの属性やフィールドを設定します。モデルの例は [MemoryPack](#memorypack) と [MessagePack v3](#messagepack-v3) にあります。
-3. 新しいファイル名で [保存と再読み込み](https://github.com/IShix-g/Saven#クイックスタート) を試します。ビルドしたアプリ（Player）と同じ形式を Editor で試すには **Editor Serializer Override** を **None** にします。
+3. 新しいファイル名で [保存と再読み込み](../#クイックスタート) を試します。ビルドしたアプリ（Player）と同じ形式を Editor で試すには **Editor Serializer Override** を **None** にします。
 
 ## 保存できる値
 

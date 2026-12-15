@@ -40,7 +40,7 @@ flowchart LR
 
 `PlayerProgressService` でレベルを変更し、Unity 側で保存して、次の起動時に読み込めることを確認します。
 
-1. README の手順に沿って[設定アセット](https://github.com/IShix-g/Saven#インストール)と [`PlayerProgress`](https://github.com/IShix-g/Saven#クイックスタート) を用意します。初期化はこの手順で行うため、`SaveExample` をシーンに追加している場合は外します。
+1. 概要ページの手順に沿って[設定アセット](../#インストール)と [`PlayerProgress`](../#クイックスタート) を用意します。初期化はこの手順で行うため、`SaveExample` をシーンに追加している場合は外します。
 2. [共通の初期化コード](#共通の初期化コード) を `GameSaves.cs` に、[進行を管理するサービス](#進行を管理するサービス) を `PlayerProgressService.cs` に保存します。
 3. ビルドのシーンリストに `Loading`、`Game` の順に追加し、`Loading` に [起動シーンのコード](#起動シーンで初期化する) を追加します。
 4. [VContainer](#vcontainer) または [Reflex](#reflex) の手順に沿って、コンテナを初期化するコンポーネントを `Game` に追加します。

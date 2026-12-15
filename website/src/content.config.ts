@@ -18,6 +18,7 @@ export const collections = {
 					'diagramViewer.fit': z.string(),
 					'diagramViewer.close': z.string(),
 					'diagramViewer.hint': z.string(),
+					'siteNotice': z.string(),
 				})
 				.partial(),
 		}),

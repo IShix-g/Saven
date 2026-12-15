@@ -2,7 +2,7 @@
 title: "PlayerPrefs や独自形式からの引っ越し"
 ---
 
-Saven のセーブがないときだけ、Importer が旧データを読み込みます。ここでは [クイックスタート](https://github.com/IShix-g/Saven#クイックスタート) の `PlayerProgress` に PlayerPrefs の `level` を引き継ぎます。
+Saven のセーブがないときだけ、Importer が旧データを読み込みます。ここでは [クイックスタート](../#クイックスタート) の `PlayerProgress` に PlayerPrefs の `level` を引き継ぎます。
 
 すでに Saven で保存している項目を変更する場合は [スキーマの移行](../schema-migration/)、別端末のデータを取り込む場合は [クラウド連携](../cloud-save/) を参照してください。
 

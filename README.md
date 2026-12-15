@@ -1,55 +1,60 @@
+English | [日本語](README_ja.md)
+
 ![Unity](https://img.shields.io/badge/Unity-6000.0%2B-black)
 ![iOS 13.0+](https://img.shields.io/badge/iOS-13.0%2B-black)
 ![Android API 23+](https://img.shields.io/badge/Android-API%2023%2B-black)
 
-# Unityのセーブデータ管理プラグイン
+> [!CAUTION]
+> Saven is in final preparation for release. Please wait a little longer for the official release.
+
+# Save Data Management Plugin for Unity
 
 <p align="center">
-  <img src="./website/src/assets/saven-logo.webp" alt="Saven ロゴ" width="324">
+  <img src="./website/src/assets/saven-logo.webp" alt="Saven logo" width="324">
 </p>
 
-**Saven は、ゲームの進行や設定を端末に保存し、次の起動時に読み込む Unity プラグインです。**
-C# のクラスを登録すると、読み込みから自動保存、破損時の復旧までを Saven が担います。
+**Saven is a Unity plugin that stores game progress and settings on the device and loads them on the next launch.**
+Register your C# classes, and Saven handles everything from loading and auto-save to recovering corrupted files.
 
-📖 **ドキュメント: [ishix-g.github.io/Saven/ja/](https://ishix-g.github.io/Saven/ja/)**
+📖 **Documentation: [ishix-g.github.io/Saven](https://ishix-g.github.io/Saven/)**
 
-[インストール](#インストール) · [初めての保存](#クイックスタート) · [ドキュメント](#ドキュメント)
+[Installation](#installation) · [Your first save](#quick-start) · [Documentation](#documentation)
 
-<img src="website/src/assets/images/viewer-edit.gif" alt="Save File Viewer でセーブを検索し、値を編集している様子" width="500">
+<img src="website/src/assets/images/viewer-edit.gif" alt="Searching saves and editing values in the Save File Viewer" width="500">
 
-*Save File Viewer で、セーブデータを検索してその場で値を変更できます。*
+*In the Save File Viewer, you can search save data and change values on the spot.*
 
-## Saven の特長
+## Features
 
-- **[数行で導入](#クイックスタート)** — 保存する型とファイル名を登録し、起動時に `Initialize()`、保存時に `Save<T>()` を呼ぶだけ
-- **[中身が見える](https://ishix-g.github.io/Saven/ja/save-file-viewer/)** — Save File Viewer で値を検索・編集。スナップショットを残せば、ボス戦直前の状態にも戻せます
-- **[壊れにくい](https://ishix-g.github.io/Saven/ja/data-safety/)** — 保存後にファイルを検証し、破損時はバックアップから自動復旧。容量不足時は [32 言語対応のダイアログ](https://ishix-g.github.io/Saven/ja/dialogs/) から再試行
-- **[自動保存](https://ishix-g.github.io/Saven/ja/auto-save/)** — 一定間隔での保存と、アプリがバックグラウンドに移るときの保存を個別に設定
-- **[暗号化](https://ishix-g.github.io/Saven/ja/encryption/)** — iOS Keychain / Android Keystore の鍵で AES-256-GCM を使用。アプリ独自の暗号化にも対応
-- **[クラウド連携](https://ishix-g.github.io/Saven/ja/cloud-save/)** — お使いの SDK でセーブを送受信し、Saven で端末のデータと比較・復元
-- **[保存形式を選べる](https://ishix-g.github.io/Saven/ja/serializers/)** — JsonUtility / Newtonsoft.Json / MemoryPack / MessagePack v3
-- **[DI 対応](https://ishix-g.github.io/Saven/ja/di/)** — VContainer / Reflex で読み込み済みのセーブを `SaveState<T>` として注入
+- **[A few lines to set up](#quick-start)** — Register the types to save and their file names, then just call `Initialize()` at startup and `Save<T>()` when saving
+- **[See inside your saves](https://ishix-g.github.io/Saven/save-file-viewer/)** — Search and edit values in the Save File Viewer. Take snapshots to jump back to the moment before a boss fight
+- **[Hard to break](https://ishix-g.github.io/Saven/data-safety/)** — Files are verified after saving and recovered automatically from backups if corrupted. When storage is low, players can retry from [dialogs in 32 languages](https://ishix-g.github.io/Saven/dialogs/)
+- **[Auto-save](https://ishix-g.github.io/Saven/auto-save/)** — Set saving at regular intervals and saving when the app moves to the background separately
+- **[Encryption](https://ishix-g.github.io/Saven/encryption/)** — AES-256-GCM with keys from the iOS Keychain / Android Keystore. Your own encryption is supported too
+- **[Cloud integration](https://ishix-g.github.io/Saven/cloud-save/)** — Send and receive saves with your SDK, and let Saven compare them with the device's data and restore
+- **[Choose your save format](https://ishix-g.github.io/Saven/serializers/)** — JsonUtility / Newtonsoft.Json / MemoryPack / MessagePack v3
+- **[DI support](https://ishix-g.github.io/Saven/di/)** — Inject loaded saves as `SaveState<T>` with VContainer / Reflex
 
-## インストール
+## Installation
 
-Unity 6.0（6000.0）以降に対応しています。モバイルの対象は iOS 13.0 以降、Android API 23 以降です。
+Saven supports Unity 6.0 (6000.0) or later. Mobile targets are iOS 13.0 or later and Android API 23 or later.
 
-1. **Window → Package Manager** を開き、**+** から Git URL でのインストールを選びます。
-2. 次の URL を入力して追加します。
+1. Open **Window → Package Manager**, and choose installing from a Git URL under **+**.
+2. Enter the following URL and add it.
 
    ```text
    https://github.com/IShix-g/Saven.git?path=/Packages/com.ishix.saven#v1
    ```
 
-3. **Window → Saven → Settings** で **Create Settings** を押します。まずは既定の設定で試せます。
+3. In **Window → Saven → Settings**, press **Create Settings**. You can start with the default settings.
 
-コードを書かずに試すには、Package Manager の **Saven → Samples** から [Save Test](Packages/com.ishix.saven/Samples~/SaveTest/README.md) をインポートし、`SaveTest.unity` を開きます。
+To try it without writing code, import [Save Test](Packages/com.ishix.saven/Samples~/SaveTest/README.md) from **Saven → Samples** in the Package Manager and open `SaveTest.unity`.
 
-## クイックスタート
+## Quick start
 
-Play するたびにレベルが 1 ずつ上がる例です。前回保存したレベルを、次の起動時に読み込めることを確認します。
+In this example, the level goes up by 1 each time you press Play. You check that the level saved last time is loaded on the next launch.
 
-`SaveExample.cs` を作り、次のコードに置き換えて、空の GameObject に 1 つだけ追加してください。独自の asmdef を使う場合は `Saven` を参照に追加します。
+Create `SaveExample.cs`, replace its contents with the following code, and add it to exactly one empty GameObject. If you use your own asmdef, add `Saven` to its references.
 
 ```csharp
 using Saven;
@@ -65,39 +70,39 @@ public sealed class SaveExample : MonoBehaviour
 {
     void Start()
     {
-        // 起動時に一度だけ、保存する型とファイル名を登録して読み込む
+        // Once at startup, register the type to save and its file name, then load
         SavenManager.Register<PlayerProgress>("progress.dat");
         SavenManager.Initialize();
 
         var progress = SavenManager.Get<PlayerProgress>();
-        Debug.Log($"読み込み Level {progress.Level}");
+        Debug.Log($"Loaded Level {progress.Level}");
 
         progress.Level++;
         SavenManager.Save<PlayerProgress>();
-        Debug.Log($"保存 Level {progress.Level}");
+        Debug.Log($"Saved Level {progress.Level}");
     }
 }
 ```
 
-1. 初回は Console に「読み込み Level 1」「保存 Level 2」と表示されます。表示を確認したら Play を止めます。
-2. もう一度 Play して「読み込み Level 2」と表示されれば成功です。[Save File Viewer](https://ishix-g.github.io/Saven/ja/save-file-viewer/#表示する) で `progress.dat` の中身も確認できます。
+1. The first time, the Console shows "Loaded Level 1" and "Saved Level 2". Once you see them, stop Play.
+2. Press Play again. If it shows "Loaded Level 2", it worked. You can also check the contents of `progress.dat` in the [Save File Viewer](https://ishix-g.github.io/Saven/save-file-viewer/#viewing).
 
-ゲームへの組み込み方、保存のタイミング、復旧ダイアログの使い方は、[ドキュメントのクイックスタート以降](https://ishix-g.github.io/Saven/ja/#ゲームに組み込むとき)で説明しています。
+How to add it to your game, when to save, and how to use the recovery dialog are explained [after the quick start in the documentation](https://ishix-g.github.io/Saven/#adding-it-to-your-game).
 
-## ドキュメント
+## Documentation
 
-使い方の詳細、設定、実機性能、サンプルの説明は、ドキュメントサイトにまとめています。
+Usage details, settings, device benchmarks, and sample descriptions are on the documentation site.
 
-- [ドキュメント（日本語）](https://ishix-g.github.io/Saven/ja/)
 - [Documentation (English)](https://ishix-g.github.io/Saven/)
+- [ドキュメント（日本語）](https://ishix-g.github.io/Saven/ja/)
 
-よく読まれるページ:
+Popular pages:
 
-- [保存と読み込みの基本](https://ishix-g.github.io/Saven/ja/getting-started/)
-- [セーブを壊さない仕組み](https://ishix-g.github.io/Saven/ja/data-safety/)
-- [設定と Release モード](https://ishix-g.github.io/Saven/ja/settings/)
-- [目的別ガイド](https://ishix-g.github.io/Saven/ja/#目的別ガイド)
+- [Basics of Saving and Loading](https://ishix-g.github.io/Saven/getting-started/)
+- [How Saven Protects Saves](https://ishix-g.github.io/Saven/data-safety/)
+- [Settings and Release Mode](https://ishix-g.github.io/Saven/settings/)
+- [Guides by goal](https://ishix-g.github.io/Saven/#guides-by-goal)
 
-## ライセンス
+## License
 
-Saven は [MIT ライセンス](LICENSE.md) です。
+Saven is under the [MIT License](LICENSE.md).

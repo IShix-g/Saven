@@ -2,7 +2,7 @@
 title: "保存と読み込みの基本"
 ---
 
-初めての方は [インストール](https://github.com/IShix-g/Saven#インストール) と [そのまま動かせる例](https://github.com/IShix-g/Saven#クイックスタート) から始めてください。
+初めての方は [インストール](../#インストール) と [そのまま動かせる例](../#クイックスタート) から始めてください。
 
 ここではゲームの進行と音量を別々に保存します。
 
@@ -14,7 +14,7 @@ title: "保存と読み込みの基本"
 
 ## 流れ
 
-[クイックスタート](https://github.com/IShix-g/Saven#クイックスタート) の `PlayerProgress` に加えて、設定用のクラスを用意します。
+[クイックスタート](../#クイックスタート) の `PlayerProgress` に加えて、設定用のクラスを用意します。
 
 ```csharp
 [System.Serializable]
@@ -346,7 +346,7 @@ sequenceDiagram
 
 これを防ぐには、**セーブデータを使うすべてのスクリプトで、初期化と復旧の両方が終わるまで待ちます**。次の例では、この 2 つの処理をまとめた `Task` に `Ready` という名前を付け、各スクリプトで `await` します。
 
-1. [クイックスタート](https://github.com/IShix-g/Saven#クイックスタート)の `PlayerProgress` を用意し、[Dialog Presenter を設定](../dialogs/#使えるようにする)します。登録と初期化が重複しないように、シーンから `SaveExample` を外します。
+1. [クイックスタート](../#クイックスタート)の `PlayerProgress` を用意し、[Dialog Presenter を設定](../dialogs/#使えるようにする)します。登録と初期化が重複しないように、シーンから `SaveExample` を外します。
 2. 空の GameObject に次の `SaveStartup.cs` を 1 つだけ追加します。ゲーム開始時から有効にしておきます。
 
 ```csharp
@@ -435,7 +435,7 @@ await SavenManager.RecoverAsync();
 <details>
 <summary>サンプルコードを見る（ロード画面を表示したままゲームシーンに移る）</summary>
 
-1. [クイックスタート](https://github.com/IShix-g/Saven#クイックスタート)の `PlayerProgress` を用意し、ビルドのシーンリストに `Loading`、`Game` の順に追加します。`Game` からは `SaveExample` や、先ほどの例の `SaveStartup` と `LevelDisplay` を外します。
+1. [クイックスタート](../#クイックスタート)の `PlayerProgress` を用意し、ビルドのシーンリストに `Loading`、`Game` の順に追加します。`Game` からは `SaveExample` や、先ほどの例の `SaveStartup` と `LevelDisplay` を外します。
 2. `Loading` シーンのルートに空の GameObject を作り、次の `LoadObject.cs` をアタッチします。子にロード画面用の Canvas を置き、**Render Mode** を **Screen Space - Overlay** にします。
 3. [標準の復旧ダイアログ](../dialogs/#使えるようにする)の手順で **Dialog Presenter** を設定します。この例では `RecoverAsync()` ですべての復旧が終わるまで待ってから、ゲームシーンに進みます。ロード画面がダイアログの表示や操作を妨げないようにしてください。
 
@@ -637,7 +637,7 @@ DI と組み合わせる場合は [DI 連携](../di/#appbootstrapper-を使う�
 
 ## バージョンを固定してインストールする
 
-[インストール用の Git URL](https://github.com/IShix-g/Saven#インストール) の末尾に `#` と使用する公開タグまたはコミットのハッシュを付けます。
+[インストール用の Git URL](../#インストール) の末尾に `#` と使用する公開タグまたはコミットのハッシュを付けます。
 
 ## 関連
 
