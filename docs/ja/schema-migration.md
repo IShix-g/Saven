@@ -84,7 +84,7 @@ var configuration = new SavenConfiguration();
 configuration.Register<GameSettings>("settings.dat", schemaVersion: 2);
 configuration.RegisterMigration<GameSettings, GameSettings>(old =>
 {
-    old.volume = Mathf.Clamp01(old.volume);
+    old.Volume = Mathf.Clamp01(old.Volume);
     return old;
 });
 SavenManager.Initialize(configuration);

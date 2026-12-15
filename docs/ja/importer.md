@@ -23,7 +23,7 @@ public sealed class ImportLegacy : ISavenImporter<PlayerProgress>
         if (!PlayerPrefs.HasKey("level"))
             return null; // 旧セーブなし → 新規作成へ
 
-        return new PlayerProgress { level = PlayerPrefs.GetInt("level") };
+        return new PlayerProgress { Level = PlayerPrefs.GetInt("level") };
     }
 }
 ```
@@ -53,7 +53,7 @@ if (!PlayerPrefs.HasKey("level"))
 }
 ```
 
-初期化の後に `SavenManager.GetState<PlayerProgress>().LoadStatus` を確認します。取り込みに成功すると `Imported` になり、`SavenManager.Get<PlayerProgress>().level` に旧データの値が入ります。準備例なら 5 です。クイックスタートの `level++` を実行する前に確認してください。
+初期化の後に `SavenManager.GetState<PlayerProgress>().LoadStatus` を確認します。取り込みに成功すると `Imported` になり、`SavenManager.Get<PlayerProgress>().Level` に旧データの値が入ります。準備例なら 5 です。クイックスタートの `Level++` を実行する前に確認してください。
 
 ## 同期と非同期の選び方
 
@@ -70,7 +70,7 @@ PlayerPrefs やローカルファイルのようにその場で読める旧セ�
 
 ### 非同期でファイルを読み込む例
 
-旧データが UTF-8 の JSON で、`level` フィールドを持っている場合の例です。`ImportLegacy` の代わりに `new ImportLegacyJson()` を `WithImporter` に渡し、`await SavenManager.InitializeAsync(configuration);` を使います。
+旧データが UTF-8 の JSON で、`Level` フィールドを持っている場合の例です。`ImportLegacy` の代わりに `new ImportLegacyJson()` を `WithImporter` に渡し、`await SavenManager.InitializeAsync(configuration);` を使います。
 
 ```csharp
 using System.IO;

@@ -4,7 +4,7 @@
 
 ここではゲームの進行と音量を別々に保存します。
 
-[保存方法](#保存の使い方) · [復旧待ちの確認](#セーブが壊れていたとき) · [非同期初期化](#どちらを使うか) · [初期化の完了を待つ](#初期化の完了を待つ)
+[読み込み後の準備](#読み込み後にモデルを準備する) · [保存方法](#保存の使い方) · [復旧待ちの確認](#セーブが壊れていたとき) · [非同期初期化](#どちらを使うか) · [初期化の完了を待つ](#初期化の完了を待つ)
 
 - [シーンが 1 つのゲームで復旧ダイアログを使いたい場合](#シーンが-1-つのゲームで復旧ダイアログを使いたい場合)
 - [起動シーンで復旧を待つ](#起動シーンで復旧を待つ)
@@ -18,7 +18,7 @@
 [System.Serializable]
 public sealed class GameSettings
 {
-    public float volume;
+    public float Volume;
 }
 ```
 
@@ -28,7 +28,7 @@ public sealed class GameSettings
 void Start()
 {
     SavenManager.Register<PlayerProgress>("progress.dat");
-    SavenManager.Register<GameSettings>("settings.dat", () => new GameSettings { volume = 0.8f });
+    SavenManager.Register<GameSettings>("settings.dat", () => new GameSettings { Volume = 0.8f });
     SavenManager.Initialize();
 
     if (SavenManager.HasPendingLoadRecovery)
@@ -39,10 +39,10 @@ void Start()
 
     var progress = SavenManager.Get<PlayerProgress>();
     var settings = SavenManager.Get<GameSettings>();
-    Debug.Log($"Level {progress.level}, 音量 {settings.volume}");
+    Debug.Log($"Level {progress.Level}, 音量 {settings.Volume}");
 
-    progress.level++;
-    settings.volume = 0.5f;
+    progress.Level++;
+    settings.Volume = 0.5f;
     SavenManager.SaveAll();
 }
 ```
@@ -52,6 +52,59 @@ void Start()
 - セーブがなければ既定のモデルを作ります。音量のように初期値を指定するには、`Register` に生成関数を渡します。
 - 既定の保存先は `Application.persistentDataPath/Saven/<ファイル名>` です。同じ型は 1 回だけ登録し、型ごとに別のファイル名を使います。シーンを開き直すたびに再登録しないよう、登録処理は起動時の 1 か所にまとめます。
 - 復旧待ちのときは [読み込みエラーを確認](#セーブが壊れていたとき) してください。リセット・復旧・クラウド復元でモデルが差し替わったら、`Get<T>()` で取得し直します。
+
+## 読み込み後にモデルを準備する
+
+読み込んだモデルを使う前に整えたい場合は、モデルに `ISavenInitialize` を実装します。`OnSavenInitialize()` は、Saven がモデルを読み込んだり作ったりした後、`Get<T>()` などで取得できるようになる前に呼ばれます。
+
+主な用途は、`null` になったフィールドを補うことです。フィールドに初期化子（`= new()`）を書いていても、読み込んだ後に `null` になることがあります。たとえば、後から追加したフィールドを古いセーブから読んだとき（シリアライザによる）や、保存データに `null` が入っていたときです。保存しないフィールドを、読み込んだ値から組み立て直すのにも使えます。
+
+```csharp
+using System.Collections.Generic;
+using Saven;
+
+[System.Serializable]
+public sealed class Inventory : ISavenInitialize
+{
+    public List<string> ItemIds = new();
+
+    [System.NonSerialized] HashSet<string> _owned;
+
+    public void OnSavenInitialize()
+    {
+        // 初期化子があっても、読み込んだ結果が null のことがある
+        ItemIds ??= new List<string>();
+        _owned = new HashSet<string>(ItemIds);
+    }
+
+    public bool Has(string id) => _owned.Contains(id);
+
+    public void Add(string id)
+    {
+        if (_owned.Add(id))
+            ItemIds.Add(id);
+    }
+}
+```
+
+新しいモデルを用意するたびに 1 回呼ばれます。保存のときや、`Get<T>()` を呼ぶたびには呼ばれません。
+
+| 呼ばれる場面 | 対象のモデル |
+| --- | --- |
+| 初期化 | 読み込んだモデル。セーブがないときや、自動復旧できずに復旧待ちになったときは初期データ |
+| [Importer](importer.md) での取り込み | 旧データから取り込んだモデル |
+| 復旧の「もう一度読み込む」「はじめから遊ぶ」 | 読み込み直したモデル、または新しい初期データ |
+| [クラウドからの復元](cloud-save.md#同期状態の確認と復元) | 復元するモデル |
+| `ResetAsync<T>()` | 新しい初期データ |
+
+- Unity のメインスレッドで呼ばれます。**Allow Worker Deserialization** でワーカースレッドを使って読み込む場合も同じです。
+- 対象は `SavenManager` と `SavenService` に登録したモデルです。[低レベル API](advanced-api.md) の `SaveSession<T>` を直接使う場合は呼ばれません。
+
+**`OnSavenInitialize()` では例外を投げず、不正な値は補正してください。** 例外が出ると、Saven はそのモデルを公開せず、保存もしません。
+
+- 初期化中なら、`Initialize()` / `InitializeAsync()` が失敗します。もう一度初期化すると読み込みからやり直しますが、同じセーブでは同じ例外が出るため、ゲームを始められなくなります。
+- Importer で取り込んだモデルなら、取り込みの失敗として扱われ、復旧待ちになります。
+- 復旧・クラウドからの復元・リセットの途中なら、その操作が失敗し、モデルは差し替わりません。リセットではセーブファイルを削除せず、クラウドからの復元では受け取ったデータを保存しません。
 
 ## まとめて保存する
 
@@ -139,18 +192,18 @@ if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var saveCount, out var s
 
 `savedUtc` は保存のたびに更新されます。例えば 10 時に起動して 11 時に保存し、12 時に再起動すると、前回の保存からは 1 時間、前回の起動からは 2 時間です。
 
-起動時刻を記録するには、`PlayerProgress` に `public long lastLaunchUnixSeconds;` を追加します。[起動時の例](#流れ) の `var progress = SavenManager.Get<PlayerProgress>();` の直後に、次のコードを入れてください。
+起動時刻を記録するには、`PlayerProgress` に `public long LastLaunchUnixSeconds;` を追加します。[起動時の例](#流れ) の `var progress = SavenManager.Get<PlayerProgress>();` の直後に、次のコードを入れてください。
 
 ```csharp
 var now = System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-var previous = progress.lastLaunchUnixSeconds;
+var previous = progress.LastLaunchUnixSeconds;
 if (previous > 0 && now >= previous)
 {
     var elapsed = System.TimeSpan.FromSeconds(now - previous);
     Debug.Log($"前回の起動から {elapsed.TotalHours:F1} 時間経過");
 }
 
-progress.lastLaunchUnixSeconds = now;
+progress.LastLaunchUnixSeconds = now;
 ```
 
 初回は時刻の記録だけを行います。例の最後の `SaveAll()` で今回の起動時刻も保存されます。どちらの計算も端末の時計を使うため、時計を変更すると実際の経過時間とずれることがあります。
@@ -173,7 +226,7 @@ progress.lastLaunchUnixSeconds = now;
 ```csharp
 await SavenManager.ResetAsync<PlayerProgress>();
 var resetProgress = SavenManager.Get<PlayerProgress>();
-Debug.Log($"リセット後のレベル {resetProgress.level}");
+Debug.Log($"リセット後のレベル {resetProgress.Level}");
 ```
 
 クラウドと連携している場合は、[リセット後の同期](cloud-save.md#同期点とリセット) も確認してください。
@@ -319,7 +372,7 @@ public sealed class LevelDisplay : MonoBehaviour
         if (this == null) return;
 
         var progress = SavenManager.Get<PlayerProgress>();
-        Debug.Log($"レベル {progress.level}");
+        Debug.Log($"レベル {progress.Level}");
     }
 }
 ```
@@ -406,7 +459,7 @@ public sealed class GameLevelDisplay : MonoBehaviour
     void Awake()
     {
         var progress = SavenManager.Get<PlayerProgress>();
-        Debug.Log($"レベル {progress.level}");
+        Debug.Log($"レベル {progress.Level}");
     }
 }
 ```

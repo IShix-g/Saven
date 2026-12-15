@@ -76,7 +76,7 @@ JsonUtility と Newtonsoft.Json は、`InitializeAsync()` でワーカースレ�
 [MemoryPack.MemoryPackable]
 public sealed partial class PlayerProgress
 {
-    public int level = 1;
+    public int Level = 1;
 }
 ```
 
@@ -94,7 +94,7 @@ public sealed partial class PlayerProgress
 public sealed partial class PlayerProgress
 {
     [MessagePack.Key(0)]
-    public int level = 1;
+    public int Level = 1;
 }
 ```
 

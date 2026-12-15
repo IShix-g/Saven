@@ -56,7 +56,7 @@ using UnityEngine;
 [System.Serializable]
 public sealed class PlayerProgress
 {
-    public int level = 1;
+    public int Level = 1;
 }
 
 public sealed class SaveExample : MonoBehaviour
@@ -68,11 +68,11 @@ public sealed class SaveExample : MonoBehaviour
         SavenManager.Initialize();
 
         var progress = SavenManager.Get<PlayerProgress>();
-        Debug.Log($"読み込み Level {progress.level}");
+        Debug.Log($"読み込み Level {progress.Level}");
 
-        progress.level++;
+        progress.Level++;
         SavenManager.Save<PlayerProgress>();
-        Debug.Log($"保存 Level {progress.level}");
+        Debug.Log($"保存 Level {progress.Level}");
     }
 }
 ```
@@ -86,7 +86,7 @@ public sealed class SaveExample : MonoBehaviour
 
 ```csharp
 // レベルを上げる（メモリ上の値を変えるだけで、ファイルには書き込みません）
-SavenManager.Get<PlayerProgress>().level++;
+SavenManager.Get<PlayerProgress>().Level++;
 
 // ファイルに保存する
 SavenManager.Save<PlayerProgress>();
@@ -96,7 +96,7 @@ SavenManager.Save<PlayerProgress>();
 ```
 
 - **値を取得する** — `Get<T>()` はメモリ上のモデルへの参照を返します。毎回ファイルを読む処理はありません。
-- **保存のタイミング** — `Update()` で毎フレーム呼ぶなど、`Save<T>()` の頻繁な呼び出しは避けてください。たとえば、プレイヤーの位置はメモリ上で更新し、チェックポイントに到達したときに保存します。
+- **保存のタイミング** — `Update()` で毎フレーム呼ぶなど、`Save<T>()` の頻繁な呼び出しは避けてください。たとえば、チェックポイントに到達したときに、その ID をモデルに入れてから保存します。
 - **複数のモデルを保存する** — [進行と設定を別々のファイルに保存する場合](docs/ja/getting-started.md#流れ)は、初期化の前に両方の型を登録します。進行だけを保存するには `Save<PlayerProgress>()`、登録したすべてのモデルをまとめて保存するには `SaveAll()` を使います。
 - **保存の完了を待つ** — `Save<T>()` と `SaveAll()` は通常、書き込みの完了を待たずに戻ります。保存後にシーンを切り替える場合は、[`SaveAsync<T>()` または `SaveAllAsync()` を `await` します](docs/ja/getting-started.md#saveasync-で完了を待つ)。
 
@@ -178,7 +178,7 @@ await SavenManager.RecoverAsync();    // 必要なときだけダイアログを
 | Save Interval | Off | プレイ中、30 秒・1 分・2 分のいずれかの間隔で保存 |
 | Save On Pause | オン | アプリがバックグラウンドに移るときに保存 |
 
-プレイヤーの位置などを保存直前にモデルへ反映するには [`BeforeSaveAll`](docs/ja/auto-save.md#保存の前に準備する) を使います。アプリが強制終了されると、**Save On Pause** の保存は呼ばれないことがあります。重要な進行は、その場で `Save<T>()` を呼んで保存してください。
+プレイ時間など、ゲーム側で数えている値を保存直前にモデルへ反映するには [`BeforeSaveAll`](docs/ja/auto-save.md#保存の前に準備する) を使います。アプリが強制終了されると、**Save On Pause** の保存は呼ばれないことがあります。重要な進行は、その場で `Save<T>()` を呼んで保存してください。
 
 ## 設定と Release モード
 

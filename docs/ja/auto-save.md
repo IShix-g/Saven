@@ -15,7 +15,7 @@
 
 ```csharp
 SavenManager.SaveCompleted += LogSave;
-SavenManager.Get<PlayerProgress>().level++;
+SavenManager.Get<PlayerProgress>().Level++;
 
 void LogSave(System.Type type, bool succeeded)
 {
@@ -35,27 +35,30 @@ void LogSave(System.Type type, bool succeeded)
 
 普段から `Get<T>()` で取得したモデルを利用していれば、追加のコードは不要です。ゲーム内の値を別に管理している場合は、一括保存の直前にモデルへコピーします。
 
-例えば、プレイヤーの位置を保存する場合は、[PlayerProgress](../../README.md#クイックスタート) に `public float positionX, positionY, positionZ;` を追加します。次のスクリプトをプレイヤーに付けます。シーンの切り替えで古いオブジェクトが呼ばれないように、無効になったら登録を解除します。
+例えば、プレイ時間を記録する場合は、[PlayerProgress](../../README.md#クイックスタート) に `public double PlayTimeSeconds;` を追加します。プレイ時間は毎フレーム増えるので、ゲーム側で数えておき、保存の直前にだけモデルへ足します。次のスクリプトをシーンに置きます。シーンの切り替えで古いオブジェクトが呼ばれないように、無効になったら登録を解除します。
 
 ```csharp
 using Saven;
 using UnityEngine;
 
-public sealed class SavePlayerPosition : MonoBehaviour
+public sealed class PlayTimeCounter : MonoBehaviour
 {
-    void OnEnable() => SavenManager.BeforeSaveAll += CapturePosition;
-    void OnDisable() => SavenManager.BeforeSaveAll -= CapturePosition;
+    float _unsavedSeconds;
 
-    void CapturePosition()
+    void OnEnable() => SavenManager.BeforeSaveAll += Capture;
+    void OnDisable() => SavenManager.BeforeSaveAll -= Capture;
+
+    void Update() => _unsavedSeconds += Time.unscaledDeltaTime;
+
+    void Capture()
     {
-        var progress = SavenManager.Get<PlayerProgress>();
-        var position = transform.position;
-        progress.positionX = position.x;
-        progress.positionY = position.y;
-        progress.positionZ = position.z;
+        SavenManager.Get<PlayerProgress>().PlayTimeSeconds += _unsavedSeconds;
+        _unsavedSeconds = 0;
     }
 }
 ```
+
+保存に失敗しても、足した時間はメモリ上のモデルに残り、次の保存で書き込まれます。
 
 `Save<PlayerProgress>()` のように 1 件だけ保存するときも反映するには、初期化後に `SavenManager.GetState<PlayerProgress>().BeforeSave` に登録します。
 

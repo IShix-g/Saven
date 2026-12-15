@@ -27,8 +27,8 @@ if (!store.TryLoad<PlayerProgress>(out var data, out var recoveredFromBackup))
     data = new PlayerProgress();
 }
 
-Debug.Log($"読み込み Level {data.level} / バックアップから復旧 {recoveredFromBackup}");
-data.level++;
+Debug.Log($"読み込み Level {data.Level} / バックアップから復旧 {recoveredFromBackup}");
+data.Level++;
 store.Save(data);
 ```
 
@@ -62,10 +62,10 @@ public sealed class SessionExample : MonoBehaviour
 
         var (status, loaded) = saves.Initialize();
         progress = loaded ?? new PlayerProgress();
-        Debug.Log($"{status} / Level {progress.level}");
+        Debug.Log($"{status} / Level {progress.Level}");
 
         session = saves;
-        session.BeforeSave += () => Debug.Log($"保存前 Level {progress.level}");
+        session.BeforeSave += () => Debug.Log($"保存前 Level {progress.Level}");
         session.SaveCompleted += ok => Debug.Log($"保存結果 {ok}");
         session.SaveFailed += OnSaveFailed;
         pauseSave = new SaveOnPause<PlayerProgress>(session) { Enabled = settings.SaveOnPause };
@@ -74,7 +74,7 @@ public sealed class SessionExample : MonoBehaviour
     public void LevelUp()
     {
         if (session == null) return;
-        progress.level++;
+        progress.Level++;
         session.MarkDirty();
     }
 

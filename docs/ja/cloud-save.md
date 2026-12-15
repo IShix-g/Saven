@@ -65,7 +65,7 @@ await SavenManager.RecoverAsync(); // Dialog Presenter を設定しておく
 ## テスト用データで同期を確認する
 
 1. クラウドにデータのないテスト用アカウントで、端末 A にだけ進行を保存します。同期時に `LocalOnly` となり、送信と同期点の記録が成功することを確認します。
-2. 新しい端末 B で初期化し、ローカルに保存する前に同じアカウントで同期します。`CloudOnly` の復元後に `SavenManager.Get<PlayerProgress>().level` を取得し、端末 A と同じ値になったか確認します。
+2. 新しい端末 B で初期化し、ローカルに保存する前に同じアカウントで同期します。`CloudOnly` の復元後に `SavenManager.Get<PlayerProgress>().Level` を取得し、端末 A と同じ値になったか確認します。
 3. どちらも追加の保存をせず、同じバイナリで再度判定します。`InSync` なら同期点が一致しています。
 
 ## 同期状態の見方
@@ -98,7 +98,7 @@ await SavenManager.RecoverAsync(); // Dialog Presenter を設定しておく
 
 ### レベルが高い方を採用する例
 
-次の分岐を[同期状態の確認と復元](#同期状態の確認と復元)の例に追加します。`local` は端末で最後に保存したデータ、`downloaded` はクラウドから取得したデータです。両方の `Model.level` を比べ、同じレベルならどちらも上書きしません。
+次の分岐を[同期状態の確認と復元](#同期状態の確認と復元)の例に追加します。`local` は端末で最後に保存したデータ、`downloaded` はクラウドから取得したデータです。両方の `Model.Level` を比べ、同じレベルならどちらも上書きしません。
 
 ```csharp
 if (status == SavenCloudSyncStatus.Conflict && cloudBinary != null
@@ -107,7 +107,7 @@ if (status == SavenCloudSyncStatus.Conflict && cloudBinary != null
     var local = SavenManager.ReadCloudSave<PlayerProgress>(localBinary);
     var downloaded = SavenManager.ReadCloudSave<PlayerProgress>(cloudBinary);
 
-    if (local.Model.level > downloaded.Model.level)
+    if (local.Model.Level > downloaded.Model.Level)
     {
         // 端末の方が進んでいるので、クラウドを更新
         await cloud.UploadAsync(localBinary);
@@ -115,7 +115,7 @@ if (status == SavenCloudSyncStatus.Conflict && cloudBinary != null
         if (!SavenManager.MarkCloudSynced<PlayerProgress>(localBinary))
             Debug.LogWarning("同期を記録できませんでした");
     }
-    else if (downloaded.Model.level > local.Model.level)
+    else if (downloaded.Model.Level > local.Model.Level)
     {
         // クラウドの方が進んでいるので、端末に復元
         await SavenManager.RestoreFromCloudAsync(downloaded);
@@ -125,7 +125,7 @@ if (status == SavenCloudSyncStatus.Conflict && cloudBinary != null
 
 `RestoreFromCloudAsync` に読み取り結果を渡すと、比較用の `Model` を編集していても、読み取り時のバイナリから復元します。
 
-保存回数や保存時刻で選ぶ場合は、上の `if` と `else if` の比較式で、左右の `Model.level` を `SaveCount` または `SavedUtc` に置き換えます。値が同じ場合や、自動で判断しにくい場合は、両方の進行度と保存時刻をプレイヤーに表示します。端末を選んだらアップロードし、クラウドを選んだら端末に復元します。
+保存回数や保存時刻で選ぶ場合は、上の `if` と `else if` の比較式で、左右の `Model.Level` を `SaveCount` または `SavedUtc` に置き換えます。値が同じ場合や、自動で判断しにくい場合は、両方の進行度と保存時刻をプレイヤーに表示します。端末を選んだらアップロードし、クラウドを選んだら端末に復元します。
 
 ## 独自の基準でセーブデータを選ぶ
 

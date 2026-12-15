@@ -69,11 +69,11 @@ public sealed class PlayerProgressService
         _state = state;
     }
 
-    public int Level => _state.Model.level;
+    public int Level => _state.Model.Level;
 
     public void SetLevel(int level)
     {
-        _state.Model.level = level;
+        _state.Model.Level = level;
     }
 }
 ```
@@ -161,7 +161,7 @@ var store = new SaveStore(
     protector: null); // 暗号化しない
 
 var saves = new SavenService();
-saves.Register<PlayerProgress>(store, () => new PlayerProgress { level = 1 });
+saves.Register<PlayerProgress>(store, () => new PlayerProgress { Level = 1 });
 saves.Initialize();
 
 builder.RegisterSaveState<PlayerProgress>(saves);
