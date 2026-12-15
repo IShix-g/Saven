@@ -92,7 +92,7 @@ public sealed class PlayerProgressService
 
 ## 起動シーンで初期化する
 
-`Loading` のルートに空の GameObject を作り、次の `LoadObject.cs` をアタッチします。初期化が終わると `Game` を読み込みます。
+`Loading` のルートに空の GameObject を作り、次の `LoadObject.cs` をアタッチします。初期化が終わると `Game` を読み込みます。[保存と読み込みの基本](getting-started.md#起動シーンで復旧を待つ) の `LoadObject` と役割は同じで、登録に `GameSaves.Configuration` を使う版です。
 
 ```csharp
 using System;

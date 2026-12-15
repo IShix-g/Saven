@@ -53,6 +53,13 @@ Debug.Log($"{state.LoadStatus} / Coins = {state.Model.Coins}");
 
 変換は自動でつながらないため、旧スキーマごとに「現行モデルへの変換」を登録します。移行元は `fromSchemaVersion` で指定します。
 
+```mermaid
+flowchart LR
+    v1["旧スキーマ 1<br/>ProgressV1"] -->|"V1 から V3 への変換"| v3["現行のスキーマ 3<br/>ProgressV3"]
+    v2["旧スキーマ 2<br/>ProgressV2"] -->|"V2 から V3 への変換"| v3
+    v1 -.-x|"V1 → V2 → V3 とは<br/>つながらない"| v2
+```
+
 例えば、スキーマ 3 で所持金を `long` 型に変える場合は、次のクラスを追加します。
 
 ```csharp

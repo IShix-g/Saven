@@ -261,7 +261,7 @@ SavenManager.Initialize(configuration);
 
 | API | 特徴 |
 | --- | --- |
-| `Initialize()`（標準） | その場で読み込みを終えます。DI の登録処理の中からも呼べます |
+| `Initialize()`（標準） | その場で読み込みを終え、戻った時点で `Get<T>()` を使えます |
 | `InitializeAsync()` | 非同期の Importer を登録した場合は必須です。JSON 系はワーカースレッドで読み込み、フレーム落ちを抑えます |
 
 同期・非同期とも、構成引数や Dialog Presenter の有無にかかわらず、読み込みとバックアップなどの自動復旧を終えると完了します。自動復旧できないセーブには初期データを用意し、標準ダイアログは明示的に呼び出すまで表示しません。
@@ -285,7 +285,7 @@ void Awake()
 }
 ```
 
-`Awake` や `Start`、DI コンテナを組み立てる処理の中で初期化する場合は、`Initialize()` が向いています。
+`Awake` や `Start` の中で初期化する場合は、`Initialize()` が向いています。DI を使う場合は、起動シーンで初期化してからコンテナに登録します。[DI 連携](di.md#初期化の流れ)
 
 `InitializeAsync()` を選ぶのは次の場合です。
 
@@ -324,6 +324,23 @@ var progress = SavenManager.Get<PlayerProgress>();
 ## シーンが 1 つのゲームで復旧ダイアログを使いたい場合
 
 起動処理で復旧を待っていても、ほかのスクリプトの `Awake()` や `Start()` は実行されます。たとえば、プレイヤーが「もう一度読み込む」を選ぶ前にレベルを表示すると、モデルがまだ初期データのままなので「レベル 1」と表示してしまいます。
+
+```mermaid
+sequenceDiagram
+    participant Startup as SaveStartup
+    participant Saven as SavenManager
+    participant Player as プレイヤー
+    participant Level as LevelDisplay
+    Startup->>Saven: Awake(): 初期化と RecoverAsync()
+    Saven->>Player: 復旧ダイアログを表示
+    Level->>Saven: Start(): 待たずに Get()
+    Saven-->>Level: 初期データ（レベル 1）を表示してしまう
+    Player->>Saven: 「もう一度読み込む」を選ぶ
+    Saven-->>Startup: 復旧が完了（Ready が完了）
+    Startup-->>Level: await Ready で待っていれば、ここで再開
+    Level->>Saven: Get()
+    Saven-->>Level: 復旧したデータを表示
+```
 
 これを防ぐには、**セーブデータを使うすべてのスクリプトで、初期化と復旧の両方が終わるまで待ちます**。次の例では、この 2 つの処理をまとめた `Task` に `Ready` という名前を付け、各スクリプトで `await` します。
 
@@ -388,6 +405,20 @@ public sealed class LevelDisplay : MonoBehaviour
 ## 起動シーンで復旧を待つ
 
 最初に開くシーンを `Loading`、実際に遊ぶシーンを `Game` とします。`Loading` で初期化と復旧を済ませてから `Game` に移ると、ゲーム側では待機処理を一切書かずに `Awake()` からセーブデータを使えます。
+
+```mermaid
+flowchart LR
+    subgraph LoadingScene["Loading（起動シーン）"]
+        Init["InitializeAsync()"] --> Recover["RecoverAsync()"]
+    end
+    subgraph GameScene["Game"]
+        Use["Awake() から<br>セーブデータを<br>使う"]
+    end
+    Recover -- "Game を読み込む" --> Use
+    Direct["Editor で Game から直接 Play"] -. "同期の Initialize()" .-> Use
+```
+
+点線は、Editor で `Game` から直接 Play したときの経路です。[Editor でゲームシーンから直接 Play する](#editor-でゲームシーンから直接-play-する) を参照してください。
 
 [Dialog Presenter を設定](dialogs.md#使えるようにする)し、型を登録した後に次の順で呼び出します。
 
@@ -470,7 +501,7 @@ public sealed class GameLevelDisplay : MonoBehaviour
 
 起動シーンを用意すると、ゲーム側のコードはシンプルになります。ただし、このまま `Game` を開いて Play すると、`Loading` で行うはずの初期化が抜けてしまいます。
 
-毎回 `Loading` を開き直さずに済むように、**Editor で `Game` から直接 Play したときだけ、同期版の `Initialize()` で読み込みを済ませます**。同期版は読み込みが終わるまで次に進まないので、先ほどの `GameLevelDisplay` をそのまま使えます。
+毎回 `Loading` を開き直さずに済むように、**Editor で `Loading` 以外から Play したときだけ、同期版の `Initialize()` で読み込みを済ませます**。同期版は読み込みが終わるまで次に進まないので、先ほどの `GameLevelDisplay` をそのまま使えます。
 
 1. 上の「サンプルコードを見る」を開き、`LoadObject.cs` を用意します。
 2. `LoadObject` クラスの中に、次のコードを追加します。`RegisterSaves()` の下、`Awake()` の前に貼り付けてください。`Game` に `LoadObject` を追加する必要はありません。
@@ -481,7 +512,7 @@ public sealed class GameLevelDisplay : MonoBehaviour
 static void InitializeForDirectPlay()
 {
     // 起動シーンから Play したときは、通常の起動処理に任せる
-    if (SceneManager.GetActiveScene().name != "Game")
+    if (SceneManager.GetActiveScene().name == "Loading")
         return;
 
     RegisterSaves();
@@ -493,7 +524,7 @@ static void InitializeForDirectPlay()
 #endif
 ```
 
-3. `Game` だけを開いて Play し、Console に保存済みのレベル（初回は 1）が表示されることを確認します。シーン名を変えた場合は、上の `"Game"` と `LoadSceneAsync("Game", ...)` の両方を変更してください。
+3. `Game` だけを開いて Play し、Console に保存済みのレベル（初回は 1）が表示されることを確認します。シーン名を変えた場合は、上の `"Loading"` と `LoadSceneAsync("Game", ...)` を合わせて変更してください。ゲームシーンが複数あっても、`Loading` 以外から Play すればこのコードが動きます。
 
 `#if UNITY_EDITOR` で囲んだ部分はビルドに含まれません。[`BeforeSceneLoad`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/RuntimeInitializeLoadType.BeforeSceneLoad.html) で Play 開始時に一度だけ、最初のシーンの `Awake()` より先に実行します。どちらの経路でも同じ `RegisterSaves()` を使うので、保存する型を追加するときは 1 か所だけ変更します。
 

@@ -103,6 +103,17 @@ public sealed class ImportLegacyJson : ISavenAsyncImporter<PlayerProgress>
 
 ## Importer が呼ばれる条件
 
+```mermaid
+flowchart LR
+    load["本体・バックアップ・<br/>復旧できる<br/>一時ファイルを読む"] --> found{"どれかある？"}
+    found -->|ある| normal["Saven のセーブを<br/>読み込む<br/>（Importer は呼ばない）"]
+    found -->|どれもない| importer["Importer を呼ぶ"]
+    importer -->|モデルを返した| imported["Saven 形式で保存<br/>LoadStatus: Imported"]
+    importer -->|null を返した| create["通常の新規作成"]
+    importer -->|読み込み・変換・保存に失敗| pending["初期データを用意<br/>LoadStatus: RecoveryPending<br/>保存を停止"]
+    pending -->|"RecoverAsync() で<br/>「もう一度読み込む」"| load
+```
+
 1. Saven はまず、本体・バックアップ・復旧できる一時ファイルを読み込みます。
 2. どれもなかった場合だけ、Importer を呼びます。
 3. モデルが返れば Saven 形式で保存し、`LoadStatus` が `Imported` になります。`null` なら通常の新規作成に進みます。

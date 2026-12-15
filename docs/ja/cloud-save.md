@@ -72,6 +72,25 @@ await SavenManager.RecoverAsync(); // Dialog Presenter を設定しておく
 
 最後に端末とクラウドが一致したときのセーブを「同期点」と呼びます。`GetCloudSyncStatus<T>()` は、端末とクラウドそれぞれの**保存回数と保存時刻の組**が同期点と一致するかを調べます。
 
+```mermaid
+flowchart LR
+    start["GetCloudSyncStatus()"] --> pending{"ローカルが<br/>復旧待ち？"}
+    pending -->|はい| recovery["RecoveryPending<br/>クラウドからの<br/>復元を試す"]
+    pending -->|いいえ| reset{"ResetAsync で<br/>消去した？"}
+    reset -->|はい| resetState["Reset<br/>新しい進行を送るか<br/>クラウドから<br/>復元するかを決める"]
+    reset -->|いいえ| exists{"セーブがあるのは？"}
+    exists -->|どちらにもない| noData["NoData"]
+    exists -->|クラウドだけ| cloudOnly["CloudOnly<br/>復元する"]
+    exists -->|ローカルだけ| localOnly["LocalOnly<br/>アップロードする"]
+    exists -->|両方| changed{"同期点から<br/>変わったのは？"}
+    changed -->|どちらも変わっていない| inSync["InSync"]
+    changed -->|ローカルだけ| localAhead["LocalAhead<br/>アップロードする"]
+    changed -->|クラウドだけ| cloudAhead["CloudAhead<br/>復元する"]
+    changed -->|両方、または同期点がない| conflict["Conflict<br/>採用するセーブを決める"]
+```
+
+中断された復元で一致を確認できない場合も `Conflict` になります（図では省略しています）。
+
 | 状態 | 意味と処理 |
 | --- | --- |
 | `NoData` | 両方にセーブがありません。 |
