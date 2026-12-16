@@ -171,6 +171,10 @@ So that players can resume from their previous data even if the app quits while 
 2. **After saving** — By default, Saven reads the file back and compares it with the SHA-256 computed when writing.
 3. **On the next launch** — If the main file is corrupted, Saven tries the backups, newest first.
 
+:::tip[Use cloud save too]
+No local save can be protected 100%. We recommend also using [cloud save](cloud-save/).
+:::
+
 [Load and save flow diagrams](save-recovery/) · [Details on verification, backups, and the fallback location](data-safety/)
 
 ## Dialogs when something fails

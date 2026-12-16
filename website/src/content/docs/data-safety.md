@@ -79,3 +79,7 @@ Locking the settings with [Release mode](../settings/#release-mode) before relea
 Turning encryption on or off doesn't cause this: existing saves can still be loaded ([switching after release](../encryption/#turning-encryption-on-or-off-after-release)). If a custom protector's `EncryptionId` differs, initialization throws `SavenEncryptionMismatchException` instead of stopping saves ([protector requirements](../encryption/#protector-requirements)).
 
 This applies to files that Saven saved. When you migrate from PlayerPrefs or similar with an [Importer](../importer/), the Importer reads the old data, so the old data's format doesn't matter.
+
+## What local saving can't protect
+
+Saven's protection guards saves against interrupted writes and corrupted files. If the app is deleted, the player changes devices, or the device breaks or is lost, the saves on the device are lost. To protect players' progress, we recommend combining it with [cloud save](../cloud-save/). Saven doesn't include a cloud storage destination, so the game provides its own.
