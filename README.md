@@ -4,9 +4,6 @@ English | [日本語](README_ja.md)
 ![iOS 13.0+](https://img.shields.io/badge/iOS-13.0%2B-black)
 ![Android API 23+](https://img.shields.io/badge/Android-API%2023%2B-black)
 
-> [!CAUTION]
-> Saven is in final preparation for release. Please wait a little longer for the official release.
-
 # Hard to break, easy to inspect. Save management for Unity
 
 <p align="center">
@@ -34,6 +31,8 @@ Register your C# classes, and Saven handles everything from loading and auto-sav
 - **[Cloud integration](https://ishix-g.github.io/Saven/cloud-save/)** — Send and receive saves with your SDK, and let Saven compare them with the device's data and restore
 - **[Choose your save format](https://ishix-g.github.io/Saven/serializers/)** — JsonUtility / Newtonsoft.Json / MemoryPack / MessagePack v3
 - **[DI support](https://ishix-g.github.io/Saven/di/)** — Inject loaded saves as `SaveState<T>` with VContainer / Reflex
+
+**Saven alone can't protect saves 100%.** It can't prevent device failure or loss, or the app being deleted, so if you can, combine it with [cloud save](https://ishix-g.github.io/Saven/cloud-save/).
 
 ## Installation
 

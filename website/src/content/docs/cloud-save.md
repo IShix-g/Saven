@@ -191,7 +191,7 @@ When `TryGetCloudSaveMetadata` receives data without Saven's cloud binary identi
 
 The old format has no save count or save time, so decide whether to adopt the old data. If you adopt it, convert it to a model with the original serializer or similar, and pass it to `RestoreFromCloudAsync<T>(T model)`. For example, if your previous system sent the model as JSON, you can read it as follows.
 
-Insert the following branch right after `DownloadAsync()` and before `GetCloudSyncStatus<T>()`. Set `useLegacySave` to `true` when your app has checked the old data's format and contents and decided to adopt it. A missing identifier alone doesn't tell you whether it is old-format JSON.
+Insert the following branch right after `DownloadAsync()` and before `GetCloudSyncStatus<T>()`. If you pass old data to `GetCloudSyncStatus<T>()` or `ReadCloudSave<T>()` without this check, it throws `InvalidDataException`. Set `useLegacySave` to `true` when your app has checked the old data's format and contents and decided to adopt it. A missing identifier alone doesn't tell you whether it is old-format JSON.
 
 ```csharp
 if (cloudBinary != null && !SavenManager.TryGetCloudSaveMetadata(cloudBinary, out _, out _))

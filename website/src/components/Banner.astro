@@ -2,7 +2,9 @@
 import Default from '@astrojs/starlight/components/Banner.astro';
 
 // Site-wide notice shown above every page. Set "siteNotice" in src/content/i18n/*.json to "" to hide it.
-const notice = Astro.locals.t('siteNotice');
+// An empty translation falls back to the key itself, so treat the key as "no notice".
+const message = Astro.locals.t('siteNotice');
+const notice = message === 'siteNotice' ? '' : message;
 ---
 
 {notice && <div class="site-notice" role="note" data-pagefind-ignore>{notice}</div>}

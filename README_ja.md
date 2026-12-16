@@ -4,9 +4,6 @@
 ![iOS 13.0+](https://img.shields.io/badge/iOS-13.0%2B-black)
 ![Android API 23+](https://img.shields.io/badge/Android-API%2023%2B-black)
 
-> [!CAUTION]
-> 現在、リリースに向けて最終調整中です。正式リリースまで、しばらくお待ちください。
-
 # 壊れにくく、中身が見える。Unity のセーブ管理
 
 <p align="center">
@@ -34,6 +31,8 @@ C# のクラスを登録すると、読み込みから自動保存、破損時�
 - **[クラウド連携](https://ishix-g.github.io/Saven/ja/cloud-save/)** — お使いの SDK でセーブを送受信し、Saven で端末のデータと比較・復元
 - **[保存形式を選べる](https://ishix-g.github.io/Saven/ja/serializers/)** — JsonUtility / Newtonsoft.Json / MemoryPack / MessagePack v3
 - **[DI 対応](https://ishix-g.github.io/Saven/ja/di/)** — VContainer / Reflex で読み込み済みのセーブを `SaveState<T>` として注入
+
+**Saven だけで、セーブを 100% 守れるわけではありません。** 端末の故障や紛失、アプリの削除までは防げないため、できれば[クラウドセーブ](https://ishix-g.github.io/Saven/ja/cloud-save/)と組み合わせて使ってください。
 
 ## インストール
 

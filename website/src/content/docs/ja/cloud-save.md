@@ -191,7 +191,7 @@ if (status == SavenCloudSyncStatus.Conflict && cloudBinary != null
 
 旧形式には保存回数と保存時刻がないため、旧データを採用するかどうかを判断してください。採用する場合は、元のシリアライザなどを使ってモデルへ変換し、`RestoreFromCloudAsync<T>(T model)` へ渡します。例えば、以前の仕組みでモデルを JSON として送っていた場合は次のように読み出せます。
 
-次の分岐は `DownloadAsync()` の直後、`GetCloudSyncStatus<T>()` の前に挿入します。`useLegacySave` はアプリが旧データの形式と内容を確認して採用を決めたときに `true` にします。識別子がないだけでは、旧形式の JSON かどうかは判断できません。
+次の分岐は `DownloadAsync()` の直後、`GetCloudSyncStatus<T>()` の前に挿入します。この確認を挟まずに旧データを `GetCloudSyncStatus<T>()` や `ReadCloudSave<T>()` に渡すと、`InvalidDataException` になります。`useLegacySave` はアプリが旧データの形式と内容を確認して採用を決めたときに `true` にします。識別子がないだけでは、旧形式の JSON かどうかは判断できません。
 
 ```csharp
 if (cloudBinary != null && !SavenManager.TryGetCloudSaveMetadata(cloudBinary, out _, out _))
