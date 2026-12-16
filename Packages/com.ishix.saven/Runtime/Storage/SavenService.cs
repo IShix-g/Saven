@@ -9,6 +9,7 @@ namespace Saven
     /// <summary>Owns registered saves. Call from the game thread.</summary>
     public sealed class SavenService
     {
+        /// <summary>Raised after each save attempt for a registered model, with the model type and whether the write succeeded.</summary>
         public event Action<Type, bool> SaveCompleted;
         internal event Action BeforeSaveAll;
         internal event Action StorageSavePending;
@@ -26,15 +27,25 @@ namespace Saven
         Task _queuedManualBatch;
         SavenConfiguration _configuration;
 
+        /// <summary>True after initialization completes.</summary>
         public bool IsInitialized { get; private set; }
 
+        /// <summary>Creates an empty service. Register saves, then initialize it.</summary>
         public SavenService() { }
 
         internal SavenService(Func<Exception> getResetBlockError) => _getResetBlockError = getResetBlockError;
 
+        /// <summary>Registers a save for <typeparamref name="T"/> that starts from <c>new T()</c> when no save exists.</summary>
+        /// <remarks>Register before initialization. Throws <see cref="InvalidOperationException"/> after initialization starts,
+        /// when <typeparamref name="T"/> is already registered, or when another registered store uses the same files.</remarks>
         public void Register<T>(SaveStore store) where T : class, new()
             => Register(store, () => new T());
 
+        /// <summary>Registers a save for <typeparamref name="T"/> with a factory for the default model.</summary>
+        /// <param name="store">The store to read and write.</param>
+        /// <param name="createDefault">Creates the model when there is no save, after a reset, and while the save awaits load recovery. Must not return null.</param>
+        /// <remarks>Register before initialization. Throws <see cref="InvalidOperationException"/> after initialization starts,
+        /// when <typeparamref name="T"/> is already registered, or when another registered store uses the same files.</remarks>
         public void Register<T>(SaveStore store, Func<T> createDefault) where T : class
             => Register(store, createDefault, asyncImporter: null);
 
@@ -97,6 +108,9 @@ namespace Saven
         /// <exception cref="SavenEncryptionMismatchException">A save uses a different encryption format.</exception>
         public void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
 
+        /// <summary>Loads registered saves asynchronously. Saves awaiting recovery expose defaults.</summary>
+        /// <remarks>On the Unity main thread, supported saves can be deserialized on a worker thread. Completes at once when already initialized.</remarks>
+        /// <exception cref="SavenEncryptionMismatchException">A save uses a different encryption format.</exception>
         public Task InitializeAsync() => InitializeCoreAsync(useAsync: true);
 
         /// <summary>Initializes, then handles pending reads. Models are accessible during the callback.</summary>
@@ -274,8 +288,13 @@ namespace Saven
         public bool TryGetSaveMetadata<T>(out long saveCount, out DateTime savedUtc) where T : class
             => GetEntry<T>().Store.TryGetSaveMetadata(out saveCount, out savedUtc);
 
+        /// <summary>Returns the current model for <typeparamref name="T"/>.</summary>
+        /// <remarks>Throws <see cref="InvalidOperationException"/> before initialization or when <typeparamref name="T"/> is not registered.
+        /// Reset, load recovery, and cloud restoration replace the instance.</remarks>
         public T Get<T>() where T : class => GetState<T>().Model;
 
+        /// <summary>Returns the state that holds the current model, load status, and save events for <typeparamref name="T"/>.</summary>
+        /// <remarks>Throws <see cref="InvalidOperationException"/> before initialization or when <typeparamref name="T"/> is not registered.</remarks>
         public SaveState<T> GetState<T>() where T : class => GetEntry<T>().State;
 
         internal IEnumerable<object> GetStates()
@@ -298,6 +317,9 @@ namespace Saven
             }
         }
 
+        /// <summary>Saves the model for <typeparamref name="T"/>. The task completes when the write finishes and reports a failed write.</summary>
+        /// <remarks>Call on the game thread, which captures the model. In Play Mode, the file can be written on a worker thread.
+        /// Requests made while a save is running share one queued write. The task fails while the save awaits load recovery.</remarks>
         public Task SaveAsync<T>() where T : class => ShouldDefer
             ? DeferUntilBatchPrepared(() => GetEntry<T>().SaveAsync(SavenSaveTrigger.Manual), typeof(T))
             : GetEntry<T>().SaveAsync(SavenSaveTrigger.Manual);
@@ -311,6 +333,9 @@ namespace Saven
             : GetEntry<T>().SaveSnapshotAsync(title);
 #endif
 
+        /// <summary>Deletes the save files for <typeparamref name="T"/> and replaces the model with a default instance.</summary>
+        /// <remarks>Raises <see cref="SaveState{T}.ResetCompleted"/>. Later saves recreate the files.
+        /// The task fails while the save awaits load recovery.</remarks>
         public Task ResetAsync<T>() where T : class => ShouldDefer
             ? DeferUntilBatchPrepared(ResetModelAsync<T>)
             : ResetModelAsync<T>();
@@ -335,6 +360,9 @@ namespace Saven
             }
         }
 
+        /// <summary>Saves all registered models as one batch. The task reports any failed write.</summary>
+        /// <remarks>Captures every model before writing any of them. If a model cannot be captured, no model in the batch is written.
+        /// The task fails while any save awaits load recovery.</remarks>
         public Task SaveAllAsync() => SaveAllAsync(SavenSaveTrigger.Manual);
 
         internal Task SaveAllAsync(SavenSaveTrigger trigger)

@@ -8,15 +8,24 @@ using UnityEngine;
 
 namespace Saven
 {
+    /// <summary>How a model was obtained when it was loaded, recovered, reset, or restored.</summary>
     public enum SavenLoadStatus
     {
+        /// <summary>No save was found, so the model starts from its defaults. Also set after a reset.</summary>
         NoSave,
+        /// <summary>The primary save file was loaded.</summary>
         Loaded,
+        /// <summary>The primary save could not be read, so a backup was loaded.</summary>
         RecoveredFromBackup,
+        /// <summary>The save and its backups were invalid, so the temporary file of an interrupted write was loaded and made the save file.</summary>
         RecoveredFromTemporary,
+        /// <summary>Loading failed and recovery started over with a new default model, which was saved.</summary>
         DefaultedAfterInvalidData,
+        /// <summary>No save existed, so the model was imported from a legacy source by an importer and saved.</summary>
         Imported,
+        /// <summary>Loading failed and the save awaits a recovery choice. The model holds defaults and saving is blocked.</summary>
         RecoveryPending,
+        /// <summary>The model was replaced by a restored cloud save.</summary>
         RestoredFromCloud
     }
 
@@ -29,6 +38,8 @@ namespace Saven
         public PreparedBatchSave(Exception error) : this() => Failure = ExceptionDispatchInfo.Capture(error);
     }
 
+    /// <summary>Loads and saves one model through a <see cref="SaveStore"/>, queuing save requests and optionally saving at intervals.</summary>
+    /// <remarks>Call members on the game thread. <see cref="SavenService"/> creates a session for each registered save.</remarks>
     public sealed class SaveSession<T> where T : class
     {
         /// <summary>Raised before snapshot capture. In a batch, all models receive this notification before any batch snapshot is captured.</summary>
@@ -72,6 +83,10 @@ namespace Saven
         long? _backgroundWriteVersion;
         (byte[] Payload, long Version, Exception Error)? _pendingStorageSave;
 
+        /// <summary>Creates a session for a store.</summary>
+        /// <param name="store">The store to read and write.</param>
+        /// <param name="captureSnapshot">Returns the model to write. Called on the game thread for each save.</param>
+        /// <param name="autoSaveInterval">How long <see cref="TickAutoSave"/> waits after a change before saving.</param>
         public SaveSession(
             SaveStore store,
             Func<T> captureSnapshot,
@@ -85,6 +100,10 @@ namespace Saven
             _captureSnapshot = captureSnapshot ?? throw new ArgumentNullException(nameof(captureSnapshot));
         }
 
+        /// <summary>Loads the save synchronously, recovering from a backup when needed.</summary>
+        /// <returns>The load status and the model. The model is null when the status is <see cref="SavenLoadStatus.NoSave"/>.</returns>
+        /// <remarks>Later calls return the first result. Throws the load error when no copy of the save can be read,
+        /// and <see cref="InvalidOperationException"/> while another operation on this session is running.</remarks>
         public (SavenLoadStatus Status, T Data) Initialize()
             => InitializeAsync(prepareModel: null, useWorker: false).GetAwaiter().GetResult();
 
@@ -485,6 +504,9 @@ namespace Saven
             return request.Task;
         }
 
+        /// <summary>Captures and writes a snapshot synchronously on the calling thread.</summary>
+        /// <remarks>Raises the save events and rethrows a failed write. Throws <see cref="InvalidOperationException"/>
+        /// before initialization or while another operation on this session is running.</remarks>
         public void Save() => Save(SavenSaveTrigger.Manual);
 
         internal void Save(SavenSaveTrigger trigger)

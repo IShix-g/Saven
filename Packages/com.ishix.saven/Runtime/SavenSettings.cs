@@ -4,22 +4,36 @@ using UnityEngine;
 
 namespace Saven
 {
+    /// <summary>How often Saven saves during play.</summary>
+    /// <remarks><see cref="SavenManager"/> saves all registered models each time this much unscaled time passes.
+    /// <see cref="SaveSession{T}"/> saves once this much time passes in <see cref="SaveSession{T}.TickAutoSave"/> after a change.</remarks>
     public enum SavenAutoSaveInterval
     {
+        /// <summary>No interval saves.</summary>
         Off = 0,
+        /// <summary>30 seconds.</summary>
         [InspectorName("30 sec")] ThirtySeconds = 30,
+        /// <summary>1 minute.</summary>
         [InspectorName("1 min")] OneMinute = 60,
+        /// <summary>2 minutes.</summary>
         [InspectorName("2 min")] TwoMinutes = 120
     }
 
+    /// <summary>Who shows recovery options when a save cannot be written.</summary>
     public enum SavenRecoveryDialogMode
     {
+        /// <summary>Saven shows its recovery dialog with the Dialog Presenter from Saven Settings.</summary>
         [InspectorName("Saven Default")] SavenDefault = 0,
+        /// <summary>The game shows its own recovery UI with members such as <see cref="SavenManager.RetryPendingStorageSavesAsync"/>
+        /// and <see cref="SavenManager.TryContinueWithoutSaving"/>. Required by <see cref="SavenManager.InitializeAsyncWithRecovery"/>.</summary>
         [InspectorName("Game Managed")] GameManaged = 1
     }
 
+    /// <summary>Project settings for Saven, stored in an asset loaded from Resources.</summary>
+    /// <remarks>In the Unity Editor, create it from Window &gt; Saven &gt; Settings.</remarks>
     public sealed class SavenSettings : ScriptableObject
     {
+        /// <summary>The Resources path of the settings asset.</summary>
         public const string ResourcePath = "SavenSettings";
 
         [SerializeField]
@@ -81,14 +95,25 @@ namespace Saven
         ISavenSerializer _editorSerializerOverride = null;
 #endif
 
+        /// <summary>The folder for local saves under <see cref="Application.persistentDataPath"/>,
+        /// or under <see cref="SavenConfiguration.SaveDirectoryRoot"/> when one is set.</summary>
         public string SaveFolderName => _saveFolderName;
 
+        /// <summary>Whether new saves are encrypted with AES-256-GCM in iOS and Android Players.</summary>
+        /// <remarks>Keys are stored in the iOS Keychain or Android Keystore. On other platforms, creating a save store with this
+        /// enabled throws <see cref="PlatformNotSupportedException"/>, unless an Editor text JSON override applies.</remarks>
         public bool EncryptLocalSaves => _encryptLocalSaves;
 
+        /// <summary>How often <see cref="SavenManager"/> saves all registered models during play. Independent of <see cref="SaveOnPause"/>.</summary>
         public SavenAutoSaveInterval AutoSaveInterval => _autoSaveInterval;
 
+        /// <summary>Whether <see cref="SavenManager"/> saves registered models when the application moves to the background.</summary>
+        /// <remarks><see cref="SavenManager.SaveOnPause"/> can override this at runtime.</remarks>
         public bool SaveOnPause => _saveOnPause;
 
+        /// <summary>Whether asynchronous initialization may deserialize supported saves on a worker thread.</summary>
+        /// <remarks>Applies to serializers that opt in through <see cref="ISavenWorkerDeserialization"/>. Saves read through a
+        /// save protector, which iOS and Android Players always use, and saves with registered migrations load on the game thread.</remarks>
         public bool AllowWorkerDeserialization => _allowWorkerDeserialization;
 
         /// <summary>Whether Saven pauses Unity game time after a storage write failure.</summary>
@@ -97,10 +122,13 @@ namespace Saven
         /// <summary>The configured presenter, or null when no presenter is selected.</summary>
         public ISavenDialogPresenter DialogPresenter => _dialogPresenter;
 
+        /// <summary>Who shows recovery options when a save cannot be written.</summary>
         public SavenRecoveryDialogMode RecoveryDialogMode => _recoveryDialogMode;
 
         internal bool UsesGameManagedRecovery => _recoveryDialogMode == SavenRecoveryDialogMode.GameManaged;
 
+        /// <summary>Whether to warn once at startup when free space is low.</summary>
+        /// <remarks>Has no effect when <see cref="StartupStorageWarningMegabytes"/> is zero.</remarks>
         public bool ShowStartupStorageWarning => _showStartupStorageWarning;
 
         /// <summary>The dialog text asset referenced by these settings.</summary>
@@ -119,6 +147,9 @@ namespace Saven
         /// <summary>Minimum free space in decimal megabytes before showing a startup warning. Zero disables the check.</summary>
         public int StartupStorageWarningMegabytes => Math.Max(0, _startupStorageWarningMegabytes);
 
+        /// <summary>Returns the serializer for new save stores.</summary>
+        /// <remarks>In the Unity Editor, returns the Editor Serializer Override when one is set.
+        /// Falls back to <see cref="JsonSavenSerializer"/> when no serializer is selected.</remarks>
         public ISavenSerializer ResolveSerializer()
         {
 #if UNITY_EDITOR
@@ -128,8 +159,15 @@ namespace Saven
             return _serializer ?? new JsonSavenSerializer();
         }
 
+        /// <summary>Creates a store for <c>save.dat</c> in the save folder, using these settings.</summary>
+        /// <param name="schemaVersion">The current schema version, 1 or greater.</param>
         public SaveStore CreateSaveStore(int schemaVersion = 1) => CreateSaveStore("save.dat", schemaVersion);
 
+        /// <summary>Creates a store for a file in the save folder, using the serializer, encryption, and save options from these settings.</summary>
+        /// <param name="fileName">A plain file name without directory separators.</param>
+        /// <param name="schemaVersion">The current schema version, 1 or greater.</param>
+        /// <remarks>The store is not registered. When an Editor Serializer Override is set, the Editor uses a separate file
+        /// whose name includes <c>.editor</c>.</remarks>
         public SaveStore CreateSaveStore(string fileName, int schemaVersion = 1)
             => CreateSaveStore(fileName, schemaVersion, editorText: null);
 
@@ -242,6 +280,7 @@ namespace Saven
 #endif
         }
 
+        /// <summary>Loads the settings asset from Resources, or returns null if it does not exist.</summary>
         public static SavenSettings LoadFromResources() => Resources.Load<SavenSettings>(ResourcePath);
     }
 }

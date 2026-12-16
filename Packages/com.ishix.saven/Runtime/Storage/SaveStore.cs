@@ -21,6 +21,9 @@ namespace Saven
         CloudRestore
     }
 
+    /// <summary>Reads and writes one save file and its backups.</summary>
+    /// <remarks>Most games register saves through <see cref="SavenManager"/> instead. When a write fails at the primary
+    /// location, the store can write to a Recovery subdirectory, and <see cref="FilePath"/> then points there.</remarks>
     public sealed class SaveStore
     {
         internal const string RecoveryDirectoryName = "Recovery";
@@ -40,11 +43,22 @@ namespace Saven
         readonly bool _allowWorkerDeserialization;
         readonly SaveStore _recoveryStore;
 
+        /// <summary>Creates a store for an unencrypted save file.</summary>
+        /// <param name="directory">The directory that holds the save file.</param>
+        /// <param name="serializer">The serializer for the save model.</param>
+        /// <param name="schemaVersion">The current schema version, 1 or greater. Older saves need a migration from <see cref="RegisterMigration{TOld, T}"/>.</param>
+        /// <param name="fileName">A plain file name without directory separators.</param>
         public SaveStore(string directory, ISavenSerializer serializer, int schemaVersion = 1, string fileName = "save.dat")
             : this(directory, serializer, schemaVersion, fileName, null)
         {
         }
 
+        /// <summary>Creates a store whose new saves are encrypted by a protector.</summary>
+        /// <param name="directory">The directory that holds the save file.</param>
+        /// <param name="serializer">The serializer for the save model.</param>
+        /// <param name="schemaVersion">The current schema version, 1 or greater. Older saves need a migration from <see cref="RegisterMigration{TOld, T}"/>.</param>
+        /// <param name="fileName">A plain file name without directory separators.</param>
+        /// <param name="protector">Encrypts new saves and decrypts existing ones, or null for unencrypted saves.</param>
         public SaveStore(string directory, ISavenSerializer serializer, int schemaVersion,
             string fileName, ISaveProtector protector)
             : this(directory, serializer, schemaVersion, fileName, protector, editorJson: false)
@@ -105,8 +119,14 @@ namespace Saven
                 _file.Format.RegisterMigration(fromSchemaVersion, migrate);
         }
 
+        /// <summary>The path of the save file currently used to read and write.</summary>
+        /// <remarks>
+        /// After a save fails at the primary location, this can point to a file in the Recovery directory.
+        /// The path can change, so retrieve it just before each use.
+        /// </remarks>
         public string FilePath => ActiveStore._file.FilePath;
 
+        /// <summary>The path of the backup file kept beside <see cref="FilePath"/>.</summary>
         public string BackupFilePath => ActiveStore._file.BackupPath;
 
         internal long GetCurrentFileSize()
@@ -343,6 +363,9 @@ namespace Saven
             }
         }
 
+        /// <summary>Writes the data synchronously on the calling thread.</summary>
+        /// <remarks>Failures are logged and rethrown. If an earlier load failed in a way that leaves the existing save
+        /// unreadable but intact, saving throws that load error to protect the save.</remarks>
         public void Save<T>(T data) where T : class
         {
             try
@@ -572,6 +595,11 @@ namespace Saven
         }
 #endif
 
+        /// <summary>Loads the save, falling back to backups when the primary file cannot be read.</summary>
+        /// <param name="data">The loaded data, or null when the method returns false.</param>
+        /// <param name="recoveredFromBackup">True when the data came from a backup.</param>
+        /// <returns>True when a save was loaded. False when there is no save or the device encryption key is missing.</returns>
+        /// <remarks>Throws when no copy of the save can be read, for example <see cref="InvalidDataException"/> for corrupt data.</remarks>
         public bool TryLoad<T>(out T data, out bool recoveredFromBackup) where T : class
         {
             SavenLoadStatus? status;

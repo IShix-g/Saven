@@ -17,6 +17,7 @@ namespace Saven
         /// <summary>Optional root directory under which Saven Settings' save folder is created.</summary>
         public string SaveDirectoryRoot { get; }
 
+        /// <summary>Creates a configuration that saves under <c>Application.persistentDataPath</c>.</summary>
         public SavenConfiguration() { }
 
         /// <summary>Uses a separate save root with the folder name and serializer from Saven Settings.</summary>
@@ -57,9 +58,18 @@ namespace Saven
                 throw new InvalidOperationException("Use Saven Settings to create stores when configuring a custom save protector factory.");
         }
 
+        /// <summary>Registers a save for <typeparamref name="T"/> that starts from <c>new T()</c> when no save exists.</summary>
+        /// <param name="fileName">A plain file name without directory separators.</param>
+        /// <param name="schemaVersion">The current schema version, 1 or greater.</param>
+        /// <returns>The registration, for setting an importer.</returns>
         public SaveRegistration<T> Register<T>(string fileName, int schemaVersion = 1) where T : class, new()
             => Register(fileName, () => new T(), schemaVersion);
 
+        /// <summary>Registers a save for <typeparamref name="T"/> with a factory for the default model.</summary>
+        /// <param name="fileName">A plain file name without directory separators.</param>
+        /// <param name="createDefault">Creates the model when there is no save, after a reset, and while the save awaits load recovery. Must not return null.</param>
+        /// <param name="schemaVersion">The current schema version, 1 or greater.</param>
+        /// <returns>The registration, for setting an importer.</returns>
         public SaveRegistration<T> Register<T>(string fileName, Func<T> createDefault, int schemaVersion = 1) where T : class
         {
             if (createDefault == null)

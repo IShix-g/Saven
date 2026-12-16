@@ -7,6 +7,9 @@ using UnityEngine.UI;
 
 namespace Saven
 {
+    /// <summary>The dialog view on <see cref="SavenCanvasDialogPresenter"/> prefabs.</summary>
+    /// <remarks>Assign the title and message texts, the confirm and cancel <see cref="SavenCanvasDialogButton"/> components,
+    /// and their labels in the Inspector.</remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Canvas), typeof(GraphicRaycaster))]
     public sealed class SavenCanvasDialogView : MonoBehaviour

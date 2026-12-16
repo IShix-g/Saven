@@ -5,9 +5,12 @@ using UnityEngine;
 
 namespace Saven
 {
+    /// <summary>A recovery choice for a save that failed to load.</summary>
     public enum SavenLoadRecoveryAction
     {
+        /// <summary>Reads the save again.</summary>
         Retry,
+        /// <summary>Starts over with a new default model and saves it. Unreadable save files are archived first.</summary>
         StartOver
     }
 
@@ -23,12 +26,15 @@ namespace Saven
         static TaskCompletionSource<bool> s_initialization = new(TaskCreationOptions.RunContinuationsAsynchronously);
         static Action s_initializedCallbacks;
 
+        /// <summary>Whether all registered models are saved when the application is paused.</summary>
+        /// <remarks>Defaults to Save On Pause in Saven Settings. A value set here overrides it for the current run.</remarks>
         public static bool SaveOnPause
         {
             get => s_saveOnPauseOverride ?? (s_settings == null || s_settings.SaveOnPause);
             set => s_saveOnPauseOverride = value;
         }
 
+        /// <inheritdoc cref="SavenService.SaveCompleted"/>
         public static event Action<Type, bool> SaveCompleted
         {
             add => s_saves.SaveCompleted += value;
@@ -98,9 +104,20 @@ namespace Saven
             ? new InvalidOperationException("Finish saving pending progress before resetting the save.")
             : null);
 
+        /// <summary>Registers a save for <typeparamref name="T"/> in the save folder from Saven Settings, starting from <c>new T()</c>.</summary>
+        /// <param name="fileName">A plain file name without directory separators.</param>
+        /// <param name="schemaVersion">The current schema version, 1 or greater.</param>
+        /// <remarks>Register before initialization. Throws <see cref="InvalidOperationException"/> after initialization starts,
+        /// when <typeparamref name="T"/> is already registered, or when Saven Settings do not exist.</remarks>
         public static void Register<T>(string fileName, int schemaVersion = 1) where T : class, new()
             => s_saves.Register<T>(GetSettings().CreateSaveStore(fileName, schemaVersion));
 
+        /// <summary>Registers a save for <typeparamref name="T"/> in the save folder from Saven Settings, with a factory for the default model.</summary>
+        /// <param name="fileName">A plain file name without directory separators.</param>
+        /// <param name="createDefault">Creates the model when there is no save, after a reset, and while the save awaits load recovery. Must not return null.</param>
+        /// <param name="schemaVersion">The current schema version, 1 or greater.</param>
+        /// <remarks>Register before initialization. Throws <see cref="InvalidOperationException"/> after initialization starts,
+        /// when <typeparamref name="T"/> is already registered, or when Saven Settings do not exist.</remarks>
         public static void Register<T>(string fileName, Func<T> createDefault, int schemaVersion = 1) where T : class
             => s_saves.Register(GetSettings().CreateSaveStore(fileName, schemaVersion), createDefault);
 
@@ -184,6 +201,7 @@ namespace Saven
                 }, s_lifecycle.LoadRecoveryCancellation);
         }
 
+        /// <inheritdoc cref="SavenService.HasPendingLoadRecovery"/>
         public static bool HasPendingLoadRecovery => s_saves.HasPendingLoadRecovery;
 
         /// <inheritdoc cref="SavenService.RecoverLoadAsync{T}"/>
@@ -334,8 +352,10 @@ namespace Saven
             }
         }
 
+        /// <inheritdoc cref="SavenService.Get{T}"/>
         public static T Get<T>() where T : class => s_saves.Get<T>();
 
+        /// <inheritdoc cref="SavenService.GetState{T}"/>
         public static SaveState<T> GetState<T>() where T : class => s_saves.GetState<T>();
 
         /// <summary>Gets the current save file path used to read and write the registered model.</summary>
@@ -366,6 +386,7 @@ namespace Saven
         /// <inheritdoc cref="SavenService.Save{T}"/>
         public static void Save<T>() where T : class => s_saves.Save<T>();
 
+        /// <inheritdoc cref="SavenService.SaveAsync{T}"/>
         public static Task SaveAsync<T>() where T : class => s_saves.SaveAsync<T>();
 
         /// <summary>Saves the registered model and keeps that save as a named snapshot in the Unity Editor.</summary>
@@ -392,6 +413,7 @@ namespace Saven
         /// <inheritdoc cref="SavenService.SaveAll"/>
         public static void SaveAll() => s_saves.SaveAll();
 
+        /// <inheritdoc cref="SavenService.SaveAllAsync()"/>
         public static Task SaveAllAsync() => s_saves.SaveAllAsync();
 
         static SavenSettings GetSettings()

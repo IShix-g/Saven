@@ -6,6 +6,8 @@ using Object = UnityEngine.Object;
 
 namespace Saven
 {
+    /// <summary>Shows Saven dialogs by instantiating a UI Toolkit prefab with a <see cref="SavenUIToolkitDialogView"/>.</summary>
+    /// <remarks>Each dialog instance is destroyed when it closes.</remarks>
     [Serializable]
     public sealed class SavenUIToolkitDialogPresenter : ISavenDialogPresenter
     {
@@ -28,8 +30,10 @@ namespace Saven
             }
         }
 
+        /// <summary>Creates a presenter without a prefab. Assign the prefab in the Inspector before use.</summary>
         public SavenUIToolkitDialogPresenter() { }
 
+        /// <summary>Creates a presenter that instantiates <paramref name="prefab"/>.</summary>
         public SavenUIToolkitDialogPresenter(SavenUIToolkitDialogView prefab) => _prefab = prefab;
 
         public Task<bool> ConfirmAsync(string title, string message, string confirmButtonText, string cancelButtonText,

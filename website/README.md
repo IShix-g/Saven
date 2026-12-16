@@ -9,6 +9,7 @@ Published at https://saven.ishix-jp.com/ by `.github/workflows/deploy-docs.yaml`
 | --- | --- |
 | `src/content/docs/*.md(x)` | English pages (served at `/`) |
 | `src/content/docs/ja/*.md(x)` | Japanese pages (served at `/ja/`) |
+| `src/content/docs/api/` | Generated API reference (see [API reference](#api-reference)) |
 | `src/assets/` | Images used by pages and the repository README |
 | `astro.config.mjs` | Site settings, languages and sidebar |
 
@@ -26,6 +27,18 @@ The badges above the top page titles come from the `badges` frontmatter field, r
 UI strings for our own components live in `src/content/i18n/en.json` (default) and `ja.json`. A key missing from `ja.json` falls back to English.
 
 The notice above every page comes from `siteNotice` in those files (`src/components/Banner.astro`). Set it to `""` in both files to hide it.
+
+## API reference
+
+The pages under `src/content/docs/api/` and `src/content/docs/ja/api/index.md` are generated from the XML documentation comments in `Packages/com.ishix.saven/Runtime`. Do not edit them by hand. After changing the public API or its comments, regenerate them from the repository root and commit the result:
+
+```bash
+scripts/generate-api-docs
+```
+
+The script needs the .NET SDK and runs [DocFX](https://dotnet.github.io/docfx/) as a local tool pinned in `.config/dotnet-tools.json`. It also needs `Saven.csproj`, which Unity generates when the project is opened: DocFX resolves UnityEngine and package types through the DLLs that project references. Because of this, the pages are generated locally rather than in the deploy workflow. A git worktree has no `Saven.csproj`, so pass the main checkout's: `scripts/generate-api-docs --csproj <main checkout>/Saven.csproj`.
+
+Pages are grouped by Runtime source folder. The groups, their order and their labels are listed in `api-groups.json`, which both the script and the sidebar in `astro.config.mjs` read. The script stops if it finds a type in a folder that is not listed there. On API pages the sidebar shows only the API groups, and on other pages the API reference is a single link (`src/routeData.ts`).
 
 ## Commands
 

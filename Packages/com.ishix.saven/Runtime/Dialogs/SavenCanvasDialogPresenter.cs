@@ -7,6 +7,9 @@ using Object = UnityEngine.Object;
 
 namespace Saven
 {
+    /// <summary>Shows Saven dialogs by instantiating a uGUI Canvas prefab with a <see cref="SavenCanvasDialogView"/>.</summary>
+    /// <remarks>Requires an active <see cref="EventSystem"/>. Each dialog instance is destroyed when it closes.
+    /// Right-to-left translations need an <see cref="ISavenRtlTextShaper"/>.</remarks>
     [Serializable]
     public sealed class SavenCanvasDialogPresenter : ISavenDialogPresenter
     {
@@ -20,10 +23,13 @@ namespace Saven
 
         internal bool SupportsRightToLeft => RtlTextShaper != null;
 
+        /// <summary>Creates a presenter without a prefab. Assign the prefab in the Inspector before use.</summary>
         public SavenCanvasDialogPresenter() { }
 
+        /// <summary>Creates a presenter that instantiates <paramref name="prefab"/>.</summary>
         public SavenCanvasDialogPresenter(SavenCanvasDialogView prefab) => _prefab = prefab;
 
+        /// <summary>Creates a presenter that instantiates <paramref name="prefab"/> and shapes right-to-left text with <paramref name="rtlTextShaper"/>.</summary>
         public SavenCanvasDialogPresenter(SavenCanvasDialogView prefab, ISavenRtlTextShaper rtlTextShaper)
             : this(prefab) => _rtlTextShaper = rtlTextShaper;
 

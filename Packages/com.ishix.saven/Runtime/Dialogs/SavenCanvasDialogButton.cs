@@ -10,18 +10,21 @@ namespace Saven
         internal event Action Activated;
         internal event Action Cancelled;
 
+        /// <summary>Activates the button in its dialog on a left click while active and interactable. Does not invoke <see cref="Button.onClick"/>.</summary>
         public override void OnPointerClick(PointerEventData eventData)
         {
             if (eventData.button == PointerEventData.InputButton.Left && IsActive() && IsInteractable())
                 Activated?.Invoke();
         }
 
+        /// <summary>Activates the button in its dialog on submit while active and interactable. Does not invoke <see cref="Button.onClick"/>.</summary>
         public override void OnSubmit(BaseEventData eventData)
         {
             if (IsActive() && IsInteractable())
                 Activated?.Invoke();
         }
 
+        /// <summary>Cancels the dialog while the button is active.</summary>
         public void OnCancel(BaseEventData eventData)
         {
             if (IsActive())

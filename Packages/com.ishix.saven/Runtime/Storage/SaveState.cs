@@ -3,9 +3,15 @@ using System.Threading.Tasks;
 
 namespace Saven
 {
+    /// <summary>A registered model with its load status and save events.</summary>
+    /// <remarks>Get it from <see cref="SavenManager.GetState{T}"/> or <see cref="SavenService.GetState{T}"/>.</remarks>
     public sealed class SaveState<T> where T : class
     {
+        /// <summary>The current model.</summary>
+        /// <remarks>Reset, load recovery, and cloud restoration replace the instance, so read it again after
+        /// <see cref="ResetCompleted"/> or <see cref="Reloaded"/>. While the save awaits load recovery, this holds a default model.</remarks>
         public T Model { get; internal set; }
+        /// <summary>How the current model was obtained.</summary>
         public SavenLoadStatus LoadStatus { get; internal set; }
 
         /// <summary>The current save file path used to read and write this model.</summary>
@@ -24,12 +30,14 @@ namespace Saven
         /// <inheritdoc cref="SaveStore.LatestVerification"/>
         public Task<bool> LatestVerification => _session.LatestVerification;
 
+        /// <inheritdoc cref="SaveSession{T}.BeforeSave"/>
         public event Action BeforeSave
         {
             add => _session.BeforeSave += value;
             remove => _session.BeforeSave -= value;
         }
 
+        /// <inheritdoc cref="SaveSession{T}.SaveCompleted"/>
         public event Action<bool> SaveCompleted
         {
             add => _session.SaveCompleted += value;

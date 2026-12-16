@@ -6,6 +6,9 @@ using UnityEngine.UIElements;
 
 namespace Saven
 {
+    /// <summary>The dialog view on <see cref="SavenUIToolkitDialogPresenter"/> prefabs.</summary>
+    /// <remarks>The <see cref="UIDocument"/> needs Panel Settings, labels named <c>dialog-title</c> and <c>dialog-message</c>,
+    /// and buttons named <c>dialog-confirm</c> and <c>dialog-cancel</c>. Escape or disabling the view cancels the dialog.</remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(UIDocument))]
     public sealed class SavenUIToolkitDialogView : MonoBehaviour

@@ -5,6 +5,9 @@ using UnityEngine;
 
 namespace Saven
 {
+    /// <summary>Localized titles, messages, and button labels for Saven's recovery and storage dialogs.</summary>
+    /// <remarks>Uses the complete translation for <see cref="Application.systemLanguage"/> and falls back to English.
+    /// Arabic and Hebrew also fall back to English when the dialog presenter cannot show right-to-left text.</remarks>
     [CreateAssetMenu(menuName = "Saven/Dialog Texts", fileName = "SavenDialogTexts")]
     public sealed class SavenDialogTexts : ScriptableObject
     {

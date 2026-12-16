@@ -6,6 +6,9 @@ using NativePrompt;
 
 namespace Saven
 {
+    /// <summary>Shows Saven dialogs as native dialogs through the NativePrompt package.</summary>
+    /// <remarks>Available when the <c>com.ishix.nativeprompt</c> package is installed. Shows an alert when there is no
+    /// cancel button, and otherwise a bottom sheet with the confirm action.</remarks>
     [Serializable]
     public sealed class SavenNativePromptDialogPresenter : ISavenDialogPresenter
     {
