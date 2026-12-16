@@ -15,7 +15,7 @@ namespace Saven.Editor
         const string _latestReleaseUrl = "https://api.github.com/repos/IShix-g/Saven/releases/latest";
         const string _githubUrl = "https://github.com/IShix-g/Saven";
         const string _packageGitUrl = _githubUrl + ".git?path=/Packages/com.ishix.saven";
-        const string _docsUrl = "https://ishix-g.github.io/Saven/";
+        const string _docsUrl = "https://saven.ishix-jp.com/";
         const string _docsJapaneseUrl = _docsUrl + "ja/";
 
         internal const string LogoPath = "Packages/com.ishix.saven/Textures/saven-logo.png";

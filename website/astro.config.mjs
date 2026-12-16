@@ -6,9 +6,8 @@ import starlightImageZoom from 'starlight-image-zoom';
 
 // https://astro.build/config
 export default defineConfig({
-	site: 'https://ishix-g.github.io',
-	base: '/Saven',
-	// Pages use relative links such as `save-file-viewer/`, which resolve wrongly from `/Saven/ja` (no slash).
+	site: 'https://saven.ishix-jp.com',
+	// Pages use relative links such as `save-file-viewer/`, which resolve wrongly from `/ja` (no slash).
 	trailingSlash: 'always',
 	integrations: [
 		// Must come before Starlight so ```mermaid blocks are not turned into code blocks.
@@ -20,7 +19,7 @@ export default defineConfig({
 			logo: { src: './src/assets/saven-logo.webp', replacesTitle: true },
 			favicon: '/favicon.png',
 			head: [
-				{ tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/Saven/apple-touch-icon.png' } },
+				{ tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' } },
 			],
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/IShix-g/Saven' }],
 			editLink: { baseUrl: 'https://github.com/IShix-g/Saven/edit/main/website/' },

@@ -13,7 +13,7 @@
 **Saven は、ゲームの進行や設定を端末に保存し、次の起動時に読み込む Unity プラグインです。**
 C# のクラスを登録すると、読み込みから自動保存、破損時の復旧までを Saven が担います。
 
-📖 **ドキュメント: [ishix-g.github.io/Saven/ja/](https://ishix-g.github.io/Saven/ja/)**
+📖 **ドキュメント: [saven.ishix-jp.com/ja/](https://saven.ishix-jp.com/ja/)**
 
 [インストール](#インストール) · [初めての保存](#クイックスタート) · [ドキュメント](#ドキュメント)
 
@@ -24,15 +24,15 @@ C# のクラスを登録すると、読み込みから自動保存、破損時�
 ## Saven の特長
 
 - **[数行で導入](#クイックスタート)** — 保存する型とファイル名を登録し、起動時に `Initialize()`、保存時に `Save<T>()` を呼ぶだけ
-- **[中身が見える](https://ishix-g.github.io/Saven/ja/save-file-viewer/)** — Save File Viewer で値を検索・編集。スナップショットを残せば、ボス戦直前の状態にも戻せます
-- **[壊れにくい](https://ishix-g.github.io/Saven/ja/data-safety/)** — 保存後にファイルを検証し、破損時はバックアップから自動復旧。容量不足時は [32 言語対応のダイアログ](https://ishix-g.github.io/Saven/ja/dialogs/) から再試行
-- **[自動保存](https://ishix-g.github.io/Saven/ja/auto-save/)** — 一定間隔での保存と、アプリがバックグラウンドに移るときの保存を個別に設定
-- **[暗号化](https://ishix-g.github.io/Saven/ja/encryption/)** — iOS Keychain / Android Keystore の鍵で AES-256-GCM を使用。アプリ独自の暗号化にも対応
-- **[クラウド連携](https://ishix-g.github.io/Saven/ja/cloud-save/)** — お使いの SDK でセーブを送受信し、Saven で端末のデータと比較・復元
-- **[保存形式を選べる](https://ishix-g.github.io/Saven/ja/serializers/)** — JsonUtility / Newtonsoft.Json / MemoryPack / MessagePack v3
-- **[DI 対応](https://ishix-g.github.io/Saven/ja/di/)** — VContainer / Reflex で読み込み済みのセーブを `SaveState<T>` として注入
+- **[中身が見える](https://saven.ishix-jp.com/ja/save-file-viewer/)** — Save File Viewer で値を検索・編集。スナップショットを残せば、ボス戦直前の状態にも戻せます
+- **[壊れにくい](https://saven.ishix-jp.com/ja/data-safety/)** — 保存後にファイルを検証し、破損時はバックアップから自動復旧。容量不足時は [32 言語対応のダイアログ](https://saven.ishix-jp.com/ja/dialogs/) から再試行
+- **[自動保存](https://saven.ishix-jp.com/ja/auto-save/)** — 一定間隔での保存と、アプリがバックグラウンドに移るときの保存を個別に設定
+- **[暗号化](https://saven.ishix-jp.com/ja/encryption/)** — iOS Keychain / Android Keystore の鍵で AES-256-GCM を使用。アプリ独自の暗号化にも対応
+- **[クラウド連携](https://saven.ishix-jp.com/ja/cloud-save/)** — お使いの SDK でセーブを送受信し、Saven で端末のデータと比較・復元
+- **[保存形式を選べる](https://saven.ishix-jp.com/ja/serializers/)** — JsonUtility / Newtonsoft.Json / MemoryPack / MessagePack v3
+- **[DI 対応](https://saven.ishix-jp.com/ja/di/)** — VContainer / Reflex で読み込み済みのセーブを `SaveState<T>` として注入
 
-**Saven だけで、セーブを 100% 守れるわけではありません。** 端末の故障や紛失、アプリの削除までは防げないため、できれば[クラウドセーブ](https://ishix-g.github.io/Saven/ja/cloud-save/)と組み合わせて使ってください。
+**Saven だけで、セーブを 100% 守れるわけではありません。** 端末の故障や紛失、アプリの削除までは防げないため、できれば[クラウドセーブ](https://saven.ishix-jp.com/ja/cloud-save/)と組み合わせて使ってください。
 
 ## インストール
 
@@ -84,23 +84,23 @@ public sealed class SaveExample : MonoBehaviour
 ```
 
 1. 初回は Console に「読み込み Level 1」「保存 Level 2」と表示されます。表示を確認したら Play を止めます。
-2. もう一度 Play して「読み込み Level 2」と表示されれば成功です。[Save File Viewer](https://ishix-g.github.io/Saven/ja/save-file-viewer/#表示する) で `progress.dat` の中身も確認できます。
+2. もう一度 Play して「読み込み Level 2」と表示されれば成功です。[Save File Viewer](https://saven.ishix-jp.com/ja/save-file-viewer/#表示する) で `progress.dat` の中身も確認できます。
 
-ゲームへの組み込み方、保存のタイミング、復旧ダイアログの使い方は、[ドキュメントのクイックスタート以降](https://ishix-g.github.io/Saven/ja/#ゲームに組み込むとき)で説明しています。
+ゲームへの組み込み方、保存のタイミング、復旧ダイアログの使い方は、[ドキュメントのクイックスタート以降](https://saven.ishix-jp.com/ja/#ゲームに組み込むとき)で説明しています。
 
 ## ドキュメント
 
 使い方の詳細、設定、実機性能、サンプルの説明は、ドキュメントサイトにまとめています。
 
-- [ドキュメント（日本語）](https://ishix-g.github.io/Saven/ja/)
-- [Documentation (English)](https://ishix-g.github.io/Saven/)
+- [ドキュメント（日本語）](https://saven.ishix-jp.com/ja/)
+- [Documentation (English)](https://saven.ishix-jp.com/)
 
 よく読まれるページ:
 
-- [保存と読み込みの基本](https://ishix-g.github.io/Saven/ja/getting-started/)
-- [セーブを壊さない仕組み](https://ishix-g.github.io/Saven/ja/data-safety/)
-- [設定と Release モード](https://ishix-g.github.io/Saven/ja/settings/)
-- [目的別ガイド](https://ishix-g.github.io/Saven/ja/guides/)
+- [保存と読み込みの基本](https://saven.ishix-jp.com/ja/getting-started/)
+- [セーブを壊さない仕組み](https://saven.ishix-jp.com/ja/data-safety/)
+- [設定と Release モード](https://saven.ishix-jp.com/ja/settings/)
+- [目的別ガイド](https://saven.ishix-jp.com/ja/guides/)
 
 ## ライセンス
 

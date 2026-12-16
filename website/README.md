@@ -1,14 +1,14 @@
 # Saven Docs
 
 Documentation site for Saven, built with [Astro](https://astro.build) + [Starlight](https://starlight.astro.build).
-Published at https://ishix-g.github.io/Saven/ by `.github/workflows/deploy-docs.yaml` on every push to `main` that touches `website/`.
+Published at https://saven.ishix-jp.com/ by `.github/workflows/deploy-docs.yaml` on every push to `main` that touches `website/`.
 
 ## Structure
 
 | Path | Content |
 | --- | --- |
-| `src/content/docs/*.md(x)` | English pages (served at `/Saven/`) |
-| `src/content/docs/ja/*.md(x)` | Japanese pages (served at `/Saven/ja/`) |
+| `src/content/docs/*.md(x)` | English pages (served at `/`) |
+| `src/content/docs/ja/*.md(x)` | Japanese pages (served at `/ja/`) |
 | `src/assets/` | Images used by pages and the repository README |
 | `astro.config.mjs` | Site settings, languages and sidebar |
 
@@ -34,6 +34,6 @@ Run from this `website/` directory.
 | Command | Action |
 | --- | --- |
 | `npm install` | Install dependencies |
-| `npm run dev` | Start the local dev server at `http://localhost:4321/Saven/` |
+| `npm run dev` | Start the local dev server at `http://localhost:4321/` |
 | `npm run build` | Build the site into `dist/` |
 | `npm run preview` | Preview the build locally |

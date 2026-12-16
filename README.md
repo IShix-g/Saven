@@ -13,7 +13,7 @@ English | [日本語](README_ja.md)
 **Saven is a Unity plugin that stores game progress and settings on the device and loads them on the next launch.**
 Register your C# classes, and Saven handles everything from loading and auto-save to recovering corrupted files.
 
-📖 **Documentation: [ishix-g.github.io/Saven](https://ishix-g.github.io/Saven/)**
+📖 **Documentation: [saven.ishix-jp.com](https://saven.ishix-jp.com/)**
 
 [Installation](#installation) · [Your first save](#quick-start) · [Documentation](#documentation)
 
@@ -24,15 +24,15 @@ Register your C# classes, and Saven handles everything from loading and auto-sav
 ## Features
 
 - **[A few lines to set up](#quick-start)** — Register the types to save and their file names, then just call `Initialize()` at startup and `Save<T>()` when saving
-- **[See inside your saves](https://ishix-g.github.io/Saven/save-file-viewer/)** — Search and edit values in the Save File Viewer. Take snapshots to jump back to the moment before a boss fight
-- **[Hard to break](https://ishix-g.github.io/Saven/data-safety/)** — Files are verified after saving and recovered automatically from backups if corrupted. When storage is low, players can retry from [dialogs in 32 languages](https://ishix-g.github.io/Saven/dialogs/)
-- **[Auto-save](https://ishix-g.github.io/Saven/auto-save/)** — Set saving at regular intervals and saving when the app moves to the background separately
-- **[Encryption](https://ishix-g.github.io/Saven/encryption/)** — AES-256-GCM with keys from the iOS Keychain / Android Keystore. Your own encryption is supported too
-- **[Cloud integration](https://ishix-g.github.io/Saven/cloud-save/)** — Send and receive saves with your SDK, and let Saven compare them with the device's data and restore
-- **[Choose your save format](https://ishix-g.github.io/Saven/serializers/)** — JsonUtility / Newtonsoft.Json / MemoryPack / MessagePack v3
-- **[DI support](https://ishix-g.github.io/Saven/di/)** — Inject loaded saves as `SaveState<T>` with VContainer / Reflex
+- **[See inside your saves](https://saven.ishix-jp.com/save-file-viewer/)** — Search and edit values in the Save File Viewer. Take snapshots to jump back to the moment before a boss fight
+- **[Hard to break](https://saven.ishix-jp.com/data-safety/)** — Files are verified after saving and recovered automatically from backups if corrupted. When storage is low, players can retry from [dialogs in 32 languages](https://saven.ishix-jp.com/dialogs/)
+- **[Auto-save](https://saven.ishix-jp.com/auto-save/)** — Set saving at regular intervals and saving when the app moves to the background separately
+- **[Encryption](https://saven.ishix-jp.com/encryption/)** — AES-256-GCM with keys from the iOS Keychain / Android Keystore. Your own encryption is supported too
+- **[Cloud integration](https://saven.ishix-jp.com/cloud-save/)** — Send and receive saves with your SDK, and let Saven compare them with the device's data and restore
+- **[Choose your save format](https://saven.ishix-jp.com/serializers/)** — JsonUtility / Newtonsoft.Json / MemoryPack / MessagePack v3
+- **[DI support](https://saven.ishix-jp.com/di/)** — Inject loaded saves as `SaveState<T>` with VContainer / Reflex
 
-**Saven alone can't protect saves 100%.** It can't prevent device failure or loss, or the app being deleted, so if you can, combine it with [cloud save](https://ishix-g.github.io/Saven/cloud-save/).
+**Saven alone can't protect saves 100%.** It can't prevent device failure or loss, or the app being deleted, so if you can, combine it with [cloud save](https://saven.ishix-jp.com/cloud-save/).
 
 ## Installation
 
@@ -84,23 +84,23 @@ public sealed class SaveExample : MonoBehaviour
 ```
 
 1. The first time, the Console shows "Loaded Level 1" and "Saved Level 2". Once you see them, stop Play.
-2. Press Play again. If it shows "Loaded Level 2", it worked. You can also check the contents of `progress.dat` in the [Save File Viewer](https://ishix-g.github.io/Saven/save-file-viewer/#viewing).
+2. Press Play again. If it shows "Loaded Level 2", it worked. You can also check the contents of `progress.dat` in the [Save File Viewer](https://saven.ishix-jp.com/save-file-viewer/#viewing).
 
-How to add it to your game, when to save, and how to use the recovery dialog are explained [after the quick start in the documentation](https://ishix-g.github.io/Saven/#adding-it-to-your-game).
+How to add it to your game, when to save, and how to use the recovery dialog are explained [after the quick start in the documentation](https://saven.ishix-jp.com/#adding-it-to-your-game).
 
 ## Documentation
 
 Usage details, settings, device benchmarks, and sample descriptions are on the documentation site.
 
-- [Documentation (English)](https://ishix-g.github.io/Saven/)
-- [ドキュメント（日本語）](https://ishix-g.github.io/Saven/ja/)
+- [Documentation (English)](https://saven.ishix-jp.com/)
+- [ドキュメント（日本語）](https://saven.ishix-jp.com/ja/)
 
 Popular pages:
 
-- [Basics of Saving and Loading](https://ishix-g.github.io/Saven/getting-started/)
-- [How Saven Protects Saves](https://ishix-g.github.io/Saven/data-safety/)
-- [Settings and Release Mode](https://ishix-g.github.io/Saven/settings/)
-- [Guides by goal](https://ishix-g.github.io/Saven/guides/)
+- [Basics of Saving and Loading](https://saven.ishix-jp.com/getting-started/)
+- [How Saven Protects Saves](https://saven.ishix-jp.com/data-safety/)
+- [Settings and Release Mode](https://saven.ishix-jp.com/settings/)
+- [Guides by goal](https://saven.ishix-jp.com/guides/)
 
 ## License
 
