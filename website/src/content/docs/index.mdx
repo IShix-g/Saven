@@ -1,0 +1,250 @@
+---
+title: "Hard to break, easy to inspect. Save management for Unity"
+description: Saven is a Unity plugin that stores game progress and settings on the device and loads them on the next launch.
+badges:
+  - { src: "https://img.shields.io/badge/Unity-6000.0%2B-black", alt: "Unity 6000.0+" }
+  - { src: "https://img.shields.io/badge/iOS-13.0%2B-black", alt: "iOS 13.0+" }
+  - { src: "https://img.shields.io/badge/Android-API%2023%2B-black", alt: "Android API 23+" }
+---
+
+import { Image } from 'astro:assets';
+import { Card, CardGrid, LinkButton, LinkCard, Steps } from '@astrojs/starlight/components';
+import logo from '../../assets/saven-logo.webp';
+
+<div class="readme-logo">
+	<Image src={logo} alt="Saven logo" data-zoom-off />
+</div>
+
+**Saven is a Unity plugin that stores game progress and settings on the device and loads them on the next launch.**
+Register your C# classes, and Saven handles everything from loading and auto-save to recovering corrupted files.
+
+<div class="overview-actions">
+	<LinkButton href="#installation" icon="right-arrow">Get started</LinkButton>
+	<LinkButton href="guides/" variant="secondary">Guides by goal</LinkButton>
+	<LinkButton href="https://github.com/IShix-g/Saven" variant="minimal" icon="github" iconPlacement="start">GitHub</LinkButton>
+</div>
+
+![Searching save data and editing a value in the Save File Viewer](../../assets/images/viewer-edit.gif)
+
+*The Save File Viewer lets you search save data and change values on the spot.*
+
+## Features
+
+<CardGrid>
+	<Card title="A few lines to set up" icon="rocket">
+		Register the types to save and their file names, then just call `Initialize()` at startup and `Save<T>()` when saving. [Quick start](#quick-start)
+	</Card>
+	<Card title="See inside your saves" icon="magnifier">
+		Search and edit values in the Save File Viewer. Take snapshots to jump back to the moment before a boss fight. [Save File Viewer](save-file-viewer/)
+	</Card>
+	<Card title="Hard to break" icon="approve-check-circle">
+		Files are verified after saving and recovered from backups if corrupted. When storage is low, players can retry from dialogs in 32 languages. [How it works](data-safety/)
+	</Card>
+	<Card title="Auto-save" icon="clock">
+		Set saving at regular intervals and saving when the app moves to the background separately. [Auto-save](auto-save/)
+	</Card>
+	<Card title="Encryption" icon="padlock">
+		AES-256-GCM with keys from the iOS Keychain / Android Keystore. Your own encryption is supported too. [Encryption](encryption/)
+	</Card>
+	<Card title="Cloud integration" icon="cloud-download">
+		Send and receive saves with your SDK, and let Saven compare them with the device's data and restore. [Cloud save](cloud-save/)
+	</Card>
+	<Card title="Choose your save format" icon="document">
+		JsonUtility / Newtonsoft.Json / MemoryPack / MessagePack v3. [Serializers](serializers/)
+	</Card>
+	<Card title="DI support" icon="puzzle">
+		Inject loaded saves as `SaveState<T>` with VContainer / Reflex. [DI integration](di/)
+	</Card>
+</CardGrid>
+
+## Installation
+
+Requires Unity 6.0 (6000.0) or later. Mobile targets are iOS 13.0+ and Android API 23+.
+
+<Steps>
+
+1. Open **Window → Package Manager**, click **+**, and choose to install from a Git URL.
+
+2. Enter the following URL and add it.
+
+   ```text
+   https://github.com/IShix-g/Saven.git?path=/Packages/com.ishix.saven#v1
+   ```
+
+3. Open **Window → Saven → Settings** and press **Create Settings**. You can start with the default settings.
+
+</Steps>
+
+To try it without writing code, import [Save Test](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/SaveTest/README.md) from **Saven → Samples** in the Package Manager and open `SaveTest.unity`.
+
+## Quick start
+
+In this example, the level goes up by 1 every time you press Play. It confirms that the level saved last time is loaded on the next launch.
+
+Create `SaveExample.cs`, replace its contents with the code below, and add it to a single empty GameObject. If you use your own asmdef, add `Saven` to its references.
+
+```csharp
+using Saven;
+using UnityEngine;
+
+[System.Serializable]
+public sealed class PlayerProgress
+{
+    public int Level = 1;
+}
+
+public sealed class SaveExample : MonoBehaviour
+{
+    void Start()
+    {
+        // Register the type and file name once at startup, then load
+        SavenManager.Register<PlayerProgress>("progress.dat");
+        SavenManager.Initialize();
+
+        var progress = SavenManager.Get<PlayerProgress>();
+        Debug.Log($"Loaded Level {progress.Level}");
+
+        progress.Level++;
+        SavenManager.Save<PlayerProgress>();
+        Debug.Log($"Saved Level {progress.Level}");
+    }
+}
+```
+
+1. The first time, the Console shows "Loaded Level 1" and "Saved Level 2". Once you see them, stop Play.
+2. Press Play again. If it shows "Loaded Level 2", it worked. You can also check the contents of `progress.dat` in the [Save File Viewer](save-file-viewer/#viewing).
+
+### Adding it to your game
+
+Register and initialize once at startup. When a stage is cleared, these two lines update and save the level.
+
+```csharp
+// Raise the level (this only changes the value in memory, not the file)
+SavenManager.Get<PlayerProgress>().Level++;
+
+// Write it to the file
+SavenManager.Save<PlayerProgress>();
+
+// You don't need to save every time a value changes.
+// Saving writes to a file, so call it at natural breaks such as clearing a stage.
+```
+
+- **Getting values** — `Get<T>()` returns a reference to the model in memory. It does not read the file each time.
+- **When to save** — Avoid calling `Save<T>()` frequently, such as every frame in `Update()`. For example, when the player reaches a checkpoint, put its ID in the model and then save.
+- **Saving multiple models** — To [save progress and settings in separate files](getting-started/#flow), register both types before initializing. Use `Save<PlayerProgress>()` to save only the progress, or `SaveAll()` to save every registered model at once.
+- **Waiting for a save to finish** — `Save<T>()` and `SaveAll()` usually return without waiting for the write to finish. If you switch scenes after saving, [`await` `SaveAsync<T>()` or `SaveAllAsync()`](getting-started/#waiting-for-completion-with-saveasync).
+
+How to use the recovery dialog when loading fails is explained in [Basics of Saving and Loading](getting-started/#when-a-save-is-corrupted).
+
+## Save File Viewer
+
+Open **Window → Saven → Save File Viewer**. With Play stopped, select a file to change values such as gold or level, then write them with **Save**. The file before the change is backed up automatically.
+
+<div class="image-grid">
+<div>
+
+**[Snapshots](save-file-viewer/#snapshots)**
+
+![List of named snapshots](../../assets/images/viewer-snapshots.webp)
+
+Save with a name such as "Before the boss fight" in **Snapshots**. Stop Play and press **Restore…** to return to the save at that point.
+
+</div>
+<div>
+
+**[Play Mode Preview](save-file-viewer/#play-mode-preview)**
+
+![Play Mode Preview showing the model during Play](../../assets/images/viewer-playmode.webp)
+
+Values can't be changed during Play, but you can check the model in memory, including unsaved changes. Turn on **Auto Refresh** to update every second.
+
+</div>
+</div>
+
+[Values you can edit and how to search](save-file-viewer/#editing) · [Creating snapshots from code](save-file-viewer/#creating-from-code)
+
+## How Saven keeps saves from breaking
+
+So that players can resume from their previous data even if the app quits while saving, Saven protects files as follows.
+
+1. **While writing** — Instead of overwriting the main file directly, Saven finishes writing a temporary file and then swaps it in. The previous main file is kept as a backup.
+2. **After saving** — By default, Saven reads the file back and compares it with the SHA-256 computed when writing.
+3. **On the next launch** — If the main file is corrupted, Saven tries the backups, newest first.
+
+[Load and save flow diagrams](save-recovery/) · [Details on verification, backups, and the fallback location](data-safety/)
+
+## Dialogs when something fails
+
+When a save can't be recovered even from backups, or can't be written because storage is full, Saven's standard dialogs can let the player know. Messages are available in 32 languages.
+
+<div class="image-grid">
+<div>
+
+**When automatic recovery fails at startup**
+
+![Screen for choosing to load again or start over](../../assets/images/dialog-recovery.webp)
+
+The player can choose "Load again" or "Start over". Even when starting over, the original file is moved aside.
+
+</div>
+<div>
+
+**When storage runs out during play**
+
+![Screen for freeing up storage and retrying the save](../../assets/images/dialog-storage-full.webp)
+
+Progress is kept in memory, and by default in-game time is paused. When the player deletes photos or other files and comes back, the save is retried automatically.
+
+</div>
+</div>
+
+[Enabling dialogs](dialogs/#enabling-dialogs) · [Standard messages in 32 languages](dialogs/#text-and-supported-languages) · [Using your own game screens](dialogs/#showing-your-own-game-screens)
+
+## Save formats and device performance
+
+To start without extra packages, use **JsonUtility**. To save a `Dictionary` as JSON, use **Newtonsoft.Json**. For large data, you can also choose **MemoryPack** or **MessagePack v3**.
+
+Median values when handling 10,000 inventory items on a Pixel 3a. JSON was measured without indentation, and auto-save with post-save verification enabled.
+
+| Format | Size | Deserialization time on load | Time the game stops during auto-save |
+| --- | ---: | ---: | ---: |
+| JsonUtility | 680 KB | 58 ms | 56 ms |
+| Newtonsoft.Json | 680 KB | 147 ms | 90 ms |
+| MemoryPack | 330 KB | 18 ms | 10 ms |
+| MessagePack v3 | 200 KB | 31 ms | 15 ms |
+
+[Supported types and setup for each format](serializers/) · [Load benchmark conditions and full results](deserialization-performance/) · [Auto-save benchmark conditions and full results](autosave-performance/)
+
+## Read next
+
+<CardGrid>
+	<LinkCard title="Basics of Saving and Loading" description="Registering multiple models, async initialization, the recovery dialog, and resetting" href="getting-started/" />
+	<LinkCard title="Guides by Goal" description="Find the page to read from what you want to do or the problem you have" href="guides/" />
+	<LinkCard title="Auto-Save" description="Saving at intervals and when the app moves to the background" href="auto-save/" />
+	<LinkCard title="Settings and Release Mode" description="Lock the save location and format before release" href="settings/" />
+	<LinkCard title="Migrating from PlayerPrefs or Custom Formats" description="Import old data only when there is no Saven save" href="importer/" />
+	<LinkCard title="Schema Migration" description="Keep loading old saves after an update changes saved fields" href="schema-migration/" />
+	<LinkCard title="Cloud Save Integration" description="Compare device and cloud saves, then send or restore" href="cloud-save/" />
+	<LinkCard title="DI Integration" description="Inject SaveState with VContainer / Reflex" href="di/" />
+</CardGrid>
+
+## Samples
+
+You can import them from **Saven → Samples** in the Package Manager.
+
+- Try saving, restarting, and backup recovery with [Save Test](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/SaveTest/README.md)
+- Follow values during Play with [ViewerPreview](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/ViewerPreview/README.md)
+- Check the recovery and low-storage screens with [Dialog Test](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/DialogTest/README.md) ([step-by-step with screenshots](dialogs/#checking-the-display))
+- Try DI integration with [VContainer Test](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/VContainerTest/README.md) / [Reflex Test](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/ReflexTest/README.md)
+
+## Roadmap
+
+We are considering the following. No dates have been set.
+
+- [Support for PC (Windows / macOS) (Issue #13)](https://github.com/IShix-g/Saven/issues/13)
+- [Support for MessagePack v4 (Issue #4)](https://github.com/IShix-g/Saven/issues/4) — v3 will continue to be supported
+- [Saven Cloud (Issue #12)](https://github.com/IShix-g/Saven/issues/12) — A separate package for sending and receiving save data with Play Games Services and iCloud
+
+## License
+
+Saven is released under the [MIT License](https://github.com/IShix-g/Saven/blob/main/LICENSE.md).

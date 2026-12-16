@@ -7,7 +7,7 @@ English | [日本語](README_ja.md)
 > [!CAUTION]
 > Saven is in final preparation for release. Please wait a little longer for the official release.
 
-# Save Data Management Plugin for Unity
+# Hard to break, easy to inspect. Save management for Unity
 
 <p align="center">
   <img src="./website/src/assets/saven-logo.webp" alt="Saven logo" width="324">
@@ -101,7 +101,7 @@ Popular pages:
 - [Basics of Saving and Loading](https://ishix-g.github.io/Saven/getting-started/)
 - [How Saven Protects Saves](https://ishix-g.github.io/Saven/data-safety/)
 - [Settings and Release Mode](https://ishix-g.github.io/Saven/settings/)
-- [Guides by goal](https://ishix-g.github.io/Saven/#guides-by-goal)
+- [Guides by goal](https://ishix-g.github.io/Saven/guides/)
 
 ## License
 

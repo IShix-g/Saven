@@ -15,9 +15,22 @@ title: "設定と Release モード"
 
 **Settings Mode** を **Release** に切り替えると、保存先や保存形式などがグレーになり、編集できなくなります。
 
-| Development | Release |
-| --- | --- |
-| ![Development で保存先や保存形式を編集できる画面](../../../assets/images/settings-window.webp) | ![Release で保存先、暗号化、保存形式、Android の Build Policy がロックされた画面](../../../assets/images/release-mode.webp) |
+<div class="image-grid">
+<div>
+
+**Development**
+
+![Development で保存先や保存形式を編集できる画面](../../../assets/images/settings-window.webp)
+
+</div>
+<div>
+
+**Release**
+
+![Release で保存先、暗号化、保存形式、Android の Build Policy がロックされた画面](../../../assets/images/release-mode.webp)
+
+</div>
+</div>
 
 どちらも **30 秒ごとの保存** と **MemoryPack** を選んだ例です。[初期値の一覧](#設定項目) とは異なります。
 

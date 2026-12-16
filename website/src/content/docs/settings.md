@@ -15,9 +15,22 @@ Configure Saven in **Window → Saven → Settings**. Pressing **Create Settings
 
 When you switch **Settings Mode** to **Release**, settings such as the save location and save format are grayed out and can no longer be edited.
 
-| Development | Release |
-| --- | --- |
-| ![Screen where the save location and format can be edited in Development](../../assets/images/settings-window.webp) | ![Screen in Release with the save location, encryption, save format, and Android Build Policy locked](../../assets/images/release-mode.webp) |
+<div class="image-grid">
+<div>
+
+**Development**
+
+![Screen where the save location and format can be edited in Development](../../assets/images/settings-window.webp)
+
+</div>
+<div>
+
+**Release**
+
+![Screen in Release with the save location, encryption, save format, and Android Build Policy locked](../../assets/images/release-mode.webp)
+
+</div>
+</div>
 
 Both are examples with **saving every 30 seconds** and **MemoryPack** selected. They differ from the [list of defaults](#settings).
 

@@ -1,7 +1,10 @@
 ---
-// Wraps Starlight's page content to add the Mermaid diagram viewer.
-// Its UI strings come from src/content/i18n/*.json (English is the default).
+// Wraps Starlight's page content to add the Mermaid diagram viewer and image zoom.
+// starlight-image-zoom skips its own override when this one exists, so <ImageZoom /> is added here.
+// Images inside an element with the `not-content` class are not zoomable (logo, badges).
+// The diagram viewer's UI strings come from src/content/i18n/*.json (English is the default).
 import Default from '@astrojs/starlight/components/MarkdownContent.astro';
+import ImageZoom from 'starlight-image-zoom/components/ImageZoom.astro';
 
 const { t } = Astro.locals;
 const viewerText = {
@@ -15,6 +18,7 @@ const viewerText = {
 };
 ---
 
+<ImageZoom />
 <Default><slot /></Default>
 
 <script id="diagram-viewer-text" type="application/json" set:html={JSON.stringify(viewerText)} is:inline />

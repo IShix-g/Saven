@@ -1,0 +1,32 @@
+---
+// Adds the optional `badges` frontmatter as a row of images above the page title (used by the overview pages).
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+
+const { badges } = Astro.locals.starlightRoute.entry.data;
+---
+
+{
+	badges && badges.length > 0 && (
+		<div class="page-badges">
+			{badges.map((badge) => (
+				<img src={badge.src} alt={badge.alt} height="20" />
+			))}
+		</div>
+	)
+}
+<Default />
+
+<style>
+	.page-badges {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.375rem;
+		margin-top: 1rem;
+	}
+
+	.page-badges img {
+		display: block;
+		height: 20px;
+		width: auto;
+	}
+</style>

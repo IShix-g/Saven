@@ -1,0 +1,250 @@
+---
+title: "壊れにくく、中身が見える。Unity のセーブ管理"
+description: Saven は、ゲームの進行や設定を端末に保存し、次の起動時に読み込む Unity プラグインです。
+badges:
+  - { src: "https://img.shields.io/badge/Unity-6000.0%2B-black", alt: "Unity 6000.0+" }
+  - { src: "https://img.shields.io/badge/iOS-13.0%2B-black", alt: "iOS 13.0+" }
+  - { src: "https://img.shields.io/badge/Android-API%2023%2B-black", alt: "Android API 23+" }
+---
+
+import { Image } from 'astro:assets';
+import { Card, CardGrid, LinkButton, LinkCard, Steps } from '@astrojs/starlight/components';
+import logo from '../../../assets/saven-logo.webp';
+
+<div class="readme-logo">
+	<Image src={logo} alt="Saven ロゴ" data-zoom-off />
+</div>
+
+**Saven は、ゲームの進行や設定を端末に保存し、次の起動時に読み込む Unity プラグインです。**
+C# のクラスを登録すると、読み込みから自動保存、破損時の復旧までを Saven が担います。
+
+<div class="overview-actions">
+	<LinkButton href="#インストール" icon="right-arrow">はじめる</LinkButton>
+	<LinkButton href="guides/" variant="secondary">目的別ガイド</LinkButton>
+	<LinkButton href="https://github.com/IShix-g/Saven" variant="minimal" icon="github" iconPlacement="start">GitHub</LinkButton>
+</div>
+
+![Save File Viewer でセーブを検索し、値を編集している様子](../../../assets/images/viewer-edit.gif)
+
+*Save File Viewer で、セーブデータを検索してその場で値を変更できます。*
+
+## Saven の特長
+
+<CardGrid>
+	<Card title="数行で導入" icon="rocket">
+		保存する型とファイル名を登録し、起動時に `Initialize()`、保存時に `Save<T>()` を呼ぶだけ。[クイックスタート](#クイックスタート)
+	</Card>
+	<Card title="中身が見える" icon="magnifier">
+		Save File Viewer で値を検索・編集。スナップショットを残せば、ボス戦直前の状態にも戻せます。[Save File Viewer](save-file-viewer/)
+	</Card>
+	<Card title="壊れにくい" icon="approve-check-circle">
+		保存後にファイルを検証し、破損時はバックアップから自動復旧。容量不足時は 32 言語対応のダイアログから再試行。[仕組み](data-safety/)
+	</Card>
+	<Card title="自動保存" icon="clock">
+		一定間隔での保存と、アプリがバックグラウンドに移るときの保存を個別に設定。[自動保存](auto-save/)
+	</Card>
+	<Card title="暗号化" icon="padlock">
+		iOS Keychain / Android Keystore の鍵で AES-256-GCM を使用。アプリ独自の暗号化にも対応。[暗号化](encryption/)
+	</Card>
+	<Card title="クラウド連携" icon="cloud-download">
+		お使いの SDK でセーブを送受信し、Saven で端末のデータと比較・復元。[クラウド連携](cloud-save/)
+	</Card>
+	<Card title="保存形式を選べる" icon="document">
+		JsonUtility / Newtonsoft.Json / MemoryPack / MessagePack v3。[シリアライザ](serializers/)
+	</Card>
+	<Card title="DI 対応" icon="puzzle">
+		VContainer / Reflex で、読み込み済みのセーブを `SaveState<T>` として注入。[DI 連携](di/)
+	</Card>
+</CardGrid>
+
+## インストール
+
+Unity 6.0（6000.0）以降に対応しています。モバイルの対象は iOS 13.0 以降、Android API 23 以降です。
+
+<Steps>
+
+1. **Window → Package Manager** を開き、**+** から Git URL でのインストールを選びます。
+
+2. 次の URL を入力して追加します。
+
+   ```text
+   https://github.com/IShix-g/Saven.git?path=/Packages/com.ishix.saven#v1
+   ```
+
+3. **Window → Saven → Settings** で **Create Settings** を押します。まずは既定の設定で試せます。
+
+</Steps>
+
+コードを書かずに試すには、Package Manager の **Saven → Samples** から [Save Test](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/SaveTest/README.md) をインポートし、`SaveTest.unity` を開きます。
+
+## クイックスタート
+
+Play するたびにレベルが 1 ずつ上がる例です。前回保存したレベルを、次の起動時に読み込めることを確認します。
+
+`SaveExample.cs` を作り、次のコードに置き換えて、空の GameObject に 1 つだけ追加してください。独自の asmdef を使う場合は `Saven` を参照に追加します。
+
+```csharp
+using Saven;
+using UnityEngine;
+
+[System.Serializable]
+public sealed class PlayerProgress
+{
+    public int Level = 1;
+}
+
+public sealed class SaveExample : MonoBehaviour
+{
+    void Start()
+    {
+        // 起動時に一度だけ、保存する型とファイル名を登録して読み込む
+        SavenManager.Register<PlayerProgress>("progress.dat");
+        SavenManager.Initialize();
+
+        var progress = SavenManager.Get<PlayerProgress>();
+        Debug.Log($"読み込み Level {progress.Level}");
+
+        progress.Level++;
+        SavenManager.Save<PlayerProgress>();
+        Debug.Log($"保存 Level {progress.Level}");
+    }
+}
+```
+
+1. 初回は Console に「読み込み Level 1」「保存 Level 2」と表示されます。表示を確認したら Play を止めます。
+2. もう一度 Play して「読み込み Level 2」と表示されれば成功です。[Save File Viewer](save-file-viewer/#表示する) で `progress.dat` の中身も確認できます。
+
+### ゲームに組み込むとき
+
+起動時に一度だけ登録と初期化を済ませます。ステージをクリアしたら、次の 2 行でレベルを更新して保存できます。
+
+```csharp
+// レベルを上げる（メモリ上の値を変えるだけで、ファイルには書き込みません）
+SavenManager.Get<PlayerProgress>().Level++;
+
+// ファイルに保存する
+SavenManager.Save<PlayerProgress>();
+
+// 値を変えるたびに保存する必要はありません。
+// 保存はファイルへの書き込みを伴うため、ステージクリアなど区切りのよいときに呼びます。
+```
+
+- **値を取得する** — `Get<T>()` はメモリ上のモデルへの参照を返します。毎回ファイルを読む処理はありません。
+- **保存のタイミング** — `Update()` で毎フレーム呼ぶなど、`Save<T>()` の頻繁な呼び出しは避けてください。たとえば、チェックポイントに到達したときに、その ID をモデルに入れてから保存します。
+- **複数のモデルを保存する** — [進行と設定を別々のファイルに保存する場合](getting-started/#流れ)は、初期化の前に両方の型を登録します。進行だけを保存するには `Save<PlayerProgress>()`、登録したすべてのモデルをまとめて保存するには `SaveAll()` を使います。
+- **保存の完了を待つ** — `Save<T>()` と `SaveAll()` は通常、書き込みの完了を待たずに戻ります。保存後にシーンを切り替える場合は、[`SaveAsync<T>()` または `SaveAllAsync()` を `await` します](getting-started/#saveasync-で完了を待つ)。
+
+読み込みに失敗したときの復旧ダイアログの使い方は、[保存と読み込みの基本](getting-started/#セーブが壊れていたとき)で説明しています。
+
+## Save File Viewer
+
+**Window → Saven → Save File Viewer** を開きます。Play を止めた状態でファイルを選ぶと、所持金やレベルを変更して **Save** で書き込めます。変更前のファイルは自動で退避されます。
+
+<div class="image-grid">
+<div>
+
+**[スナップショット](save-file-viewer/#スナップショット)**
+
+![名前を付けて保存したスナップショットの一覧](../../../assets/images/viewer-snapshots.webp)
+
+**Snapshots** で「ボス戦直前」などの名前を付けて保存。Play を止めて **Restore…** を押すと、その時点のセーブに戻せます。
+
+</div>
+<div>
+
+**[Play 中のプレビュー](save-file-viewer/#play-中のプレビュー)**
+
+![Play 中のモデルを表示する Play Mode Preview](../../../assets/images/viewer-playmode.webp)
+
+Play 中は値を変更できませんが、メモリ上のモデルの値を確認できます。保存前の変更も見え、**Auto Refresh** をオンにすると 1 秒ごとに更新します。
+
+</div>
+</div>
+
+[編集できる値と検索方法](save-file-viewer/#編集する) · [コードからスナップショットを作る](save-file-viewer/#コードから作る)
+
+## セーブを壊さない仕組み
+
+保存中にアプリが終了しても、前回のデータから再開できるように、Saven は次の手順でファイルを保護します。
+
+1. **書き込み中** — 本体を直接書き換えず、一時ファイルに書き終えてから本体と入れ替えます。直前の本体はバックアップに残します。
+2. **保存後** — 既定ではファイルを読み直し、書き込み時の SHA-256 と照合します。
+3. **次の起動時** — 本体が壊れていれば、新しいバックアップから順に読み込みを試みます。
+
+[読み込みと保存の図解](save-recovery/) · [検証・バックアップ・退避先の詳細](data-safety/)
+
+## 失敗したときのダイアログ
+
+バックアップからも復旧できなかったときや、空き容量が足りず保存できなかったときに、Saven の標準ダイアログでプレイヤーに知らせられます。メッセージは 32 言語に対応しています。
+
+<div class="image-grid">
+<div>
+
+**起動時に自動復旧できなかったとき**
+
+![もう一度読み込むか、はじめから遊ぶかを選ぶ画面](../../../assets/images/dialog-recovery.webp)
+
+プレイヤーが「もう一度読み込む」「はじめから遊ぶ」を選べます。最初から遊ぶ場合も元のファイルは退避します。
+
+</div>
+<div>
+
+**プレイ中に空き容量が足りないとき**
+
+![端末の空き容量を確保して保存を再試行する画面](../../../assets/images/dialog-storage-full.webp)
+
+進行をメモリに保持し、既定ではゲーム内時間を止めます。プレイヤーが写真などを削除して戻ると、自動で保存を再試行します。
+
+</div>
+</div>
+
+[ダイアログを使えるようにする](dialogs/#使えるようにする) · [32 言語の標準メッセージ](dialogs/#文言と対応言語) · [ゲーム独自の画面を使う](dialogs/#ゲーム独自の画面を出す)
+
+## 保存形式と実機性能
+
+追加パッケージなしで始めるなら **JsonUtility**、`Dictionary` を JSON で保存するなら **Newtonsoft.Json** が使えます。データが大きい場合は **MemoryPack** や **MessagePack v3** も選べます。
+
+Pixel 3a で所持品 10,000 件を扱ったときの中央値です。JSON は整形なし、自動保存は保存後の検証を有効にして計測しました。
+
+| 保存形式 | サイズ | 読み込み時の変換時間 | 自動保存でゲームが止まる時間 |
+| --- | ---: | ---: | ---: |
+| JsonUtility | 680 KB | 58 ms | 56 ms |
+| Newtonsoft.Json | 680 KB | 147 ms | 90 ms |
+| MemoryPack | 330 KB | 18 ms | 10 ms |
+| MessagePack v3 | 200 KB | 31 ms | 15 ms |
+
+[形式ごとの対応型と導入方法](serializers/) · [読み込みの計測条件と全結果](deserialization-performance/) · [自動保存の計測条件と全結果](autosave-performance/)
+
+## 次に読む
+
+<CardGrid>
+	<LinkCard title="保存と読み込みの基本" description="複数モデルの登録、非同期の初期化、復旧ダイアログ、リセット" href="getting-started/" />
+	<LinkCard title="目的別ガイド" description="やりたいことや困っていることから、読むページを探す" href="guides/" />
+	<LinkCard title="自動保存" description="一定間隔とバックグラウンド移行時の保存" href="auto-save/" />
+	<LinkCard title="設定と Release モード" description="公開前に保存先や保存形式をロックする" href="settings/" />
+	<LinkCard title="PlayerPrefs や独自形式からの引っ越し" description="Saven のセーブがないときだけ旧データを取り込む" href="importer/" />
+	<LinkCard title="スキーマの移行" description="アップデートで保存項目を変えても旧セーブを読み込む" href="schema-migration/" />
+	<LinkCard title="クラウドセーブと連携する" description="端末とクラウドのセーブを比較して、送信・復元する" href="cloud-save/" />
+	<LinkCard title="DI 連携" description="VContainer / Reflex で SaveState を注入する" href="di/" />
+</CardGrid>
+
+## サンプル
+
+Package Manager の **Saven → Samples** からインポートできます。
+
+- [Save Test](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/SaveTest/README.md) で保存・再起動・バックアップ復旧を試す
+- [ViewerPreview](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/ViewerPreview/README.md) で Play 中の値を追う
+- [Dialog Test](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/DialogTest/README.md) で復旧や容量不足の画面を確認する（[画面付きの操作手順](dialogs/#表示を確認する)）
+- [VContainer Test](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/VContainerTest/README.md) / [Reflex Test](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/ReflexTest/README.md) で DI 連携を試す
+
+## 今後の予定
+
+以下の対応を検討しています。時期は未定です。
+
+- [PC（Windows / macOS）への対応（Issue #13）](https://github.com/IShix-g/Saven/issues/13)
+- [MessagePack v4 への対応（Issue #4）](https://github.com/IShix-g/Saven/issues/4) — v3 のサポートも継続
+- [Saven Cloud（Issue #12）](https://github.com/IShix-g/Saven/issues/12) — Play Games Services と iCloud でセーブデータを送受信できる別パッケージ
+
+## ライセンス
+
+Saven は [MIT ライセンス](https://github.com/IShix-g/Saven/blob/main/LICENSE.md) です。

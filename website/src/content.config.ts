@@ -4,7 +4,15 @@ import { docsLoader, i18nLoader } from '@astrojs/starlight/loaders';
 import { docsSchema, i18nSchema } from '@astrojs/starlight/schema';
 
 export const collections = {
-	docs: defineCollection({ loader: docsLoader(), schema: docsSchema() }),
+	docs: defineCollection({
+		loader: docsLoader(),
+		schema: docsSchema({
+			extend: z.object({
+				// Small badge images shown in a row above the page title (src/components/PageTitle.astro).
+				badges: z.array(z.object({ src: z.string(), alt: z.string() })).optional(),
+			}),
+		}),
+	}),
 	// UI strings for our own components. English (en.json) is the default; other languages override it.
 	i18n: defineCollection({
 		loader: i18nLoader(),

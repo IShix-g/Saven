@@ -2,16 +2,20 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import mermaid from 'astro-mermaid';
+import starlightImageZoom from 'starlight-image-zoom';
 
 // https://astro.build/config
 export default defineConfig({
 	site: 'https://ishix-g.github.io',
 	base: '/Saven',
+	// Pages use relative links such as `save-file-viewer/`, which resolve wrongly from `/Saven/ja` (no slash).
+	trailingSlash: 'always',
 	integrations: [
 		// Must come before Starlight so ```mermaid blocks are not turned into code blocks.
 		mermaid({ autoTheme: true }),
 		starlight({
 			title: 'Saven',
+			plugins: [starlightImageZoom()],
 			description: 'Save data management plugin for Unity.',
 			logo: { src: './src/assets/saven-logo.webp', replacesTitle: true },
 			favicon: '/favicon.png',
@@ -29,9 +33,11 @@ export default defineConfig({
 			components: {
 				Banner: './src/components/Banner.astro',
 				MarkdownContent: './src/components/MarkdownContent.astro',
+				PageTitle: './src/components/PageTitle.astro',
 			},
 			sidebar: [
 				{ label: 'Overview', translations: { ja: '概要' }, slug: 'index' },
+				{ label: 'Guides by Goal', translations: { ja: '目的別ガイド' }, slug: 'guides' },
 				{
 					label: 'Basics',
 					translations: { ja: '基本' },

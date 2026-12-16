@@ -7,7 +7,7 @@
 > [!CAUTION]
 > 現在、リリースに向けて最終調整中です。正式リリースまで、しばらくお待ちください。
 
-# Unityのセーブデータ管理プラグイン
+# 壊れにくく、中身が見える。Unity のセーブ管理
 
 <p align="center">
   <img src="./website/src/assets/saven-logo.webp" alt="Saven ロゴ" width="324">
@@ -101,7 +101,7 @@ public sealed class SaveExample : MonoBehaviour
 - [保存と読み込みの基本](https://ishix-g.github.io/Saven/ja/getting-started/)
 - [セーブを壊さない仕組み](https://ishix-g.github.io/Saven/ja/data-safety/)
 - [設定と Release モード](https://ishix-g.github.io/Saven/ja/settings/)
-- [目的別ガイド](https://ishix-g.github.io/Saven/ja/#目的別ガイド)
+- [目的別ガイド](https://ishix-g.github.io/Saven/ja/guides/)
 
 ## ライセンス
 

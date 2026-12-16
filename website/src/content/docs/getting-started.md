@@ -6,7 +6,7 @@ If you are new to Saven, start with [Installation](../#installation) and the [re
 
 This page saves game progress and volume separately.
 
-[Preparing after loading](#preparing-models-after-loading) · [How to save](#how-to-save) · [Checking for pending recovery](#when-a-save-is-corrupted) · [Async initialization](#which-one-to-use) · [Waiting for initialization](#waiting-for-initialization-to-finish)
+[Post-load initialization](#adding-post-load-initialization-to-models) · [How to save](#how-to-save) · [Checking for pending recovery](#when-a-save-is-corrupted) · [Async initialization](#which-one-to-use) · [Waiting for initialization](#waiting-for-initialization-to-finish)
 
 - [Using the recovery dialog in a single-scene game](#using-the-recovery-dialog-in-a-single-scene-game)
 - [Waiting for recovery in a startup scene](#waiting-for-recovery-in-a-startup-scene)
@@ -33,12 +33,6 @@ void Start()
     SavenManager.Register<GameSettings>("settings.dat", () => new GameSettings { Volume = 0.8f });
     SavenManager.Initialize();
 
-    if (SavenManager.HasPendingLoadRecovery)
-    {
-        Debug.LogWarning("A save is waiting for recovery");
-        return;
-    }
-
     var progress = SavenManager.Get<PlayerProgress>();
     var settings = SavenManager.Get<GameSettings>();
     Debug.Log($"Level {progress.Level}, volume {settings.Volume}");
@@ -53,9 +47,10 @@ The first time, the volume is `0.8`; on the next launch after the save completes
 
 - If there is no save, a default model is created. To specify initial values, like the volume here, pass a factory function to `Register`.
 - The default save location is `Application.persistentDataPath/Saven/<file name>`. Register each type only once, and use a different file name for each type. Keep registration in one place at startup so it is not repeated every time a scene is reopened.
-- If a save is waiting for recovery, [check the load error](#when-a-save-is-corrupted). When a model is replaced by a reset, recovery, or cloud restore, get it again with `Get<T>()`.
+- **When a save can't be loaded** — A model that couldn't be loaded even from backups starts with initial data, and saving it stops to protect the original file. To let the player choose "Load again" or "Start over", call `RecoverAsync()` after initialization. [When a save is corrupted](#when-a-save-is-corrupted)
+- When a model is replaced by a reset, recovery, or cloud restore, get it again with `Get<T>()`.
 
-## Preparing models after loading
+## Adding post-load initialization to models
 
 To tidy up a loaded model before it is used, implement `ISavenInitialize` on the model. `OnSavenInitialize()` is called after Saven loads or creates the model, and before it becomes available through `Get<T>()` and similar APIs.
 

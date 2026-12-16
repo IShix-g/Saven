@@ -166,3 +166,32 @@ html.diagram-viewer-open {
 		display: none;
 	}
 }
+
+/* Break Japanese page titles at phrase boundaries instead of mid-phrase (e.g. "Unity / のセーブ管理"). */
+:lang(ja) h1 {
+	word-break: auto-phrase;
+	text-wrap: balance;
+}
+
+/* Overview page: action buttons under the lead text. */
+.overview-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem 1rem;
+	align-items: center;
+}
+
+/* Images shown side by side; wraps to one column on narrow screens. */
+.image-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+	gap: 1.5rem;
+}
+
+.image-grid > div > :first-child {
+	margin-top: 0;
+}
+
+.image-grid img {
+	max-width: 100%;
+}

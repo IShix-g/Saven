@@ -69,4 +69,13 @@ When the normal save location can't be written for reasons other than low storag
 
 ## Incompatible saves
 
-For a save that could not be loaded because of a compatibility problem, such as a mismatched serializer or schema, Saven stops saving to protect the original data. When the serializer differs, the error shows the format ID of the file and the format ID of the current settings.
+When a Saven save file doesn't match the current settings, Saven treats it as a save that failed to load and stops saving to protect the original data. The usual causes are these changes after release:
+
+- Changing the serializer (the error shows the format ID of the file and of the current settings)
+- Changing the schema number without registering a [migration](../schema-migration/)
+
+Locking the settings with [Release mode](../settings/#release-mode) before release prevents this.
+
+Turning encryption on or off doesn't cause this: existing saves can still be loaded ([switching after release](../encryption/#turning-encryption-on-or-off-after-release)). If a custom protector's `EncryptionId` differs, initialization throws `SavenEncryptionMismatchException` instead of stopping saves ([protector requirements](../encryption/#protector-requirements)).
+
+This applies to files that Saven saved. When you migrate from PlayerPrefs or similar with an [Importer](../importer/), the Importer reads the old data, so the old data's format doesn't matter.
