@@ -153,7 +153,7 @@ A Saven cloud binary, or null when the cloud has no data.
 
 #### Returns
 
- [SavenCloudSyncStatus](../../storage/savencloudsyncstatus/)
+ [SavenCloudSyncStatus](../../cloud-save/savencloudsyncstatus/)
 
 #### Type Parameters
 
@@ -161,7 +161,7 @@ A Saven cloud binary, or null when the cloud has no data.
 
 #### Remarks
 
-Call on the game thread. Returns [`SavenCloudSyncStatus.RecoveryPending`](../../storage/savencloudsyncstatus/) without
+Call on the game thread. Returns [`SavenCloudSyncStatus.RecoveryPending`](../../cloud-save/savencloudsyncstatus/) without
     comparing saves while the model is awaiting load recovery. Otherwise, invalid or unsupported
     binaries and file read failures report exceptions.
 
@@ -196,7 +196,7 @@ public static SavenService GetInitializedService()
 
 #### Returns
 
- [SavenService](../../storage/savenservice/)
+ [SavenService](../../core/savenservice/)
 
 ### <a id="Saven_SavenManager_GetState__1"></a> GetState<T\>\(\)
 
@@ -208,7 +208,7 @@ public static SaveState<T> GetState<T>() where T : class
 
 #### Returns
 
- [SaveState](../../storage/savestate-1/)<T\>
+ [SaveState](../../core/savestate-1/)<T\>
 
 #### Type Parameters
 
@@ -370,7 +370,7 @@ public static SavenCloudSave<T> ReadCloudSave<T>(byte[] binary) where T : class
 
 #### Returns
 
- [SavenCloudSave](../../core/savencloudsave-1/)<T\>
+ [SavenCloudSave](../../cloud-save/savencloudsave-1/)<T\>
 
 #### Type Parameters
 
@@ -539,8 +539,8 @@ public static Task ResetAsync<T>() where T : class
 
 #### Remarks
 
-The existing state raises [`SaveState<T>.ResetCompleted`](../../storage/savestate-1/#Saven_SaveState_1_ResetCompleted). Later saves recreate the files.
-    The sync status becomes [`SavenCloudSyncStatus.Reset`](../../storage/savencloudsyncstatus/). Cloud data is unchanged.
+The existing state raises [`SaveState<T>.ResetCompleted`](../../core/savestate-1/#Saven_SaveState_1_ResetCompleted). Later saves recreate the files.
+    The sync status becomes [`SavenCloudSyncStatus.Reset`](../../cloud-save/savencloudsyncstatus/). Cloud data is unchanged.
 
 #### Exceptions
 
@@ -582,7 +582,7 @@ public static Task RestoreFromCloudAsync<T>(SavenCloudSave<T> cloudSave) where T
 
 #### Parameters
 
-`cloudSave` [SavenCloudSave](../../core/savencloudsave-1/)<T\>
+`cloudSave` [SavenCloudSave](../../cloud-save/savencloudsave-1/)<T\>
 
 #### Returns
 
@@ -620,7 +620,7 @@ public static Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
 #### Remarks
 
 Call on the game thread. Once the local save and sync information are written,
-    Saven replaces the current model and raises [`SaveState<T>.Reloaded`](../../storage/savestate-1/#Saven_SaveState_1_Reloaded).
+    Saven replaces the current model and raises [`SaveState<T>.Reloaded`](../../core/savestate-1/#Saven_SaveState_1_Reloaded).
     Successful restoration retains the binary's save count and UTC timestamp and clears pending load recovery.
 
 ### <a id="Saven_SavenManager_RetryPendingStorageSavesAsync"></a> RetryPendingStorageSavesAsync\(\)

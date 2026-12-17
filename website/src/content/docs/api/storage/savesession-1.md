@@ -25,7 +25,7 @@ public sealed class SaveSession<T> where T : class
 
 ## Remarks
 
-Call members on the game thread. [`SavenService`](../../storage/savenservice/) creates a session for each registered save.
+Call members on the game thread. [`SavenService`](../../core/savenservice/) creates a session for each registered save.
 
 ## Constructors
 

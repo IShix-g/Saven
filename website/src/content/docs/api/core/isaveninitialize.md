@@ -18,7 +18,7 @@ public interface ISavenInitialize
 
 ### <a id="Saven_ISavenInitialize_OnSavenInitialize"></a> OnSavenInitialize\(\)
 
-Called before a registered model becomes the current model in [`SavenService`](../../storage/savenservice/).
+Called before a registered model becomes the current model in [`SavenService`](../../core/savenservice/).
 
 ```csharp
 void OnSavenInitialize()

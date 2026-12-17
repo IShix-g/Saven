@@ -21,7 +21,7 @@ public sealed class SavenCloudSave<T> where T : class
 #### Inheritance
 
 [object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-[SavenCloudSave<T\>](../../core/savencloudsave-1/)
+[SavenCloudSave<T\>](../../cloud-save/savencloudsave-1/)
 
 ## Properties
 

@@ -17,7 +17,7 @@ public static class SavenVContainerContainerBuilderExtensions
 #### Inheritance
 
 [object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-[SavenVContainerContainerBuilderExtensions](../../integrations/savenvcontainercontainerbuilderextensions/)
+[SavenVContainerContainerBuilderExtensions](../../dependency-injection/savenvcontainercontainerbuilderextensions/)
 
 ## Methods
 
@@ -33,7 +33,7 @@ public static void RegisterAllSaveStates(this IContainerBuilder builder, SavenSe
 
 `builder` IContainerBuilder
 
-`service` [SavenService](../../storage/savenservice/)
+`service` [SavenService](../../core/savenservice/)
 
 ### <a id="Saven_Integrations_VContainer_SavenVContainerContainerBuilderExtensions_RegisterSaveState__1_VContainer_IContainerBuilder_Saven_SavenService_"></a> RegisterSaveState<T\>\(IContainerBuilder, SavenService\)
 
@@ -47,7 +47,7 @@ public static RegistrationBuilder RegisterSaveState<T>(this IContainerBuilder bu
 
 `builder` IContainerBuilder
 
-`service` [SavenService](../../storage/savenservice/)
+`service` [SavenService](../../core/savenservice/)
 
 #### Returns
 

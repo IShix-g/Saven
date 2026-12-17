@@ -35,7 +35,7 @@ public SavenConfiguration.SaveRegistration<T> WithImporter(ISavenAsyncImporter<T
 
 #### Parameters
 
-`importer` [ISavenAsyncImporter](../../storage/isavenasyncimporter-1/)<T\>
+`importer` [ISavenAsyncImporter](../../core/isavenasyncimporter-1/)<T\>
 
 #### Returns
 
@@ -51,7 +51,7 @@ public SavenConfiguration.SaveRegistration<T> WithImporter(ISavenImporter<T> imp
 
 #### Parameters
 
-`importer` [ISavenImporter](../../storage/isavenimporter-1/)<T\>
+`importer` [ISavenImporter](../../core/isavenimporter-1/)<T\>
 
 #### Returns
 
