@@ -157,11 +157,11 @@ You can use the same technique to test a boss fight or an item purchase repeated
 ## Use this in your game
 
 :::caution[If the save fails to load]
-This tutorial uses a single scene. To keep the focus on saving and loading, the example skips the startup recovery dialog (`RecoverPendingLoadsAsync()`).
+This example uses synchronous `Initialize()`. If backup recovery fails, Saven logs an error in the Console, preserves the original file, and automatically starts over at **Level 1** with **Coins 0**.
 
-If Saven can’t load the save or recover it from a backup, the game displays **Level 1** and **Coins 0**. While recovery is pending, clicking **Save** won’t overwrite the original file.
+Once Saven writes the defaults, you can collect coins and click **Save** as usual.
 
-To let players retry loading or start over, see [Using the recovery dialog in a single-scene game](../getting-started/#using-the-recovery-dialog-in-a-single-scene-game).
+To let players retry loading or start over, use `InitializeAsync()`. See [Using the recovery dialog in a single-scene game](../getting-started/#using-the-recovery-dialog-in-a-single-scene-game).
 :::
 
 - Try startup recovery in the same coin game with the [VContainer tutorial](../tutorial-vcontainer/). You can also start directly in the game scene in the Editor.

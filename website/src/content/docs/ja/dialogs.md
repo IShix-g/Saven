@@ -13,7 +13,9 @@ title: "保存できないときのダイアログ"
 3. **Dialog Presenter** で **Canvas Prefab** か **UI Toolkit Prefab** を選びます。
 4. **Prefab** と **Dialog Texts** にアセットが入っていることを確認します。標準の文言は **DefaultDialogTexts** です。
 
-`Initialize()` と `InitializeAsync()` は読み込みと自動復旧を終えると完了します。読み込みの標準復旧画面を表示するには、初期化後に `await SavenManager.RecoverPendingLoadsAsync()` を呼びます。**Saven Default** と **Game Managed** の両方で使用でき、**Dialog Presenter** の設定が必要です。
+同期の `Initialize()` は、バックアップからも復旧できなかったセーブを退避し、プレイヤーへの確認なしで初期データの保存を試みます。
+
+標準の復旧ダイアログを使う場合は、`await SavenManager.InitializeAsync()` の後に `await SavenManager.RecoverPendingLoadsAsync()` を呼びます。**Saven Default** と **Game Managed** のどちらでも Dialog Presenter が必要です。
 
 [設定画面の例](../settings/#設定画面) では下部の **Dialogs** に **UI Toolkit Prefab** を選んでいます。表示だけを試すには [Dialog Test](#表示を確認する) を使います。
 
@@ -35,7 +37,7 @@ title: "保存できないときのダイアログ"
 
 ## 起動時に読み込めなかったとき
 
-読み込めなかったセーブには初期データを用意し、`LoadStatus` が `RecoveryPending` になります。壊れたファイルは上書きされず、そのモデルの保存・リセット・一括保存は、復旧が完了するまで止まります。
+非同期の `InitializeAsync()` で復旧できなかったモデルは、初期データで `RecoveryPending` になります。解決するまで保存・リセット・一括保存は止まります。
 
 初期化後のメインスレッドで `await SavenManager.RecoverPendingLoadsAsync()` を呼んでください。復旧待ちがなければ即時に完了し、残っていればすべて解決するまで待ちます。複数回呼ぶと進行中の同じ処理を待ちます。Presenter が未設定なら、復旧待ちの有無にかかわらず `InvalidOperationException` が発生します。1.0.0 の `RecoverAsync()` は同じ動作の旧名で、非推奨です。[先にクラウドから復元する方法](../cloud-save/#読み込みに失敗したセーブを復元する)
 
@@ -80,7 +82,7 @@ title: "保存できないときのダイアログ"
 
 ```csharp
 SavenManager.Register<PlayerProgress>("progress.dat");
-SavenManager.Initialize();
+await SavenManager.InitializeAsync();
 
 var state = SavenManager.GetState<PlayerProgress>();
 while (state.PendingLoadError is { } error)

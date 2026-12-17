@@ -139,6 +139,8 @@ namespace Saven
             }
 
             _saves.StorageSavePending += PauseForStorage;
+            if (_saves.HasPendingStorageSave())
+                PauseForStorage();
             DontDestroyOnLoad(gameObject);
         }
 

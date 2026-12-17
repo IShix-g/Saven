@@ -226,16 +226,13 @@ static void InitializeForDirectPlay()
         return;
 
     SavenManager.Initialize(GameSaves.Configuration);
-
-    if (SavenManager.HasPendingLoadRecovery)
-        Debug.LogWarning("Recovery is needed. Stop Play and play from Loading.");
 }
 #endif
 ```
 
 [`BeforeSceneLoad`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/RuntimeInitializeLoadType.BeforeSceneLoad.html) runs before `Awake()` in the first scene. Loading finishes before the container is built, so the same code works for both VContainer and Reflex. The part inside `#if UNITY_EDITOR` is not included in builds.
 
-Direct Play goes as far as automatic recovery and does not show the recovery dialog. To check the recovery dialog or [restoring from the cloud](../cloud-save/#restoring-saves-that-failed-to-load), press Play from `Loading`.
+Direct Play logs an error and starts over with fresh defaults if backup recovery fails. Saven preserves the original data. To test the recovery dialog or a cloud restore, **start from `Loading` first**.
 
 If you register an [async Importer](../importer/), the sync `Initialize()` throws an exception, so direct Play can't be used. To try an async Importer, press Play from `Loading`.
 

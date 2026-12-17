@@ -879,6 +879,45 @@ namespace Saven.Tests
             Assert.That(File.Exists(destination.TemporaryFilePath), Is.False);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task SynchronousStartOverUsesRecoveryWithoutReplacingUnarchivedData(bool blockRecovery)
+        {
+            Directory.CreateDirectory(_directory);
+            var primary = _store.FilePath;
+            var original = new byte[] { 1, 2, 3 };
+            File.WriteAllBytes(primary, original);
+            File.WriteAllText(Path.Combine(_directory, "CorruptSaves"), "archive blocked");
+            var recovery = Path.Combine(_directory, "Recovery");
+            if (blockRecovery)
+                File.WriteAllText(recovery, "recovery blocked");
+
+            var service = new SavenService();
+            service.Register(_store, () => new SaveData { Level = 5 });
+            LogAssert.Expect(LogType.Error, new Regex("Starting over automatically"));
+            service.Initialize();
+            Assert.That(service.HasPendingLoadRecovery, Is.False);
+            Assert.That(service.Get<SaveData>().Level, Is.EqualTo(5));
+            Assert.That(service.HasPendingStorageSave(), Is.EqualTo(blockRecovery));
+            if (blockRecovery)
+            {
+                Assert.That(File.ReadAllBytes(primary), Is.EqualTo(original));
+                File.Delete(recovery);
+                await service.RetryPendingStorageSavesAsync();
+            }
+
+            Assert.That(service.HasPendingStorageSave(), Is.False);
+            Assert.That(_store.FilePath, Is.EqualTo(Path.Combine(recovery, "save.dat")));
+            Assert.That(_store.TryLoad<SaveData>(out var data, out _), Is.True);
+            Assert.That(data.Level, Is.EqualTo(5));
+            service.Get<SaveData>().Level = 9;
+            await service.SaveAsync<SaveData>();
+            var reopened = new SaveStore(_directory, _serializer);
+            Assert.That(reopened.TryLoad<SaveData>(out data, out _), Is.True);
+            Assert.That(data.Level, Is.EqualTo(9));
+            Assert.That(File.ReadAllBytes(primary), Is.EqualTo(original));
+        }
+
         [Test]
         public async Task InvalidPrimaryDataIsKeptAndDoesNotInvokeImporter()
         {
@@ -1160,6 +1199,29 @@ namespace Saven.Tests
             Assert.That(saved.Coins, Is.EqualTo(42));
         }
 
+        [Test]
+        public void SynchronousFailedImportStartsOverWithoutChangingLegacyData()
+        {
+            Directory.CreateDirectory(_directory);
+            var legacy = Path.Combine(_directory, "legacy.txt");
+            File.WriteAllText(legacy, "original");
+            var configuration = new SavenConfiguration();
+            configuration.Register("save.dat", () => new ProgressV2 { Coins = 5 })
+                .WithImporter(new FailedSyncImporter());
+            var store = new SaveStore(_directory, new JsonSavenSerializer());
+            LogAssert.Expect(LogType.Error, new Regex("Starting over automatically"));
+            var service = SavenInitializer.Initialize(configuration, (_, _) => store);
+            Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.DefaultedAfterInvalidData));
+            Assert.That(store.TryLoad<ProgressV2>(out var saved, out _), Is.True);
+            Assert.That(saved.Coins, Is.EqualTo(5));
+            Assert.That(File.ReadAllText(legacy), Is.EqualTo("original"));
+        }
+
+        sealed class FailedSyncImporter : ISavenImporter<ProgressV2>
+        {
+            public ProgressV2 TryImport() => throw new InvalidDataException("Legacy save is invalid.");
+        }
+
         sealed class SyncProgressImporter : ISavenImporter<ProgressV2>
         {
             public ProgressV2 TryImport() => new() { Coins = 42 };
@@ -1223,6 +1285,30 @@ namespace Saven.Tests
             var recovered = await SavenInitializer.InitializeAsync(configuration, CreateStore);
             Assert.That(recovered.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveredFromBackup));
             Assert.That(recovered.Get<ProgressV2>().Coins, Is.EqualTo(42));
+        }
+
+        [Test]
+        public void SynchronousFailedMigrationArchivesBothFilesBeforeStartingOver()
+        {
+            var serializer = new JsonSavenSerializer();
+            var old = new SaveStore(_directory, serializer);
+            old.Save(new ProgressV1 { Gold = 7 });
+            old.Save(new ProgressV1 { Gold = 42 });
+            var original = File.ReadAllBytes(old.FilePath);
+            var backup = File.ReadAllBytes(old.BackupFilePath);
+            var configuration = new SavenConfiguration();
+            configuration.Register<ProgressV2>("save.dat", schemaVersion: 2);
+            configuration.RegisterMigration<ProgressV1, ProgressV2>(_ => throw new InvalidOperationException());
+            var current = new SaveStore(_directory, serializer, schemaVersion: 2);
+            LogAssert.Expect(LogType.Error, new Regex("Starting over automatically"));
+            var service = SavenInitializer.Initialize(configuration, (_, _) => current);
+
+            var archive = Directory.GetDirectories(Path.Combine(_directory, "CorruptSaves")).Single();
+            Assert.That(File.ReadAllBytes(Path.Combine(archive, Path.GetFileName(old.FilePath))), Is.EqualTo(original));
+            Assert.That(File.ReadAllBytes(Path.Combine(archive, Path.GetFileName(old.BackupFilePath))), Is.EqualTo(backup));
+            Assert.That(service.HasPendingLoadRecovery, Is.False);
+            Assert.That(current.TryLoad<ProgressV2>(out var saved, out _), Is.True);
+            Assert.That(saved.Coins, Is.Zero);
         }
 
         [TestCase(false)]

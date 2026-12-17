@@ -18,7 +18,7 @@ public enum SavenLoadStatus
 
 `DefaultedAfterInvalidData = 4`
 
-Loading failed and recovery started over with a new default model, which was saved.
+Recovery started over with defaults. A failed storage write can still be pending.
 
 
 

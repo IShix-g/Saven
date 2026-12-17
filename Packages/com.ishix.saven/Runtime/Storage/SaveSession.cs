@@ -20,7 +20,7 @@ namespace Saven
         /// <summary>An interrupted write was recovered from a temporary file. This can also happen before
         /// an import when the first save was interrupted and only the temporary file exists.</summary>
         RecoveredFromTemporary,
-        /// <summary>Loading failed and recovery started over with a new default model, which was saved.</summary>
+        /// <summary>Recovery started over with defaults. A failed storage write can still be pending.</summary>
         DefaultedAfterInvalidData,
         /// <summary>No save existed, so the model was imported from a legacy source by an importer and saved.</summary>
         Imported,
@@ -129,12 +129,20 @@ namespace Saven
             return InitializeAsync(data => data ?? createDefault(), useWorker: false, startOver);
         }
 
+        internal enum LoadFailurePolicy
+        {
+            ThrowOrPrompt,
+            Defer,
+            StartOver
+        }
+
         internal Exception PendingLoadError { get; private set; }
         bool _failedImport;
+        bool _pendingStartOver;
 
         internal async Task<(SavenLoadStatus Status, T Data)> InitializeAsync(Func<T, T> prepareModel, bool useWorker,
             Func<Exception, Task<bool>> startOver = null, ISavenAsyncImporter<T> asyncImporter = null,
-            ISavenImporter<T> importer = null, bool deferRecovery = false)
+            ISavenImporter<T> importer = null, LoadFailurePolicy failurePolicy = LoadFailurePolicy.ThrowOrPrompt)
         {
             BeginOperation();
             try
@@ -142,6 +150,7 @@ namespace Saven
                 if (_initialLoad.HasValue)
                     return _initialLoad.Value;
 
+                var retriedRead = false;
                 while (true)
                 {
                     var (status, data, error, importFailed) = await ReadAsync(prepareModel, useWorker, asyncImporter, importer);
@@ -156,12 +165,24 @@ namespace Saven
                     }
 
                     if (!importFailed)
-                        _store.LogLoadResult(null, error, recoveryAvailable: deferRecovery || startOver != null);
+                        _store.LogLoadResult(null, error, recoveryAvailable: failurePolicy != LoadFailurePolicy.ThrowOrPrompt || startOver != null);
 
                     if (error is SavenEncryptionMismatchException)
                         ExceptionDispatchInfo.Capture(error).Throw();
 
-                    if (deferRecovery)
+                    if (failurePolicy == LoadFailurePolicy.StartOver)
+                    {
+                        if (!importFailed && !retriedRead && SaveStore.IsWriteFailure(error))
+                        {
+                            retriedRead = true;
+                            continue;
+                        }
+
+                        StartOverAutomatically(prepareModel(null), importFailed, error);
+                        return _initialLoad.Value;
+                    }
+
+                    if (failurePolicy == LoadFailurePolicy.Defer)
                     {
                         // Leave the session uninitialized for writes until recovery publishes a model.
                         _failedImport = importFailed;
@@ -206,6 +227,31 @@ namespace Saven
                 // A destination appeared during import. Read it through normal recovery.
                 importAttempted = true;
             }
+        }
+
+        void StartOverAutomatically(T defaults, bool importFailed, Exception error)
+        {
+            _failedImport = importFailed;
+            var payload = _store.PrepareSnapshot(defaults);
+            try
+            {
+                CompleteStorageWrite(() => WriteStartOver(payload), (payload, _changeVersion, null), ownsPayload: false);
+            }
+            catch (Exception writeError) when (ReferenceEquals(_pendingStorageSave?.Error, writeError))
+            {
+                // Even a later manual save must preserve the original before publishing new data.
+                _pendingStartOver = true;
+            }
+
+            Debug.LogError($"Saven: Starting over automatically for '{Path.GetFileName(_store.FilePath)}' after load failure ({error.GetType().Name}).");
+            PendingLoadError = null;
+            _initialLoad = (SavenLoadStatus.DefaultedAfterInvalidData, defaults);
+        }
+
+        void WriteStartOver(byte[] payload)
+        {
+            _store.WriteStartOver<T>(payload, _failedImport);
+            _pendingStartOver = false;
         }
 
         internal bool StartOver(Func<T> createDefault, out T model)
@@ -479,6 +525,7 @@ namespace Saven
                 var model = createDefault();
                 _store.Reset();
                 _pendingStorageSave = null;
+                _pendingStartOver = false;
                 _initialLoad = (SavenLoadStatus.NoSave, null);
                 _savedVersion = _changeVersion;
                 _elapsed = 0;
@@ -593,6 +640,8 @@ namespace Saven
 #if UNITY_EDITOR
                 if (title != null)
                 {
+                    if (_pendingStartOver)
+                        throw new InvalidOperationException("Retry the pending start-over write before creating a snapshot.");
                     BeforeSave?.Invoke();
                     var version = _changeVersion;
                     _store.SaveWithNamedSnapshot(_captureSnapshot(), title);
@@ -605,7 +654,7 @@ namespace Saven
                     var save = usePending ? _pendingStorageSave.Value : ResolveSnapshot(batchSave);
                     // Interval batches write on the game thread, even when they start after a queued save.
                     // A session's own interval save has no prepared batch and can use the worker.
-                    if ((autoSaveTick || (request != null && trigger == SavenSaveTrigger.Manual)) &&
+                    if (!_pendingStartOver && (autoSaveTick || (request != null && trigger == SavenSaveTrigger.Manual)) &&
                         CanWriteInBackground())
                     {
                         // The next capture (even for another store) can reuse the serializer's buffer.
@@ -615,8 +664,13 @@ namespace Saven
                         return;
                     }
 
-                    CompleteStorageWrite(() => _store.WritePrepared<T>(save.Payload, trigger), save,
-                        ownsPayload: usePending || batchSave.HasValue);
+                    CompleteStorageWrite(() =>
+                    {
+                        if (_pendingStartOver)
+                            WriteStartOver(save.Payload);
+                        else
+                            _store.WritePrepared<T>(save.Payload, trigger);
+                    }, save, ownsPayload: usePending || batchSave.HasValue);
                 }
             }
             catch (Exception error)

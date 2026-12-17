@@ -13,7 +13,9 @@ If you created settings with **Create Settings**, **UI Toolkit Prefab** is alrea
 3. Choose **Canvas Prefab** or **UI Toolkit Prefab** in **Dialog Presenter**.
 4. Check that assets are assigned to **Prefab** and **Dialog Texts**. The standard text is **DefaultDialogTexts**.
 
-`Initialize()` and `InitializeAsync()` complete after loading and automatic recovery. To show the standard recovery screen for loading, call `await SavenManager.RecoverPendingLoadsAsync()` after initialization. It works with both **Saven Default** and **Game Managed**, and requires a **Dialog Presenter** to be set.
+If backup recovery fails, synchronous `Initialize()` preserves the unreadable save and tries to save fresh defaults without prompting the player.
+
+For the standard recovery dialog, call `await SavenManager.InitializeAsync()` followed by `await SavenManager.RecoverPendingLoadsAsync()`. Both **Saven Default** and **Game Managed** require a Dialog Presenter for this call.
 
 In the [example settings window](../settings/#settings-window), **UI Toolkit Prefab** is selected under **Dialogs** at the bottom. To just try the display, use [Dialog Test](#checking-the-display).
 
@@ -35,7 +37,7 @@ In the [example settings window](../settings/#settings-window), **UI Toolkit Pre
 
 ## When a save couldn't be loaded at startup
 
-Initial data is prepared for a save that couldn't be loaded, and its `LoadStatus` becomes `RecoveryPending`. The corrupted file is not overwritten, and saving, resetting, and saving everything are stopped for that model until recovery completes.
+With `InitializeAsync()`, unresolved models expose defaults with `RecoveryPending` status. Saving, resetting, and batch saves remain blocked until recovery completes.
 
 Call `await SavenManager.RecoverPendingLoadsAsync()` on the main thread after initialization. It completes immediately if nothing is waiting for recovery; otherwise it waits until everything is resolved. Calling it more than once waits for the same operation in progress. If no presenter is set, it throws `InvalidOperationException` whether or not anything is waiting for recovery. `RecoverAsync()` from 1.0.0 is the obsolete name for the same method. [Restoring from the cloud first](../cloud-save/#restoring-saves-that-failed-to-load)
 
@@ -80,7 +82,7 @@ Change `void Start()` in the [Quick start](../#quick-start) to `async void Start
 
 ```csharp
 SavenManager.Register<PlayerProgress>("progress.dat");
-SavenManager.Initialize();
+await SavenManager.InitializeAsync();
 
 var state = SavenManager.GetState<PlayerProgress>();
 while (state.PendingLoadError is { } error)

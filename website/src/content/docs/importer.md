@@ -112,7 +112,8 @@ flowchart LR
     found -->|None| importer["Call the Importer"]
     importer -->|Returned a model| imported["Save in Saven format<br/>LoadStatus: Imported"]
     importer -->|Returned null| create["Create a new save as usual"]
-    importer -->|Reading, conversion, or saving failed| pending["Prepare initial data<br/>LoadStatus: RecoveryPending<br/>Stop saving"]
+    importer -->|Sync initialization failed to import| defaults["Keep the legacy data and save defaults"]
+    importer -->|Async initialization failed to import| pending["Prepare initial data<br/>LoadStatus: RecoveryPending<br/>Stop saving"]
     pending -->|"Load again<br/>with RecoverPendingLoadsAsync()"| load
 ```
 
@@ -124,7 +125,8 @@ After a successful migration, a Saven save exists, so the Importer is not called
 
 ## When it fails
 
-- If reading, converting, or saving the old data fails, initial data is prepared, `LoadStatus` becomes `RecoveryPending`, and saving that model stops.
+- If an import fails during `Initialize()`, Saven leaves the legacy data intact and tries to save fresh defaults. Once the new save exists, the importer no longer runs on startup.
+- Use `InitializeAsync()` to allow retries. A failed import sets `LoadStatus` to `RecoveryPending` and blocks saves for that model.
 - The file name, processing stage, and exception are logged to the Unity Console.
 - If you set a **Dialog Presenter** and call `await SavenManager.RecoverPendingLoadsAsync()` after initialization, "Load again" and "Start over" are shown. "Load again" starts over from getting the old data. [When `InitializeAsync()` completes](../getting-started/#sync-and-async-initialization)
 - With your own game screen, pass the choice with `SavenManager.RecoverLoadAsync<T>()`. [Showing your own game screens](../dialogs/#showing-your-own-game-screens)

@@ -134,7 +134,7 @@ SavenManager.Save<PlayerProgress>();
 - **Saving multiple models** — To [save progress and settings in separate files](getting-started/#flow), register both types before initializing. Use `Save<PlayerProgress>()` to save only the progress, or `SaveAll()` to save every registered model at once.
 - **Waiting for a save to finish** — `Save<T>()` and `SaveAll()` usually return without waiting for the write to finish. If you switch scenes after saving, [`await` `SaveAsync<T>()` or `SaveAllAsync()`](getting-started/#waiting-for-completion-with-saveasync).
 
-How to use the recovery dialog when loading fails is explained in [Basics of Saving and Loading](getting-started/#when-a-save-is-corrupted).
+If backup recovery fails, synchronous `Initialize()` preserves the unreadable save and tries to save fresh defaults without prompting the player. To let players choose, use [asynchronous initialization and the recovery dialog](getting-started/#when-a-save-is-corrupted).
 
 ## Tutorials
 

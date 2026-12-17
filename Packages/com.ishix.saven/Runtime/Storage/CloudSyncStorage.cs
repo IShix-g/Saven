@@ -30,14 +30,16 @@ namespace Saven
         {
             internal readonly Guid ResetGeneration;
             internal readonly (long Count, long SavedUtcTicks)? Base;
+            internal readonly bool StartedOver;
 
-            internal State(Guid resetGeneration, (long, long)? syncedSave)
+            internal State(Guid resetGeneration, (long, long)? syncedSave, bool startedOver = false)
             {
                 ResetGeneration = resetGeneration;
                 Base = syncedSave;
+                StartedOver = startedOver;
             }
 
-            internal bool WasReset => ResetGeneration != Guid.Empty && !Base.HasValue;
+            internal bool WasReset => !StartedOver && ResetGeneration != Guid.Empty && !Base.HasValue;
             internal bool Exists => Base.HasValue || ResetGeneration != Guid.Empty;
         }
 
@@ -93,6 +95,8 @@ namespace Saven
                 var ticks = reader.ReadInt64();
                 if (count > 0 && ticks > 0 && ticks <= DateTime.MaxValue.Ticks)
                     return new State(generation, (count, ticks));
+                if (count == 0 && ticks == -1 && generation != Guid.Empty)
+                    return new State(generation, null, startedOver: true);
                 if (count == 0 && ticks == 0 && generation != Guid.Empty)
                     return new State(generation, null);
             }
@@ -149,6 +153,23 @@ namespace Saven
         internal void Restore(State previous, State next, Action publishSave)
             => Write(previous.Exists, next, publishSave, restoring: true);
 
+        internal void InvalidateForStartOver()
+        {
+            // Rotate the generation before publishing defaults so late upload confirmations cannot restore the old base.
+            State previous;
+            try
+            {
+                previous = Read();
+            }
+            catch (Exception error) when (error is InvalidDataException or NotSupportedException)
+            {
+                // Cloud comparisons already reject this record. Leave it intact and allow offline play.
+                return;
+            }
+            // Even the first upload can still be in flight before a baseline exists.
+            Write(previous.Exists, new State(Guid.NewGuid(), null, startedOver: !previous.WasReset));
+        }
+
         internal void Reset(Action removeSave)
         {
             Read(forReset: true, out var exists);
@@ -172,7 +193,8 @@ namespace Saven
                     writer.Write(_version);
                     writer.Write(next.ResetGeneration.ToByteArray());
                     writer.Write(next.Base?.Count ?? 0);
-                    writer.Write(next.Base?.SavedUtcTicks ?? 0);
+                    // With no baseline, zero denotes an explicit reset and -1 an automatic start-over.
+                    writer.Write(next.StartedOver ? -1L : next.Base?.SavedUtcTicks ?? 0);
                     writer.Flush();
                     stream.Flush(flushToDisk: true);
                 }

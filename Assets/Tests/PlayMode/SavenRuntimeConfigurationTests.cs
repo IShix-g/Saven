@@ -236,9 +236,8 @@ namespace Saven.Tests
             Assert.That(attempts, Is.EqualTo(2));
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public async Task UnreadableSaveExposesDefaultsAndBlocksWritesUntilRetry(bool useAsync)
+        [Test]
+        public async Task UnreadableSaveExposesDefaultsAndBlocksWritesUntilRetry()
         {
             var fileName = $"saven-invalid-{Guid.NewGuid():N}.dat";
             var settings = UnityEngine.Object.Instantiate(SavenSettings.LoadFromResources());
@@ -254,10 +253,7 @@ namespace Saven.Tests
             try
             {
                 File.WriteAllBytes(store.FilePath, invalid);
-                if (useAsync)
-                    await SavenManager.InitializeAsync(configuration);
-                else
-                    SavenManager.Initialize(configuration);
+                await SavenManager.InitializeAsync(configuration);
                 var state = SavenManager.GetState<NewData>();
                 Assert.That(state.Model, Is.SameAs(model));
                 Assert.That(state.LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveryPending));
@@ -280,12 +276,10 @@ namespace Saven.Tests
             }
         }
 
-        [TestCase(false, false, false)]
-        [TestCase(false, false, true)]
-        [TestCase(true, false, false)]
-        [TestCase(true, false, true)]
-        [TestCase(true, true, false)]
-        public async Task ExplicitRecoveryRunsAfterSavesLoad(bool useAsync, bool importFails, bool retry)
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public async Task ExplicitRecoveryRunsAfterSavesLoad(bool importFails, bool retry)
         {
             const BindingFlags instanceFields = BindingFlags.Instance | BindingFlags.NonPublic;
             var presenter = new RecoveryPresenter();
@@ -314,10 +308,7 @@ namespace Saven.Tests
                 if (importFails)
                     registration.WithImporter(new FailingImporter());
                 var waiter = SavenManager.WhenInitializedAsync();
-                if (useAsync)
-                    await SavenManager.InitializeAsync(configuration);
-                else
-                    SavenManager.Initialize(configuration);
+                await SavenManager.InitializeAsync(configuration);
                 Assert.That(waiter.IsCompletedSuccessfully, Is.True);
                 var state = SavenManager.GetState<NewData>();
                 Assert.That(state.Model.Coins, Is.EqualTo(3));
@@ -483,7 +474,7 @@ namespace Saven.Tests
                     File.WriteAllBytes(store.FilePath, new byte[] { 0 });
                 else
                     store.Save(new NewData { Coins = 7 });
-                SavenManager.Initialize(configuration);
+                await SavenManager.InitializeAsync(configuration);
                 var state = SavenManager.GetState<NewData>();
                 var previous = state.Model;
                 var original = File.ReadAllBytes(store.FilePath);

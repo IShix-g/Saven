@@ -40,11 +40,11 @@ namespace Saven
             };
         }
 
-        /// <summary>Loads saves into an independent service using the project Saven Settings.</summary>
+        /// <summary>Loads saves into an independent service using the project Saven Settings. Starts over automatically on recoverable load failures.</summary>
         public static SavenService Initialize(SavenConfiguration configuration)
             => new SavenInitializer(configuration).Initialize();
 
-        /// <summary>Loads saves into an independent service using the supplied store factory.</summary>
+        /// <summary>Loads saves into an independent service using the supplied store factory. Starts over automatically on recoverable load failures.</summary>
         public static SavenService Initialize(SavenConfiguration configuration, Func<string, int, SaveStore> createStore)
             => new SavenInitializer(configuration, createStore).Initialize();
 
@@ -56,7 +56,7 @@ namespace Saven
         public static Task<SavenService> InitializeAsync(SavenConfiguration configuration, Func<string, int, SaveStore> createStore)
             => new SavenInitializer(configuration, createStore).InitializeAsync();
 
-        /// <summary>Loads saves from the initializer's configuration.</summary>
+        /// <summary>Loads saves from the initializer's configuration. Starts over automatically on recoverable load failures.</summary>
         public SavenService Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
 
         /// <summary>Loads saves asynchronously from the initializer's configuration. Call from the Unity main thread.</summary>

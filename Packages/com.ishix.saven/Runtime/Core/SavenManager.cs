@@ -135,8 +135,8 @@ namespace Saven
         }
 
         /// <summary>Applies the configuration and loads the registered saves.</summary>
-        /// <remarks>Loads and automatically recovers what it can. Saves awaiting a choice expose defaults
-        /// and remain protected. Call <see cref="RecoverPendingLoadsAsync"/> to show standard recovery.</remarks>
+        /// <remarks>After automatic recovery fails, starts over with fresh defaults and preserves the original files.
+        /// Use asynchronous initialization to wait for a recovery choice instead.</remarks>
         public static void Initialize(SavenConfiguration configuration)
             => InitializeCoreAsync(useAsync: false, () => ApplyConfiguration(configuration, synchronous: true)).GetAwaiter().GetResult();
 
@@ -155,8 +155,8 @@ namespace Saven
         }
 
         /// <summary>Synchronously loads registered saves and makes their states available for DI.</summary>
-        /// <remarks>Loads and automatically recovers what it can. Saves awaiting a choice expose defaults
-        /// and remain protected. Call <see cref="RecoverPendingLoadsAsync"/> to show standard recovery.</remarks>
+        /// <remarks>After automatic recovery fails, starts over with fresh defaults and preserves the original files.
+        /// Use asynchronous initialization to wait for a recovery choice instead.</remarks>
         public static void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
 
         /// <summary>Loads registered saves. Call and await from the Unity main thread before accessing models.</summary>

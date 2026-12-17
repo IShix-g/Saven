@@ -6,7 +6,7 @@ If you are new to Saven, start with [Installation](../#installation) and the [re
 
 This page saves game progress and volume separately.
 
-[Post-load initialization](#adding-post-load-initialization-to-models) · [How to save](#how-to-save) · [Checking for pending recovery](#when-a-save-is-corrupted) · [Async initialization](#which-one-to-use) · [Waiting for initialization](#waiting-for-initialization-to-finish)
+[Post-load initialization](#adding-post-load-initialization-to-models) · [How to save](#how-to-save) · [Checking for pending recovery](#when-a-save-is-corrupted) · [Sync and async initialization](#sync-and-async-initialization) · [Waiting for initialization](#waiting-for-initialization-to-finish)
 
 - [Using the recovery dialog in a single-scene game](#using-the-recovery-dialog-in-a-single-scene-game)
 - [Waiting for recovery in a startup scene](#waiting-for-recovery-in-a-startup-scene)
@@ -47,7 +47,7 @@ The first time, the volume is `0.8`; on the next launch after the save completes
 
 - If there is no save, a default model is created. To specify initial values, like the volume here, pass a factory function to `Register`.
 - The default save location is `Application.persistentDataPath/Saven/<file name>`. Register each type only once, and use a different file name for each type. Keep registration in one place at startup so it is not repeated every time a scene is reopened.
-- **When a save can't be loaded** — A model that couldn't be loaded even from backups starts with initial data, and saving it stops to protect the original file. To let the player choose "Load again" or "Start over", call `RecoverPendingLoadsAsync()` after initialization. [When a save is corrupted](#when-a-save-is-corrupted)
+- If backup recovery fails, synchronous `Initialize()` preserves the unreadable save and tries to save fresh defaults without prompting the player. Use `InitializeAsync()` to [offer recovery options](#when-a-save-is-corrupted).
 - When a model is replaced by a reset, recovery, or cloud restore, get it again with `Get<T>()`.
 
 ## Adding post-load initialization to models
@@ -100,7 +100,7 @@ It is called once each time a new model is prepared. It is not called when savin
 **Do not throw exceptions from `OnSavenInitialize()`; correct invalid values instead.** If an exception is thrown, Saven does not expose that model and does not save it.
 
 - During initialization, `Initialize()` / `InitializeAsync()` fails. Initializing again starts over from loading, but the same save throws the same exception, so the game can no longer start.
-- For a model imported by an Importer, it is treated as an import failure and the save waits for recovery.
+- An error on an imported model counts as an import failure. Sync initialization starts over and async initialization waits for recovery.
 - During recovery, a cloud restore, or a reset, that operation fails and the model is not replaced. A reset does not delete the save file, and a cloud restore does not save the received data.
 
 ## Saving everything at once
@@ -208,7 +208,7 @@ After initialization, check `SavenManager.GetState<PlayerProgress>().LoadStatus`
 | `RecoveredFromBackup` / `RecoveredFromTemporary` | [Recovered from a backup or a temporary file](../data-safety/#automatic-recovery-on-load) |
 | `Imported` / `RestoredFromCloud` | Imported from an old save, or restored from the cloud |
 | `RecoveryPending` | Loading failed; [waiting for a choice of how to recover](../save-recovery/#loading-at-startup) |
-| `DefaultedAfterInvalidData` | Initial data was saved after "Start over" |
+| `DefaultedAfterInvalidData` | Started over automatically during sync initialization or after choosing “Start over” |
 
 **A reset deletes the target save.** Call it after the player confirms the deletion. If the save is waiting for recovery, use the [recovery choice](../dialogs/#when-a-save-couldnt-be-loaded-at-startup) instead.
 
@@ -230,7 +230,11 @@ If you use cloud integration, also see [syncing after a reset](../cloud-save/#sy
 
 ## When a save is corrupted
 
-For a save that can't be loaded or recovered from a backup, initial data is prepared. The corrupted file is not overwritten, and saving, resetting, and saving everything are stopped for that model.
+If backup recovery fails, synchronous `Initialize()` preserves the unreadable save and tries to save fresh defaults without prompting the player.
+
+Saven normally archives the originals under `CorruptSaves/<ID>/`. If archiving or writing fails, it tries `Recovery/` without replacing the original unless storage is full. If it still can’t write, the save remains pending for a [storage retry](../save-recovery/#retrying-the-save).
+
+**To let the player choose or restore from the cloud, call `await SavenManager.InitializeAsync()` from the start.** Unresolved models expose defaults and block saving, resetting, and batch saves until recovery completes.
 
 | API to check | Content |
 | --- | --- |
@@ -254,51 +258,78 @@ SavenManager.Initialize(configuration);
 
 ## Sync and async initialization
 
-The following examples replace the registration and initialization at startup. Use either the sync or the async version.
+The main question is **whether the game should start over automatically if a save can’t be recovered**. Both methods try to recover a corrupted file from backups first.
 
-| API | Characteristics |
-| --- | --- |
-| `Initialize()` (standard) | Finishes loading on the spot; `Get<T>()` is available when it returns |
-| `InitializeAsync()` | Required if you register an async Importer. JSON formats are loaded on a worker thread to reduce frame drops |
-
-Both sync and async initialization complete after loading and automatic recovery such as from backups, regardless of the configuration argument or whether a Dialog Presenter is set. Initial data is prepared for saves that can't be recovered automatically, and the standard dialog is not shown until you call it explicitly.
-
-If an async Importer is registered, the sync `Initialize()` throws an exception, even after initialization.
-
-Loading on a worker thread can be toggled with **Settings → Save Settings → Allow Worker Deserialization** (on by default). Turn it off if you run into problems.
+| Situation | Sync `Initialize()` | Async `InitializeAsync()` |
+| --- | --- | --- |
+| First launch with no save | Start with defaults | Start with defaults |
+| The main file or a backup loads | Resume saved progress | Resume saved progress |
+| Automatic recovery fails | Log an error and start over without prompting | Protect the original file and finish initialization with recovery pending |
+| Saving afterward | Continue saving once the defaults are written | Writes to the affected model stay blocked until recovery succeeds |
+| Screen updates while loading | Wait until loading finishes | Can continue with supported formats |
 
 ### Which one to use
 
-If in doubt, use `Initialize()`. Initialization is finished when it returns, so you can call `Get<T>()` on the very next line.
+Choose one of the following examples to replace `Start()` in the [quick start](../#quick-start) script `SaveExample`.
 
-However, **the main thread waits until loading is finished, so screen updates also stop.** With small data, the default JsonUtility is enough. If you expect a lot of data, such as inventory items, consider a fast serializer like MemoryPack before release, referring to the [load time comparison on real devices](../serializers/#speed-and-size).
+**Choose sync initialization** if you want to start with defaults whenever recovery fails, for example when playing directly from a game scene in the Editor. Player builds behave the same way.
 
 ```csharp
 void Awake()
 {
     SavenManager.Register<PlayerProgress>("progress.dat");
     SavenManager.Initialize();
-    var progress = SavenManager.Get<PlayerProgress>(); // Ready to use
-}
-```
-
-`Initialize()` is suited to initializing inside `Awake` or `Start`. When using DI, initialize in a startup scene and then register with the container. [DI integration](../di/#initialization-flow)
-
-Choose `InitializeAsync()` in these cases.
-
-- You register an async Importer (`ISavenAsyncImporter<T>`)
-- The save is large and you want to load it without stopping loading screen animations
-
-```csharp
-async void Start()
-{
-    SavenManager.Register<PlayerProgress>("progress.dat");
-    await SavenManager.InitializeAsync();
     var progress = SavenManager.Get<PlayerProgress>();
 }
 ```
 
-Loading on a worker thread applies to JsonUtility and Newtonsoft.Json when no schema migration is registered. With other serializers, or when a schema migration is registered, `InitializeAsync()` also loads on the main thread. Migrations are your game's code, so they run on the main thread.
+When starting over, Saven archives the originals in `CorruptSaves/<ID>/` and writes fresh defaults. If archiving or writing fails at the usual location, Saven keeps the original and tries **the same filename in `Recovery/`** unless storage is full. If it still can’t write, the save remains pending for a [storage retry](../save-recovery/#retrying-the-save).
+
+**Choose async initialization** if the player might recover their progress by retrying, restoring a cloud save, or updating the game. [Configure a Dialog Presenter](../dialogs/#enabling-dialogs) before using this example. It waits for recovery before showing the player’s level.
+
+```csharp
+async void Start()
+{
+    try
+    {
+        SavenManager.Register<PlayerProgress>("progress.dat");
+        await SavenManager.InitializeAsync();
+        await SavenManager.RecoverPendingLoadsAsync();
+        var progress = SavenManager.Get<PlayerProgress>();
+        Debug.Log($"Level {progress.Level}");
+    }
+    catch (System.Exception error)
+    {
+        Debug.LogException(error);
+    }
+}
+```
+
+:::caution[Initialization can finish while saving is still blocked]
+`InitializeAsync()` alone won’t show a recovery dialog. While recovery is pending, `Get<T>()` returns defaults. A player could collect 30 coins and still be unable to save them.
+
+**Always call `await SavenManager.RecoverPendingLoadsAsync()` before gameplay unless you handle recovery yourself.** If nothing needs recovery, the call completes without showing a dialog. Saving resumes when “Load again” succeeds or when “Start over” successfully writes fresh defaults.
+:::
+
+To keep other scripts from calling `Get<T>()` too early, [wait for recovery in a single scene](#using-the-recovery-dialog-in-a-single-scene-game) or [use a startup scene](#waiting-for-recovery-in-a-startup-scene).
+
+### When to suggest a retry, restart, or update
+
+The standard dialog offers “Load again” and “Start over”. If the player’s progress may still be recoverable, consider these options before suggesting a fresh start.
+
+| Situation | What your game can do |
+| --- | --- |
+| A file is temporarily inaccessible | Try “Load again” first. If restarting the app is likely to restore access, keep the original data and ask the player to restart. |
+| A bug in [schema migration](../schema-migration/#when-migration-happens-and-failures) | Restarting the same version runs the same conversion. Keep the save and ask the player to update to a fixed version before trying again. |
+| A [cloud save is available](../cloud-save/#restoring-saves-that-failed-to-load) | Try a cloud restore before showing the standard dialog. A successful restore unblocks saving for that model. If the network request fails, check connectivity and retry. |
+
+Use a [custom screen](../dialogs/#showing-your-own-game-screens) to suggest a restart or update. For example, “We couldn’t load your save. We haven’t overwritten your save. Please restart the app and try again.” **Use `InitializeAsync()` again on the next launch and wait for recovery before starting gameplay.** While `HasPendingLoadRecovery` is true, you can [inspect the error for each model](#when-a-save-is-corrupted).
+
+### Loading time and importers
+
+An async importer (`ISavenAsyncImporter<T>`) requires `InitializeAsync()`. Calling `Initialize()` throws even after initialization.
+
+`InitializeAsync()` supports worker-thread loading with JsonUtility and Newtonsoft.Json when no schema migration is registered. You can toggle **Settings → Save Settings → Allow Worker Deserialization** (on by default). Other formats and migrations run on the main thread. [Compare load times on devices](../serializers/#speed-and-size) · [DI integration](../di/#initialization-flow)
 
 ## Waiting for initialization to finish
 
@@ -397,7 +428,7 @@ public sealed class LevelDisplay : MonoBehaviour
 
 The same wait is needed for inventory screens and code that restores the player's position. Even if you wait in `Start()`, `Update()` and button handlers still run, so make sure they don't use the data before recovery either.
 
-Because each feature of your game then depends on the timing of Saven's initialization and recovery, [gathering the waiting in a startup scene](#waiting-for-recovery-in-a-startup-scene) is recommended. If you can't add a scene and waiting everywhere is difficult, you can also skip the standard dialog and use automatic recovery only. Models that could not be recovered automatically remain under the [save restrictions while waiting for recovery](#when-a-save-is-corrupted).
+If several scripts need to wait for recovery, consider [using a startup scene](#waiting-for-recovery-in-a-startup-scene). If starting over automatically is acceptable, you can use synchronous `Initialize()` alone.
 
 ## Waiting for recovery in a startup scene
 
@@ -516,9 +547,6 @@ static void InitializeForDirectPlay()
 
     RegisterSaves();
     SavenManager.Initialize();
-
-    if (SavenManager.HasPendingLoadRecovery)
-        Debug.LogWarning("Recovery is needed. Stop Play and play from Loading.");
 }
 #endif
 ```
@@ -532,7 +560,7 @@ The part inside `#if UNITY_EDITOR` is not included in builds. With [`BeforeScene
 | Level display or character movement | Play directly from `Game` |
 | Recovery dialog, restoring from the cloud, scene transitions | Play from `Loading` |
 
-Direct Play goes as far as automatic recovery and does not show the recovery dialog. If you see the warning about pending recovery, the model still holds initial data, so stop Play and play from `Loading`. If you register an [async Importer](../importer/), sync initialization can't be used, so don't add this code and play from `Loading`.
+Direct Play logs an error and starts over with fresh defaults if backup recovery fails. Saven preserves the original data. To test the recovery dialog or a cloud restore, **start from `Loading` first**. Also start from `Loading` if you use an [async Importer](../importer/).
 
 <details>
 <summary>Option: place an AppBootstrapper in every scene</summary>
@@ -606,9 +634,6 @@ public sealed class AppBootstrapper : MonoBehaviour
         // Load synchronously only when Play starts directly from a game scene in the Editor
         RegisterSaves();
         SavenManager.Initialize();
-
-        if (SavenManager.HasPendingLoadRecovery)
-            Debug.LogWarning("Recovery is needed. Stop Play and play from Loading.");
 #endif
     }
 }

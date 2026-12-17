@@ -104,7 +104,7 @@ namespace Saven
                 throw new InvalidOperationException("An asynchronous importer is registered. Use ISavenImporter<T> with Initialize() or call InitializeAsync().");
         }
 
-        /// <summary>Loads registered saves. Saves awaiting recovery expose defaults.</summary>
+        /// <summary>Loads registered saves. After automatic recovery fails, preserves the original files and starts over with defaults.</summary>
         /// <exception cref="SavenEncryptionMismatchException">A save uses a different encryption format.</exception>
         public void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
 
@@ -141,7 +141,7 @@ namespace Saven
             try
             {
                 foreach (var entry in _entries.Values)
-                    await entry.InitializeAsync(allowWorker);
+                    await entry.InitializeAsync(allowWorker, autoStartOver: !useAsync);
 
                 IsInitialized = true;
             }
@@ -277,8 +277,8 @@ namespace Saven
         /// <summary>Records a successful upload as the baseline for future sync comparisons.</summary>
         /// <param name="uploadedBinary">The original byte array returned by <c>TryGetCloudSaveBinary</c> for this upload.</param>
         /// <returns>True if recorded, even if newer local progress has been saved since the export.
-        /// Returns false during load recovery or, after a reset, if this service cannot recognize the array
-        /// as an export made since the latest reset.</returns>
+        /// Returns false during load recovery or if, after a reset or automatic start-over, this service
+        /// cannot recognize the array as an export made since that operation.</returns>
         /// <remarks>Call on the game thread after the cloud confirms the upload. Newer local progress is preserved.
         /// Invalid binaries and file errors can raise exceptions.</remarks>
         public bool MarkCloudSynced<T>(byte[] uploadedBinary) where T : class
@@ -653,7 +653,7 @@ namespace Saven
             public abstract bool HasAsyncImporter { get; }
             public abstract object UntypedState { get; }
             public abstract SaveStore Store { get; }
-            public abstract Task InitializeAsync(bool allowWorker);
+            public abstract Task InitializeAsync(bool allowWorker, bool autoStartOver);
             public abstract Exception PendingLoadError { get; }
             public abstract Task RecoverAsync(bool startOver);
             public abstract Task SaveAsync(SavenSaveTrigger trigger);
@@ -697,15 +697,17 @@ namespace Saven
                 State = new SaveState<T>(_session);
             }
 
-            public override Task InitializeAsync(bool allowWorker) => State.Model == null
-                ? ReadAsync(allowWorker)
+            public override Task InitializeAsync(bool allowWorker, bool autoStartOver) => State.Model == null
+                ? ReadAsync(allowWorker, autoStartOver)
                 : Task.CompletedTask;
 
-            async Task ReadAsync(bool allowWorker)
+            async Task ReadAsync(bool allowWorker, bool autoStartOver = false)
             {
                 var (status, model) = await _session.InitializeAsync(PrepareModel,
                     useWorker: allowWorker && _session.PreferWorkerDeserialization, asyncImporter: _asyncImporter,
-                    importer: _importer, deferRecovery: true);
+                    importer: _importer, failurePolicy: autoStartOver
+                        ? SaveSession<T>.LoadFailurePolicy.StartOver
+                        : SaveSession<T>.LoadFailurePolicy.Defer);
                 if (_recovering && status != SavenLoadStatus.RecoveryPending)
                     State.ApplyReload(status, model);
                 else

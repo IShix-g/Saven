@@ -221,10 +221,6 @@ public sealed class GameLifetimeScope : LifetimeScope
         if (!SavenManager.IsInitialized)
         {
             SavenManager.Initialize(CoinSaves.CreateConfiguration());
-            if (SavenManager.HasPendingLoadRecovery)
-            {
-                Debug.LogWarning("Save recovery required. Stop Play mode and start from Loading.");
-            }
         }
 
         base.Awake();
@@ -269,7 +265,7 @@ VContainer builds the container in `base.Awake()`. Once it’s ready, the callba
 - Player builds omit the `Awake()` override and use the standard `LifetimeScope.Awake()`.
 
 :::caution[Start in Loading to test the recovery dialog]
-Starting directly in `Game` runs automatic recovery only. If you see a warning that recovery is pending, Saven blocks writes to protect the original file. Stop Play mode and start from `Loading` to resolve the issue in the dialog.
+Direct Play logs an error and starts over with fresh defaults if backup recovery fails. Saven preserves the original data. To test the recovery dialog or a cloud restore, **start from `Loading` first**.
 :::
 
 ## 6. Resume from either scene

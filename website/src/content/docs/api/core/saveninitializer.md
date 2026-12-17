@@ -55,7 +55,7 @@ Use the Saven Settings overload with a configured save protector factory.
 
 ### <a id="Saven_SavenInitializer_Initialize_Saven_SavenConfiguration_"></a> Initialize\(SavenConfiguration\)
 
-Loads saves into an independent service using the project Saven Settings.
+Loads saves into an independent service using the project Saven Settings. Starts over automatically on recoverable load failures.
 
 ```csharp
 public static SavenService Initialize(SavenConfiguration configuration)
@@ -71,7 +71,7 @@ public static SavenService Initialize(SavenConfiguration configuration)
 
 ### <a id="Saven_SavenInitializer_Initialize_Saven_SavenConfiguration_System_Func_System_String_System_Int32_Saven_SaveStore__"></a> Initialize\(SavenConfiguration, Func<string, int, SaveStore\>\)
 
-Loads saves into an independent service using the supplied store factory.
+Loads saves into an independent service using the supplied store factory. Starts over automatically on recoverable load failures.
 
 ```csharp
 public static SavenService Initialize(SavenConfiguration configuration, Func<string, int, SaveStore> createStore)
@@ -89,7 +89,7 @@ public static SavenService Initialize(SavenConfiguration configuration, Func<str
 
 ### <a id="Saven_SavenInitializer_Initialize"></a> Initialize\(\)
 
-Loads saves from the initializer's configuration.
+Loads saves from the initializer's configuration. Starts over automatically on recoverable load failures.
 
 ```csharp
 public SavenService Initialize()

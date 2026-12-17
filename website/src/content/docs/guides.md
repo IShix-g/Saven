@@ -10,7 +10,7 @@ Find the page to read from what you want to do or the problem you have.
 | Goal | Read |
 | --- | --- |
 | Save progress and settings separately | [Register multiple models](../getting-started/) · [Save all and completion callbacks](../getting-started/#saving-everything-at-once) |
-| Wait for initialization on a loading screen | [Sync or async](../getting-started/#which-one-to-use) · [Wait from another script](../getting-started/#waiting-for-initialization-to-finish) |
+| Wait for initialization on a loading screen | [Sync or async](../getting-started/#sync-and-async-initialization) · [Wait from another script](../getting-started/#waiting-for-initialization-to-finish) |
 | Use the recovery dialog | [Single-scene games](../getting-started/#using-the-recovery-dialog-in-a-single-scene-game) · [With a startup scene](../getting-started/#waiting-for-recovery-in-a-startup-scene) · [Testing in the Editor](../getting-started/#playing-directly-from-a-game-scene-in-the-editor) |
 | Save at intervals or when the app pauses | [Auto-save settings and the before-save event](../auto-save/) |
 | Show the save count or time, or start over | [Save count and UTC time](../getting-started/#getting-the-save-count-and-save-time-in-utc) · [Reset](../getting-started/#checking-the-load-result-and-resetting) |

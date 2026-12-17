@@ -444,6 +444,63 @@ namespace Saven
             }
         }
 
+        long NextStartOverCount()
+        {
+            try
+            {
+                var count = _file.CurrentCount(out var readFailure);
+                readFailure?.Throw();
+                return checked(count + 1);
+            }
+            catch (SaveFileFormat.SaveProtectorReadException)
+            {
+                // The unreadable encrypted header is archived with the file. Start a new count.
+                return 1;
+            }
+        }
+
+        // A synchronous start-over may use Recovery, but must never replace an unarchived file.
+        internal void WriteStartOver<T>(byte[] payload, bool importFailed) where T : class
+        {
+            lock (SaveFileStorage.SyncRoot)
+            {
+                if (importFailed && HasImportDestination())
+                    throw new IOException("The destination save changed during import.");
+
+                var active = ActiveStore;
+                _file.Format.ValidateProtector();
+                _cloudSync.InvalidateForStartOver();
+                long count = 1;
+                try
+                {
+                    count = active.NextStartOverCount();
+                    var bytes = _file.Format.Encode(payload, count);
+                    if (importFailed)
+                        active._file.Write(bytes, count, createOnly: true, validateBeforePublishing: true);
+                    else
+                        active._file.ArchiveAndWrite(bytes, count, preserveOnFailure: true);
+                }
+                catch (Exception error) when (active == this && _recoveryStore != null &&
+                    IsWriteFailure(error) && error is not SavenStorageFullException &&
+                    !(error is IOException io && SavenStorageFullException.IsDiskFull(io)))
+                {
+                    if (_recoveryStore.HasSaveFile() || _recoveryStore.HasStagedFile() ||
+                        (importFailed && HasImportDestination()))
+                        throw;
+
+                    active = _recoveryStore;
+                    active._file.Write(_file.Format.Encode(payload, count), count, createOnly: true,
+                        validateBeforePublishing: true, preserveOnFailure: true);
+                    Debug.LogWarning($"Saven: Started over in the recovery directory for '{Path.GetFileName(_file.FilePath)}' ({error.GetType().Name}).");
+                }
+                _file.LoadFailureBlockingSave = null;
+#if UNITY_EDITOR
+                SaveStoreEditor.ObserveWrite<T>(active._file, SavenSaveTrigger.Manual);
+                SaveStoreEditor.ObserveLoadOutcome(active._file, SaveStoreEditor.EditorLoadOutcome.StartedWithDefaults);
+#endif
+            }
+        }
+
         internal void ArchiveAndSave<T>(T data, SavenSaveTrigger trigger = SavenSaveTrigger.Manual) where T : class
         {
             if (data == null)

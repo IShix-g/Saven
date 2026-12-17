@@ -232,8 +232,8 @@ public static void Initialize(SavenConfiguration configuration)
 
 #### Remarks
 
-Loads and automatically recovers what it can. Saves awaiting a choice expose defaults
-    and remain protected. Call [`SavenManager.RecoverPendingLoadsAsync`](../../core/savenmanager/#Saven_SavenManager_RecoverPendingLoadsAsync) to show standard recovery.
+After automatic recovery fails, starts over with fresh defaults and preserves the original files.
+    Use asynchronous initialization to wait for a recovery choice instead.
 
 ### <a id="Saven_SavenManager_Initialize"></a> Initialize\(\)
 
@@ -245,8 +245,8 @@ public static void Initialize()
 
 #### Remarks
 
-Loads and automatically recovers what it can. Saves awaiting a choice expose defaults
-    and remain protected. Call [`SavenManager.RecoverPendingLoadsAsync`](../../core/savenmanager/#Saven_SavenManager_RecoverPendingLoadsAsync) to show standard recovery.
+After automatic recovery fails, starts over with fresh defaults and preserves the original files.
+    Use asynchronous initialization to wait for a recovery choice instead.
 
 ### <a id="Saven_SavenManager_InitializeAsync_Saven_SavenConfiguration_"></a> InitializeAsync\(SavenConfiguration\)
 
@@ -324,8 +324,8 @@ The original byte array returned by <code>TryGetCloudSaveBinary</code> for this 
  [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 True if recorded, even if newer local progress has been saved since the export.
-    Returns false during load recovery or, after a reset, if this service cannot recognize the array
-    as an export made since the latest reset.
+    Returns false during load recovery or if, after a reset or automatic start-over, this service
+    cannot recognize the array as an export made since that operation.
 
 #### Type Parameters
 

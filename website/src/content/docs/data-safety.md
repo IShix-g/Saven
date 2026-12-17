@@ -6,7 +6,7 @@ Saven is designed so that saves are not lost even if the app crashes while savin
 
 However, Saven alone can't protect saves 100%. It can't prevent device failure or loss, or the app being deleted, so if you can, combine it with [cloud save](../cloud-save/) ([what local saving can't protect](#what-local-saving-cant-protect)).
 
-[Normal saving](../getting-started/#how-to-save) alone enables backups and recovery on load. Verification after saving is also on by default. To let the player choose how to recover, set up the [Dialog Presenter](../dialogs/#enabling-dialogs).
+[Normal saving](../getting-started/#how-to-save) alone enables backups and recovery on load. Verification after saving is also on by default. To let the player choose how to recover, set up the [Dialog Presenter](../dialogs/#enabling-dialogs) and call `RecoverPendingLoadsAsync()` after `InitializeAsync()`.
 
 [Try backup recovery](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/SaveTest/README.md#実機で確認する手順) · [Checking when loading fails](../getting-started/#when-a-save-is-corrupted)
 
@@ -60,7 +60,7 @@ If the main file is corrupted, Saven looks for a readable file in this order.
 1. Backup candidates (newest first)
 2. A temporary file left over from an interrupted write (`<file name>.saven.tmp`; restored as the main file if it passes verification)
 
-If none can be read, the save is [waiting for recovery](../getting-started/#when-a-save-is-corrupted). If you have [set up the standard dialog](../dialogs/#enabling-dialogs), the player can choose how to recover.
+If backup recovery fails, synchronous `Initialize()` preserves the unreadable save and tries to save fresh defaults without prompting the player. With `InitializeAsync()`, the save [awaits a recovery choice](../getting-started/#when-a-save-is-corrupted).
 
 ## Falling back to another save location
 
@@ -71,7 +71,7 @@ When the normal save location can't be written for reasons other than low storag
 
 ## Incompatible saves
 
-When a Saven save file doesn't match the current settings, Saven treats it as a save that failed to load and stops saving to protect the original data. The usual causes are these changes after release:
+For a serializer or schema mismatch, `Initialize()` preserves the old files and starts over with defaults. `InitializeAsync()` blocks saving until recovery. Watch for these changes after release.
 
 - Changing the serializer (the error shows the format ID of the file and of the current settings)
 - Changing the schema number without registering a [migration](../schema-migration/)

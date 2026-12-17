@@ -288,10 +288,26 @@ namespace Saven.Tests
             Assert.That(error.Message, Does.Contain("header checksum"));
         }
 
+        [Test]
+        public void SynchronousStartOverPreservesUnreadableEncryptedHeader()
+        {
+            SeedEncryptedRecord(FileName, CustomId, marker: 8, level: 22);
+            var original = File.ReadAllBytes(SavePath);
+            var protector = new TestProtector(marker: 7) { WrongKey = () => new EndOfStreamException() };
+            UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Error,
+                new System.Text.RegularExpressions.Regex("Starting over automatically"));
+            var service = Open(protector);
+            Assert.That(service.GetState<Progress>().LoadStatus, Is.EqualTo(SavenLoadStatus.DefaultedAfterInvalidData));
+            var archive = Path.Combine(Path.GetDirectoryName(SavePath), "CorruptSaves");
+            Assert.That(File.ReadAllBytes(Directory.GetFiles(archive, FileName, SearchOption.AllDirectories).Single()),
+                Is.EqualTo(original));
+            Assert.That(Open(protector).GetState<Progress>().LoadStatus, Is.EqualTo(SavenLoadStatus.Loaded));
+        }
+
         [TestCase(typeof(InvalidDataException))]
         [TestCase(typeof(EndOfStreamException))]
         [TestCase(typeof(FileNotFoundException))]
-        public void InvalidDataRecoversButTemporaryFailureDoesNotTryBackup(Type readError)
+        public async Task InvalidDataRecoversButTemporaryFailureDoesNotTryBackup(Type readError)
         {
             SeedEncryptedRecord("backup-seed.dat", CustomId, marker: 7, level: 11);
             SeedEncryptedRecord(FileName, CustomId, marker: 8, level: 22);
@@ -302,7 +318,7 @@ namespace Saven.Tests
                 WrongKey = () => (Exception)Activator.CreateInstance(readError)
             };
 
-            var service = Open(protector);
+            var service = await SavenInitializer.InitializeAsync(CreateConfiguration(_ => protector));
             var state = service.GetState<Progress>();
             if (readError == typeof(InvalidDataException))
             {

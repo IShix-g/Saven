@@ -102,7 +102,8 @@ SavenManager.Initialize(configuration);
 ## 移行のタイミングと失敗
 
 - 読み込んだ時点では、旧ファイルはそのまま残ります。次に保存したときに、新しいスキーマで書き換わります。
-- 変換が例外を投げるか `null` を返すと、初期データを用意して `LoadStatus` が `RecoveryPending` になります。元のセーブとバックアップは上書きされません。**Dialog Presenter** を設定し、初期化後に `RecoverPendingLoadsAsync()` を呼ぶと、[復旧ダイアログ](../dialogs/#起動時に読み込めなかったとき) で「もう一度読み込む」か「はじめから遊ぶ」を選べます。
+- 変換が例外を投げるか `null` を返すと、同期の `Initialize()` は旧データを退避して初期データでやり直します。
+- 移行の再試行やプレイヤーの選択を待つには `InitializeAsync()` を使います。失敗時は `RecoveryPending` になり、元のセーブとバックアップが保護されます。**Dialog Presenter** を設定して `RecoverPendingLoadsAsync()` を呼ぶと、[復旧ダイアログ](../dialogs/#起動時に読み込めなかったとき) を表示できます。
 - 移行を登録したセーブは、ワーカースレッドではなく、初期化を呼んだスレッドで読み込みます。
 
 [`SaveStore`](../advanced-api/#savestore) を直接使う場合は、読み込みの前に `store.RegisterMigration<ProgressV1, ProgressV2>(1, migrate)` を呼びます。
