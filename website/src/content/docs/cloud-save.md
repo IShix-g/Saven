@@ -20,6 +20,8 @@ To try cloud recovery first, also change the Quick start initialization to `awai
 
 When synchronous `Initialize()` automatically starts over, Saven invalidates the previous sync point. For example, if the cloud still has level 100 and the device starts again at level 1, the result is **`Conflict`**. The example below skips the upload so you can [choose which save to keep](#resolving-conflicts). The conflict persists across restarts until you restore the cloud binary or confirm a new upload.
 
+If an earlier upload finishes after an automatic start-over, `MarkCloudSynced<T>()` returns `false`. To keep the local save, export it again after the start-over, upload it, and confirm the original array with the same service instance.
+
 `cloud` is an object you prepare to call your cloud SDK. `DownloadAsync()` returns `Task<byte[]>`, `UploadAsync(byte[] data)` returns `Task`, and both are expected to throw an exception if the communication fails.
 
 1. Pass the data fetched from the cloud to `GetCloudSyncStatus<T>`. Pass `null` **only when you have confirmed there is no data**. On a network error, abort the sync.

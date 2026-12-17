@@ -166,8 +166,8 @@ namespace Saven
                 // Cloud comparisons already reject this record. Leave it intact and allow offline play.
                 return;
             }
-            if (previous.Base.HasValue)
-                Write(true, new State(Guid.NewGuid(), null, startedOver: true));
+            // Even the first upload can still be in flight before a baseline exists.
+            Write(previous.Exists, new State(Guid.NewGuid(), null, startedOver: !previous.WasReset));
         }
 
         internal void Reset(Action removeSave)

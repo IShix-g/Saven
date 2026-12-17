@@ -277,8 +277,8 @@ namespace Saven
         /// <summary>Records a successful upload as the baseline for future sync comparisons.</summary>
         /// <param name="uploadedBinary">The original byte array returned by <c>TryGetCloudSaveBinary</c> for this upload.</param>
         /// <returns>True if recorded, even if newer local progress has been saved since the export.
-        /// Returns false during load recovery or, after a reset, if this service cannot recognize the array
-        /// as an export made since the latest reset.</returns>
+        /// Returns false during load recovery or if, after a reset or automatic start-over, this service
+        /// cannot recognize the array as an export made since that operation.</returns>
         /// <remarks>Call on the game thread after the cloud confirms the upload. Newer local progress is preserved.
         /// Invalid binaries and file errors can raise exceptions.</remarks>
         public bool MarkCloudSynced<T>(byte[] uploadedBinary) where T : class

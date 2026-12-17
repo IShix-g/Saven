@@ -324,8 +324,8 @@ The original byte array returned by <code>TryGetCloudSaveBinary</code> for this 
  [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 True if recorded, even if newer local progress has been saved since the export.
-    Returns false during load recovery or, after a reset, if this service cannot recognize the array
-    as an export made since the latest reset.
+    Returns false during load recovery or if, after a reset or automatic start-over, this service
+    cannot recognize the array as an export made since that operation.
 
 #### Type Parameters
 

@@ -259,16 +259,19 @@ namespace Saven.Tests
             Assert.That(notifications, Is.Zero);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public async Task AutomaticStartOverRequiresACloudChoiceEvenAfterRestart(bool useRecovery)
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public async Task AutomaticStartOverRequiresACloudChoiceEvenAfterRestart(bool useRecovery, bool confirmedBeforeFailure)
         {
             var store = CreateStore("target");
             var source = Open(store);
             source.Get<Progress>().Coins = 100;
             await source.SaveAsync<Progress>();
             Assert.That(source.TryGetCloudSaveBinary<Progress>(out var cloud), Is.True);
-            Assert.That(source.MarkCloudSynced<Progress>(cloud), Is.True);
+            if (confirmedBeforeFailure)
+                Assert.That(source.MarkCloudSynced<Progress>(cloud), Is.True);
             File.WriteAllBytes(store.FilePath, new byte[] { 0 });
             if (useRecovery)
                 File.WriteAllText(Path.Combine(_root, "target", "CorruptSaves"), "archive blocked");
