@@ -113,7 +113,7 @@ flowchart LR
     importer -->|Returned a model| imported["Save in Saven format<br/>LoadStatus: Imported"]
     importer -->|Returned null| create["Create a new save as usual"]
     importer -->|Reading, conversion, or saving failed| pending["Prepare initial data<br/>LoadStatus: RecoveryPending<br/>Stop saving"]
-    pending -->|"Load again<br/>with RecoverAsync()"| load
+    pending -->|"Load again<br/>with RecoverPendingLoadsAsync()"| load
 ```
 
 1. Saven first reads the main file, backups, and any recoverable temporary file.
@@ -126,7 +126,7 @@ After a successful migration, a Saven save exists, so the Importer is not called
 
 - If reading, converting, or saving the old data fails, initial data is prepared, `LoadStatus` becomes `RecoveryPending`, and saving that model stops.
 - The file name, processing stage, and exception are logged to the Unity Console.
-- If you set a **Dialog Presenter** and call `await SavenManager.RecoverAsync()` after initialization, "Load again" and "Start over" are shown. "Load again" starts over from getting the old data. [When `InitializeAsync()` completes](../getting-started/#sync-and-async-initialization)
+- If you set a **Dialog Presenter** and call `await SavenManager.RecoverPendingLoadsAsync()` after initialization, "Load again" and "Start over" are shown. "Load again" starts over from getting the old data. [When `InitializeAsync()` completes](../getting-started/#sync-and-async-initialization)
 - With your own game screen, pass the choice with `SavenManager.RecoverLoadAsync<T>()`. [Showing your own game screens](../dialogs/#showing-your-own-game-screens)
 
 ## Notes

@@ -323,7 +323,7 @@ namespace Saven.Tests
                 Assert.That(state.Model.Coins, Is.EqualTo(3));
                 UnityEngine.Object.FindFirstObjectByType<SavenLifecycle>().SendMessage("Update");
                 Assert.That(presenter.Calls, Is.Zero);
-                var recovery = SavenManager.RecoverAsync();
+                var recovery = SavenManager.RecoverPendingLoadsAsync();
                 Assert.That(presenter.Calls, Is.EqualTo(1));
                 Assert.That(File.ReadAllBytes(sourcePath), Is.EqualTo(original));
                 var reloaded = new TaskCompletionSource<bool>();

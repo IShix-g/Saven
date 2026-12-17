@@ -19,13 +19,13 @@ Saven の初期化では、ファイルの読み込みと自動復旧を行い�
 
 | シーン | 行うこと |
 | --- | --- |
-| `Loading` | `InitializeAsync()` で初期化し、必要なら `RecoverAsync()` で復旧も待ってから `Game` を読み込む |
+| `Loading` | `InitializeAsync()` で初期化し、`RecoverPendingLoadsAsync()` で復旧待ちのセーブを解決してから `Game` を読み込む |
 | `Game` | コンテナで、読み込み済みの `SaveState<T>` を登録する |
 
 ```mermaid
 flowchart LR
     subgraph LoadingScene["Loading（起動シーン）"]
-        Init["InitializeAsync()"] --> Recover["RecoverAsync()<br>復旧ダイアログを使う場合"]
+        Init["InitializeAsync()"] --> Recover["RecoverPendingLoadsAsync()<br>復旧待ちがあればダイアログを表示"]
     end
     subgraph GameScene["Game"]
         Build["コンテナを<br>組み立てる<br>Awake()"] --> Register["SaveState を登録して注入"]
@@ -109,8 +109,8 @@ public sealed class LoadObject : MonoBehaviour
         try
         {
             await SavenManager.InitializeAsync(GameSaves.Configuration);
-            // 復旧ダイアログを使う場合は、ここで復旧も待つ
-            // await SavenManager.RecoverAsync();
+            // 自動復旧できなかったセーブがあるときだけ、復旧ダイアログを表示して解決を待つ
+            await SavenManager.RecoverPendingLoadsAsync();
             await SceneManager.LoadSceneAsync("Game");
         }
         catch (Exception error)
@@ -121,7 +121,7 @@ public sealed class LoadObject : MonoBehaviour
 }
 ```
 
-自動復旧できない場合も、初期化は初期データで完了します。[復旧ダイアログ](../dialogs/) を使うには **Dialog Presenter** を設定し、上のコメントを外して `RecoverAsync()` の完了も待ちます。ロード画面を表示したまま移る方法は [起動シーンで復旧を待つ](../getting-started/#起動シーンで復旧を待つ) を参照してください。
+自動復旧できない場合も、初期化は初期データで完了します。`RecoverPendingLoadsAsync()` は、そのようなセーブが残っているときだけ [復旧ダイアログ](../dialogs/) を表示し、すべて解決するまで待ちます。復旧待ちがなければすぐに完了します。**Dialog Presenter** が未設定だと例外が発生するため、設定アセットの初期値（UI Toolkit Prefab）のままにしておきます。ロード画面を表示したまま移る方法は [起動シーンで復旧を待つ](../getting-started/#起動シーンで復旧を待つ) を参照してください。
 
 ## VContainer
 
@@ -243,7 +243,7 @@ static void InitializeForDirectPlay()
 
 すべてのシーンに置く `AppBootstrapper` で、起動シーンの処理と直接 Play の処理をまとめることもできます。コードと置き方は [すべてのシーンに AppBootstrapper を置く](../getting-started/#editor-でゲームシーンから直接-play-する) を参照してください。DI と組み合わせる場合は、次の 2 点を変更します。
 
-- **登録と初期化**: `RegisterSaves()` を呼ばず、`InitializeAsync(GameSaves.Configuration)` と `Initialize(GameSaves.Configuration)` を使います。**Dialog Presenter** を設定していない場合は `RecoverAsync()` を外します。
+- **登録と初期化**: `RegisterSaves()` を呼ばず、`InitializeAsync(GameSaves.Configuration)` と `Initialize(GameSaves.Configuration)` を使います。**Dialog Presenter** を設定していない場合は `RecoverPendingLoadsAsync()` を外します。
 - **実行順**: `AppBootstrapper` の `Awake()` は、コンテナより先に実行する必要があります。`DefaultExecutionOrder` は、使うコンテナの値（VContainer は `-5000`、Reflex は `-1,000,000,000`）より小さくしてください。getting-started のコードの値は、どちらよりも小さくしてあります。
 
 `AppBootstrapper` を置き忘れたシーンを Editor から直接 Play すると、コンテナの `GetInitializedService()` が例外を出すので、すぐに気づけます。

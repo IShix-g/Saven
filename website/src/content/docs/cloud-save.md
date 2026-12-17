@@ -60,10 +60,10 @@ if (cloudBinary != null && SavenManager.GetCloudSyncStatus<PlayerProgress>(cloud
     await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(cloudBinary);
 }
 
-await SavenManager.RecoverAsync(); // Set up a Dialog Presenter beforehand
+await SavenManager.RecoverPendingLoadsAsync(); // Set up a Dialog Presenter beforehand
 ```
 
-When handling multiple types, try restoring each one before calling the dialog. `RecoverAsync()` shows only the unresolved types. On a network or restore error, your game chooses whether to retry or proceed to the standard recovery. Distinguish a network failure from the cloud having no data, and start a new game only on the player's explicit choice. [Standard dialog settings](../dialogs/#enabling-dialogs)
+When handling multiple types, try restoring each one before calling the dialog. `RecoverPendingLoadsAsync()` shows only the unresolved types. On a network or restore error, your game chooses whether to retry or proceed to the standard recovery. Distinguish a network failure from the cloud having no data, and start a new game only on the player's explicit choice. [Standard dialog settings](../dialogs/#enabling-dialogs)
 
 ## Checking sync with test data
 

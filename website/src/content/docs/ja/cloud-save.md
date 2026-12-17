@@ -60,10 +60,10 @@ if (cloudBinary != null && SavenManager.GetCloudSyncStatus<PlayerProgress>(cloud
     await SavenManager.RestoreFromCloudBinaryAsync<PlayerProgress>(cloudBinary);
 }
 
-await SavenManager.RecoverAsync(); // Dialog Presenter を設定しておく
+await SavenManager.RecoverPendingLoadsAsync(); // Dialog Presenter を設定しておく
 ```
 
-複数の型を扱う場合は、ダイアログを呼ぶ前に対象ごとの復元を試します。`RecoverAsync()` は未解決の型だけを表示します。通信エラーや復元エラーの場合は、ゲーム側で再試行するか、標準復旧に進むかを選びます。通信失敗とクラウドにデータがない場合を区別し、新規開始はプレイヤーの明示的な選択で行います。[標準ダイアログの設定](../dialogs/#使えるようにする)
+複数の型を扱う場合は、ダイアログを呼ぶ前に対象ごとの復元を試します。`RecoverPendingLoadsAsync()` は未解決の型だけを表示します。通信エラーや復元エラーの場合は、ゲーム側で再試行するか、標準復旧に進むかを選びます。通信失敗とクラウドにデータがない場合を区別し、新規開始はプレイヤーの明示的な選択で行います。[標準ダイアログの設定](../dialogs/#使えるようにする)
 
 ## テスト用データで同期を確認する
 

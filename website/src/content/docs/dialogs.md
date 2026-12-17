@@ -13,7 +13,7 @@ If you created settings with **Create Settings**, **UI Toolkit Prefab** is alrea
 3. Choose **Canvas Prefab** or **UI Toolkit Prefab** in **Dialog Presenter**.
 4. Check that assets are assigned to **Prefab** and **Dialog Texts**. The standard text is **DefaultDialogTexts**.
 
-`Initialize()` and `InitializeAsync()` complete after loading and automatic recovery. To show the standard recovery screen for loading, call `await SavenManager.RecoverAsync()` after initialization. It works with both **Saven Default** and **Game Managed**, and requires a **Dialog Presenter** to be set.
+`Initialize()` and `InitializeAsync()` complete after loading and automatic recovery. To show the standard recovery screen for loading, call `await SavenManager.RecoverPendingLoadsAsync()` after initialization. It works with both **Saven Default** and **Game Managed**, and requires a **Dialog Presenter** to be set.
 
 In the [example settings window](../settings/#settings-window), **UI Toolkit Prefab** is selected under **Dialogs** at the bottom. To just try the display, use [Dialog Test](#checking-the-display).
 
@@ -27,7 +27,7 @@ In the [example settings window](../settings/#settings-window), **UI Toolkit Pre
 | Not enough storage while saving | Not enough storage to save | Save again |
 | Can't write anywhere | Couldn't save | Save again |
 | The retry also failed | A choice is added to the same dialog | Save again / Continue without saving |
-| A save couldn't be recovered automatically and `RecoverAsync()` was called | Couldn't load your save | Load again / Start over |
+| A save couldn't be recovered automatically and `RecoverPendingLoadsAsync()` was called | Couldn't load your save | Load again / Start over |
 
 ![Dialog shown when a save couldn't be recovered](../../assets/images/dialog-recovery.webp)
 
@@ -37,11 +37,11 @@ In the [example settings window](../settings/#settings-window), **UI Toolkit Pre
 
 Initial data is prepared for a save that couldn't be loaded, and its `LoadStatus` becomes `RecoveryPending`. The corrupted file is not overwritten, and saving, resetting, and saving everything are stopped for that model until recovery completes.
 
-Call `await SavenManager.RecoverAsync()` on the main thread after initialization. It completes immediately if nothing is waiting for recovery; otherwise it waits until everything is resolved. Calling it more than once waits for the same operation in progress. If no presenter is set, it throws `InvalidOperationException` whether or not anything is waiting for recovery. [Restoring from the cloud first](../cloud-save/#restoring-saves-that-failed-to-load)
+Call `await SavenManager.RecoverPendingLoadsAsync()` on the main thread after initialization. It completes immediately if nothing is waiting for recovery; otherwise it waits until everything is resolved. Calling it more than once waits for the same operation in progress. If no presenter is set, it throws `InvalidOperationException` whether or not anything is waiting for recovery. `RecoverAsync()` from 1.0.0 is the obsolete name for the same method. [Restoring from the cloud first](../cloud-save/#restoring-saves-that-failed-to-load)
 
 - **Load again** — Retries loading on the spot. While it fails and recovery is still pending, it waits for the next choice.
 - **Start over** — Moves the original files to `CorruptSaves/<ID>/` and then creates a new save with initial data. As a result, `GetState<T>().LoadStatus` becomes `DefaultedAfterInvalidData`.
-- If moving or writing the files fails, an error is returned and the protection continues. Fix the problem and call `RecoverAsync()` again.
+- If moving or writing the files fails, an error is returned and the protection continues. Fix the problem and call `RecoverPendingLoadsAsync()` again.
 - When recovery replaces `Model`, `SaveState<T>.Reloaded` is called.
 
 ## When a save fails during play

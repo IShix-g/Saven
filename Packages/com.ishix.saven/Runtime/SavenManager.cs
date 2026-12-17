@@ -136,12 +136,12 @@ namespace Saven
 
         /// <summary>Applies the configuration and loads the registered saves.</summary>
         /// <remarks>Loads and automatically recovers what it can. Saves awaiting a choice expose defaults
-        /// and remain protected. Call <see cref="RecoverAsync"/> to show standard recovery.</remarks>
+        /// and remain protected. Call <see cref="RecoverPendingLoadsAsync"/> to show standard recovery.</remarks>
         public static void Initialize(SavenConfiguration configuration)
             => InitializeCoreAsync(useAsync: false, () => ApplyConfiguration(configuration, synchronous: true)).GetAwaiter().GetResult();
 
         /// <summary>Applies the configuration and asynchronously loads registered saves on startup.</summary>
-        /// <remarks>Completes after loading and automatic recovery. Call <see cref="RecoverAsync"/>
+        /// <remarks>Completes after loading and automatic recovery. Call <see cref="RecoverPendingLoadsAsync"/>
         /// to show standard recovery for any remaining saves.</remarks>
         public static Task InitializeAsync(SavenConfiguration configuration)
             => InitializeCoreAsync(useAsync: true, () => ApplyConfiguration(configuration));
@@ -156,11 +156,11 @@ namespace Saven
 
         /// <summary>Synchronously loads registered saves and makes their states available for DI.</summary>
         /// <remarks>Loads and automatically recovers what it can. Saves awaiting a choice expose defaults
-        /// and remain protected. Call <see cref="RecoverAsync"/> to show standard recovery.</remarks>
+        /// and remain protected. Call <see cref="RecoverPendingLoadsAsync"/> to show standard recovery.</remarks>
         public static void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
 
         /// <summary>Loads registered saves. Call and await from the Unity main thread before accessing models.</summary>
-        /// <remarks>Completes after loading and automatic recovery. Call <see cref="RecoverAsync"/>
+        /// <remarks>Completes after loading and automatic recovery. Call <see cref="RecoverPendingLoadsAsync"/>
         /// to show standard recovery for any remaining saves.</remarks>
         public static Task InitializeAsync() => InitializeCoreAsync(useAsync: true);
 
@@ -169,13 +169,18 @@ namespace Saven
         /// Dialog Presenter is required, including when there are no pending saves. Concurrent calls share the
         /// recovery task. Destroying the Saven lifecycle cancels the task.</remarks>
         /// <exception cref="InvalidOperationException">Initialization or the Dialog Presenter is unavailable.</exception>
-        public static Task RecoverAsync()
+        public static Task RecoverPendingLoadsAsync()
         {
             if (!s_initialization.Task.IsCompletedSuccessfully || s_lifecycle == null)
                 throw new InvalidOperationException("Initialize SavenManager before starting standard load recovery.");
 
-            return s_lifecycle.RecoverAsync(GetSettings());
+            return s_lifecycle.RecoverPendingLoadsAsync(GetSettings());
         }
+
+        /// <summary>Obsolete. Use <see cref="RecoverPendingLoadsAsync"/>, which behaves the same.</summary>
+        /// <exception cref="InvalidOperationException">Initialization or the Dialog Presenter is unavailable.</exception>
+        [Obsolete("Use SavenManager.RecoverPendingLoadsAsync() instead.")]
+        public static Task RecoverAsync() => RecoverPendingLoadsAsync();
 
         /// <summary>Initializes, then handles recovery choices in Game Managed mode.
         /// WhenInitializedAsync and model access are available before the first choice.</summary>

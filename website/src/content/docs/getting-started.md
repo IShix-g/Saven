@@ -47,7 +47,7 @@ The first time, the volume is `0.8`; on the next launch after the save completes
 
 - If there is no save, a default model is created. To specify initial values, like the volume here, pass a factory function to `Register`.
 - The default save location is `Application.persistentDataPath/Saven/<file name>`. Register each type only once, and use a different file name for each type. Keep registration in one place at startup so it is not repeated every time a scene is reopened.
-- **When a save can't be loaded** — A model that couldn't be loaded even from backups starts with initial data, and saving it stops to protect the original file. To let the player choose "Load again" or "Start over", call `RecoverAsync()` after initialization. [When a save is corrupted](#when-a-save-is-corrupted)
+- **When a save can't be loaded** — A model that couldn't be loaded even from backups starts with initial data, and saving it stops to protect the original file. To let the player choose "Load again" or "Start over", call `RecoverPendingLoadsAsync()` after initialization. [When a save is corrupted](#when-a-save-is-corrupted)
 - When a model is replaced by a reset, recovery, or cloud restore, get it again with `Get<T>()`.
 
 ## Adding post-load initialization to models
@@ -230,7 +230,7 @@ For a save that can't be loaded or recovered from a backup, initial data is prep
 | `GetState<T>().PendingLoadError` | Why it could not be loaded |
 | `HasPendingLoadRecovery` | `true` if at least one model is waiting for recovery |
 
-If you set a **Dialog Presenter** and call `await SavenManager.RecoverAsync()`, "Load again" and "Start over" are shown. You can call it with either **Recovery Dialog Mode**. If no presenter is set, `RecoverAsync()` throws `InvalidOperationException`, and the initialized models and their protection are kept. [Standard dialog settings](../dialogs/#enabling-dialogs) · [Showing your own game screens](../dialogs/#showing-your-own-game-screens)
+If you set a **Dialog Presenter** and call `await SavenManager.RecoverPendingLoadsAsync()`, "Load again" and "Start over" are shown. You can call it with either **Recovery Dialog Mode**. If no presenter is set, `RecoverPendingLoadsAsync()` throws `InvalidOperationException`, and the initialized models and their protection are kept. [Standard dialog settings](../dialogs/#enabling-dialogs) · [Showing your own game screens](../dialogs/#showing-your-own-game-screens)
 
 When recovery replaces `Model`, `GetState<T>().Reloaded` is called. Screens that hold the model should get it again here.
 
@@ -308,7 +308,7 @@ To receive a callback, use `SavenManager.OnInitialized(callback)`. Dispose the r
 
 If initialization fails, the same exception is passed to those waiting on `WhenInitializedAsync()`.
 
-**Neither method waits for the player's choice in the recovery dialog.** When using the standard dialog, also wait for `RecoverAsync()` to complete after initialization.
+**Neither method waits for the player's choice in the recovery dialog.** When using the standard dialog, also wait for `RecoverPendingLoadsAsync()` to complete after initialization.
 
 ## Using the recovery dialog in a single-scene game
 
@@ -320,7 +320,7 @@ sequenceDiagram
     participant Saven as SavenManager
     participant Player as Player
     participant Level as LevelDisplay
-    Startup->>Saven: Awake(): initialize and RecoverAsync()
+    Startup->>Saven: Awake(): initialize and RecoverPendingLoadsAsync()
     Saven->>Player: Show the recovery dialog
     Level->>Saven: Start(): Get() without waiting
     Saven-->>Level: Shows the initial data (Level 1) by mistake
@@ -359,7 +359,7 @@ public sealed class SaveStartup : MonoBehaviour
             await SavenManager.InitializeAsync();
         }
 
-        await SavenManager.RecoverAsync();
+        await SavenManager.RecoverPendingLoadsAsync();
     }
 }
 ```
@@ -398,7 +398,7 @@ Call the first scene to open `Loading` and the scene where the game is played `G
 ```mermaid
 flowchart LR
     subgraph LoadingScene["Loading (startup scene)"]
-        Init["InitializeAsync()"] --> Recover["RecoverAsync()"]
+        Init["InitializeAsync()"] --> Recover["RecoverPendingLoadsAsync()"]
     end
     subgraph GameScene["Game"]
         Use["Use save data<br>from Awake()"]
@@ -414,17 +414,17 @@ The dotted line is the path when you press Play directly from `Game` in the Edit
 ```csharp
 await SavenManager.InitializeAsync();
 // If you use cloud integration, try restoring here.
-await SavenManager.RecoverAsync();
+await SavenManager.RecoverPendingLoadsAsync();
 ```
 
-`RecoverAsync()` completes immediately if no save is waiting for recovery. If any are, it waits until all of them are resolved.
+`RecoverPendingLoadsAsync()` completes immediately if no save is waiting for recovery. If any are, it waits until all of them are resolved.
 
 <details>
 <summary>View sample code (move to the game scene while keeping the loading screen shown)</summary>
 
 1. Prepare `PlayerProgress` from the [Quick start](../#quick-start), and add `Loading` and then `Game` to the scene list in the build settings. Remove `SaveExample`, and `SaveStartup` and `LevelDisplay` from the previous example, from `Game`.
 2. Create an empty GameObject at the root of the `Loading` scene and attach the following `LoadObject.cs`. Put a Canvas for the loading screen under it as a child, and set its **Render Mode** to **Screen Space - Overlay**.
-3. Set the **Dialog Presenter** by following the steps for the [standard recovery dialog](../dialogs/#enabling-dialogs). In this example, the game waits in `RecoverAsync()` until all recovery is finished before moving to the game scene. Make sure the loading screen does not get in the way of showing or using the dialog.
+3. Set the **Dialog Presenter** by following the steps for the [standard recovery dialog](../dialogs/#enabling-dialogs). In this example, the game waits in `RecoverPendingLoadsAsync()` until all recovery is finished before moving to the game scene. Make sure the loading screen does not get in the way of showing or using the dialog.
 
 ```csharp
 using Saven;
@@ -452,7 +452,7 @@ public sealed class LoadObject : MonoBehaviour
 
         RegisterSaves();
         await SavenManager.InitializeAsync();
-        await SavenManager.RecoverAsync();
+        await SavenManager.RecoverPendingLoadsAsync();
 
         await SceneManager.LoadSceneAsync("Game", LoadSceneMode.Single);
 
@@ -580,7 +580,7 @@ public sealed class AppBootstrapper : MonoBehaviour
         {
             RegisterSaves();
             await SavenManager.InitializeAsync();
-            await SavenManager.RecoverAsync();
+            await SavenManager.RecoverPendingLoadsAsync();
             // Also wait here for other one-time initialization, such as shared plugins
             await SceneManager.LoadSceneAsync("Game");
         }

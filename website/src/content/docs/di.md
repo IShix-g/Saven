@@ -19,13 +19,13 @@ Therefore, the basic approach is to **finish Saven's initialization in a startup
 
 | Scene | What it does |
 | --- | --- |
-| `Loading` | Initializes with `InitializeAsync()`, waits for recovery with `RecoverAsync()` if needed, then loads `Game` |
+| `Loading` | Initializes with `InitializeAsync()`, resolves saves awaiting recovery with `RecoverPendingLoadsAsync()`, then loads `Game` |
 | `Game` | Registers the loaded `SaveState<T>` with the container |
 
 ```mermaid
 flowchart LR
     subgraph LoadingScene["Loading (startup scene)"]
-        Init["InitializeAsync()"] --> Recover["RecoverAsync()<br>When using the recovery dialog"]
+        Init["InitializeAsync()"] --> Recover["RecoverPendingLoadsAsync()<br>Shows a dialog only if recovery is pending"]
     end
     subgraph GameScene["Game"]
         Build["Build the container<br>Awake()"] --> Register["Register and inject SaveState"]
@@ -109,8 +109,8 @@ public sealed class LoadObject : MonoBehaviour
         try
         {
             await SavenManager.InitializeAsync(GameSaves.Configuration);
-            // When using the recovery dialog, also wait for recovery here
-            // await SavenManager.RecoverAsync();
+            // Shows the recovery dialog and waits only when a save couldn't be recovered automatically
+            await SavenManager.RecoverPendingLoadsAsync();
             await SceneManager.LoadSceneAsync("Game");
         }
         catch (Exception error)
@@ -121,7 +121,7 @@ public sealed class LoadObject : MonoBehaviour
 }
 ```
 
-Even when automatic recovery isn't possible, initialization completes with initial data. To use the [recovery dialog](../dialogs/), set a **Dialog Presenter**, uncomment the line above, and also wait for `RecoverAsync()` to complete. For moving to the next scene while keeping the loading screen shown, see [Waiting for recovery in a startup scene](../getting-started/#waiting-for-recovery-in-a-startup-scene).
+Even when automatic recovery isn't possible, initialization completes with initial data. `RecoverPendingLoadsAsync()` shows the [recovery dialog](../dialogs/) only when such saves remain, and waits until all of them are resolved. If nothing is waiting for recovery, it completes immediately. It throws if no **Dialog Presenter** is set, so keep the settings asset's default (UI Toolkit Prefab). For moving to the next scene while keeping the loading screen shown, see [Waiting for recovery in a startup scene](../getting-started/#waiting-for-recovery-in-a-startup-scene).
 
 ## VContainer
 
@@ -243,7 +243,7 @@ If you register an [async Importer](../importer/), the sync `Initialize()` throw
 
 You can also combine the startup scene flow and direct Play with an `AppBootstrapper` placed in every scene. For the code and how to place it, see [Place an AppBootstrapper in every scene](../getting-started/#playing-directly-from-a-game-scene-in-the-editor). When combining it with DI, change these two points.
 
-- **Registration and initialization**: Don't call `RegisterSaves()`; use `InitializeAsync(GameSaves.Configuration)` and `Initialize(GameSaves.Configuration)`. If you haven't set a **Dialog Presenter**, remove `RecoverAsync()`.
+- **Registration and initialization**: Don't call `RegisterSaves()`; use `InitializeAsync(GameSaves.Configuration)` and `Initialize(GameSaves.Configuration)`. If you haven't set a **Dialog Presenter**, remove `RecoverPendingLoadsAsync()`.
 - **Execution order**: `AppBootstrapper`'s `Awake()` must run before the container. Make `DefaultExecutionOrder` smaller than the value of the container you use (`-5000` for VContainer, `-1,000,000,000` for Reflex). The value in the getting-started code is smaller than both.
 
 If you press Play directly in the Editor on a scene where you forgot to place `AppBootstrapper`, the container's `GetInitializedService()` throws an exception, so you notice right away.

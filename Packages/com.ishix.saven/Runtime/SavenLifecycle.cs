@@ -27,10 +27,10 @@ namespace Saven
 
         internal CancellationToken LoadRecoveryCancellation => _loadRecoveryCancellation.Token;
 
-        internal Task RecoverAsync(SavenSettings settings)
+        internal Task RecoverPendingLoadsAsync(SavenSettings settings)
         {
             if (settings.DialogPresenter is not { } presenter)
-                throw new InvalidOperationException("Select a Dialog Presenter in Saven Settings before calling SavenManager.RecoverAsync().");
+                throw new InvalidOperationException("Select a Dialog Presenter in Saven Settings before calling SavenManager.RecoverPendingLoadsAsync().");
             if (_saves == null)
                 throw new InvalidOperationException("Initialize SavenManager before starting standard load recovery.");
 

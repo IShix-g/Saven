@@ -47,7 +47,7 @@ void Start()
 
 - セーブがなければ既定のモデルを作ります。音量のように初期値を指定するには、`Register` に生成関数を渡します。
 - 既定の保存先は `Application.persistentDataPath/Saven/<ファイル名>` です。同じ型は 1 回だけ登録し、型ごとに別のファイル名を使います。シーンを開き直すたびに再登録しないよう、登録処理は起動時の 1 か所にまとめます。
-- **セーブを読めなかったとき** — バックアップからも読み込めなかったモデルは初期データで始まり、元のファイルを守るため保存が止まります。プレイヤーに「もう一度読み込む」「はじめから遊ぶ」を選んでもらうには、初期化の後に `RecoverAsync()` を呼びます。[セーブが壊れていたとき](#セーブが壊れていたとき)
+- **セーブを読めなかったとき** — バックアップからも読み込めなかったモデルは初期データで始まり、元のファイルを守るため保存が止まります。プレイヤーに「もう一度読み込む」「はじめから遊ぶ」を選んでもらうには、初期化の後に `RecoverPendingLoadsAsync()` を呼びます。[セーブが壊れていたとき](#セーブが壊れていたとき)
 - リセット・復旧・クラウド復元でモデルが差し替わったら、`Get<T>()` で取得し直します。
 
 ## モデルに読み込み後の初期化を追加する
@@ -230,7 +230,7 @@ Debug.Log($"リセット後のレベル {resetProgress.Level}");
 | `GetState<T>().PendingLoadError` | 読み込めなかった理由 |
 | `HasPendingLoadRecovery` | 復旧待ちのモデルが 1 つでもあれば `true` |
 
-**Dialog Presenter** を設定して `await SavenManager.RecoverAsync()` を呼ぶと、「もう一度読み込む」「はじめから遊ぶ」を表示します。両方の **Recovery Dialog Mode** で呼べます。Presenter が未設定の場合、`RecoverAsync()` は `InvalidOperationException` を投げ、初期化済みのモデルと保護は維持されます。[標準ダイアログの設定](../dialogs/#使えるようにする) · [ゲーム独自の画面を出す](../dialogs/#ゲーム独自の画面を出す)
+**Dialog Presenter** を設定して `await SavenManager.RecoverPendingLoadsAsync()` を呼ぶと、「もう一度読み込む」「はじめから遊ぶ」を表示します。両方の **Recovery Dialog Mode** で呼べます。Presenter が未設定の場合、`RecoverPendingLoadsAsync()` は `InvalidOperationException` を投げ、初期化済みのモデルと保護は維持されます。[標準ダイアログの設定](../dialogs/#使えるようにする) · [ゲーム独自の画面を出す](../dialogs/#ゲーム独自の画面を出す)
 
 復旧で `Model` が差し替わると `GetState<T>().Reloaded` が呼ばれます。モデルを保持している画面は、ここで取得し直してください。
 
@@ -308,7 +308,7 @@ var progress = SavenManager.Get<PlayerProgress>();
 
 初期化に失敗すると、`WhenInitializedAsync()` を待っている側にも同じ例外が伝わります。
 
-**どちらの方法も、復旧ダイアログでのプレイヤーの選択は待ちません。** 標準ダイアログを使う場合は、初期化に続けて `RecoverAsync()` の完了も待ちます。
+**どちらの方法も、復旧ダイアログでのプレイヤーの選択は待ちません。** 標準ダイアログを使う場合は、初期化に続けて `RecoverPendingLoadsAsync()` の完了も待ちます。
 
 ## シーンが 1 つのゲームで復旧ダイアログを使いたい場合
 
@@ -320,7 +320,7 @@ sequenceDiagram
     participant Saven as SavenManager
     participant Player as プレイヤー
     participant Level as LevelDisplay
-    Startup->>Saven: Awake(): 初期化と RecoverAsync()
+    Startup->>Saven: Awake(): 初期化と RecoverPendingLoadsAsync()
     Saven->>Player: 復旧ダイアログを表示
     Level->>Saven: Start(): 待たずに Get()
     Saven-->>Level: 初期データ（レベル 1）を表示してしまう
@@ -359,7 +359,7 @@ public sealed class SaveStartup : MonoBehaviour
             await SavenManager.InitializeAsync();
         }
 
-        await SavenManager.RecoverAsync();
+        await SavenManager.RecoverPendingLoadsAsync();
     }
 }
 ```
@@ -398,7 +398,7 @@ public sealed class LevelDisplay : MonoBehaviour
 ```mermaid
 flowchart LR
     subgraph LoadingScene["Loading（起動シーン）"]
-        Init["InitializeAsync()"] --> Recover["RecoverAsync()"]
+        Init["InitializeAsync()"] --> Recover["RecoverPendingLoadsAsync()"]
     end
     subgraph GameScene["Game"]
         Use["Awake() から<br>セーブデータを<br>使う"]
@@ -414,17 +414,17 @@ flowchart LR
 ```csharp
 await SavenManager.InitializeAsync();
 // クラウド連携がある場合は、ここで復元を試す。
-await SavenManager.RecoverAsync();
+await SavenManager.RecoverPendingLoadsAsync();
 ```
 
-`RecoverAsync()` は復旧待ちのセーブがなければすぐに完了します。復旧待ちがあれば、すべて解決するまで待ちます。
+`RecoverPendingLoadsAsync()` は復旧待ちのセーブがなければすぐに完了します。復旧待ちがあれば、すべて解決するまで待ちます。
 
 <details>
 <summary>サンプルコードを見る（ロード画面を表示したままゲームシーンに移る）</summary>
 
 1. [クイックスタート](../#クイックスタート)の `PlayerProgress` を用意し、ビルドのシーンリストに `Loading`、`Game` の順に追加します。`Game` からは `SaveExample` や、先ほどの例の `SaveStartup` と `LevelDisplay` を外します。
 2. `Loading` シーンのルートに空の GameObject を作り、次の `LoadObject.cs` をアタッチします。子にロード画面用の Canvas を置き、**Render Mode** を **Screen Space - Overlay** にします。
-3. [標準の復旧ダイアログ](../dialogs/#使えるようにする)の手順で **Dialog Presenter** を設定します。この例では `RecoverAsync()` ですべての復旧が終わるまで待ってから、ゲームシーンに進みます。ロード画面がダイアログの表示や操作を妨げないようにしてください。
+3. [標準の復旧ダイアログ](../dialogs/#使えるようにする)の手順で **Dialog Presenter** を設定します。この例では `RecoverPendingLoadsAsync()` ですべての復旧が終わるまで待ってから、ゲームシーンに進みます。ロード画面がダイアログの表示や操作を妨げないようにしてください。
 
 ```csharp
 using Saven;
@@ -452,7 +452,7 @@ public sealed class LoadObject : MonoBehaviour
 
         RegisterSaves();
         await SavenManager.InitializeAsync();
-        await SavenManager.RecoverAsync();
+        await SavenManager.RecoverPendingLoadsAsync();
 
         await SceneManager.LoadSceneAsync("Game", LoadSceneMode.Single);
 
@@ -580,7 +580,7 @@ public sealed class AppBootstrapper : MonoBehaviour
         {
             RegisterSaves();
             await SavenManager.InitializeAsync();
-            await SavenManager.RecoverAsync();
+            await SavenManager.RecoverPendingLoadsAsync();
             // 共有プラグインなど、ゲーム全体で一度だけ必要な初期化もここで待つ
             await SceneManager.LoadSceneAsync("Game");
         }

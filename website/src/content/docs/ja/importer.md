@@ -113,7 +113,7 @@ flowchart LR
     importer -->|モデルを返した| imported["Saven 形式で保存<br/>LoadStatus: Imported"]
     importer -->|null を返した| create["通常の新規作成"]
     importer -->|読み込み・変換・保存に失敗| pending["初期データを用意<br/>LoadStatus: RecoveryPending<br/>保存を停止"]
-    pending -->|"RecoverAsync() で<br/>「もう一度読み込む」"| load
+    pending -->|"RecoverPendingLoadsAsync() で<br/>「もう一度読み込む」"| load
 ```
 
 1. Saven はまず、本体・バックアップ・復旧できる一時ファイルを読み込みます。
@@ -126,7 +126,7 @@ flowchart LR
 
 - 旧データの読み込み・変換・保存に失敗すると、初期データを用意して `LoadStatus` が `RecoveryPending` になり、そのモデルの保存は止まります。
 - ファイル名・処理段階・例外を Unity Console に記録します。
-- **Dialog Presenter** を設定し、初期化後に `await SavenManager.RecoverAsync()` を呼ぶと、「もう一度読み込む」「はじめから遊ぶ」を表示します。「もう一度読み込む」では旧データの取得からやり直します。[`InitializeAsync()` の完了条件](../getting-started/#同期と非同期の初期化)
+- **Dialog Presenter** を設定し、初期化後に `await SavenManager.RecoverPendingLoadsAsync()` を呼ぶと、「もう一度読み込む」「はじめから遊ぶ」を表示します。「もう一度読み込む」では旧データの取得からやり直します。[`InitializeAsync()` の完了条件](../getting-started/#同期と非同期の初期化)
 - ゲーム独自の画面では `SavenManager.RecoverLoadAsync<T>()` で選択を渡します。[ゲーム独自の画面を出す](../dialogs/#ゲーム独自の画面を出す)
 
 ## 注意

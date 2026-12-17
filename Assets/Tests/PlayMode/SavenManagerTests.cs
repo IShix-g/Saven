@@ -661,7 +661,7 @@ namespace Saven.Tests
                 File.WriteAllBytes(firstPath, original);
                 File.WriteAllBytes(secondPath, original);
                 var loaded = SavenManager.WhenInitializedAsync();
-                LogAssert.Expect(LogType.Warning, new Regex(@"'first\.dat' is awaiting load recovery.*Saving this model is blocked.*SavenManager\.RecoverAsync\(\)"));
+                LogAssert.Expect(LogType.Warning, new Regex(@"'first\.dat' is awaiting load recovery.*Saving this model is blocked.*SavenManager\.RecoverPendingLoadsAsync\(\)"));
                 var initialize = InitializeTwoSaves(first, second, useAsync, useConfiguration);
                 yield return WaitForLoadRecoveryStep(() => initialize.IsCompleted, "Initialization waited for load recovery.");
                 initialize.GetAwaiter().GetResult();
@@ -676,8 +676,10 @@ namespace Saven.Tests
                 Assert.That(File.ReadAllBytes(firstPath), Is.EqualTo(original));
                 Assert.That(File.ReadAllBytes(secondPath), Is.EqualTo(original));
 
-                var recovery = SavenManager.RecoverAsync();
+                var recovery = SavenManager.RecoverPendingLoadsAsync();
+#pragma warning disable CS0618 // The obsolete name must keep sharing the same recovery task.
                 var secondCaller = SavenManager.RecoverAsync();
+#pragma warning restore CS0618
                 Assert.That(secondCaller, Is.SameAs(recovery));
                 Assert.That(presenter.Calls, Is.EqualTo(1));
                 Assert.That(recovery.IsCompleted, Is.False);
@@ -699,12 +701,12 @@ namespace Saven.Tests
 
                 presenter.Choose(startOver: true);
                 var callers = Task.WhenAll(recovery, secondCaller);
-                yield return WaitForLoadRecoveryStep(() => callers.IsCompleted, "RecoverAsync did not finish after recovery.");
+                yield return WaitForLoadRecoveryStep(() => callers.IsCompleted, "RecoverPendingLoadsAsync did not finish after recovery.");
                 callers.GetAwaiter().GetResult();
                 Assert.That(SavenManager.HasPendingLoadRecovery, Is.False);
                 Assert.That(SavenManager.GetState<Model>().LoadStatus, Is.EqualTo(SavenLoadStatus.DefaultedAfterInvalidData));
                 Assert.That(SavenManager.GetState<SecondModel>().LoadStatus, Is.EqualTo(SavenLoadStatus.DefaultedAfterInvalidData));
-                Assert.That(SavenManager.RecoverAsync().IsCompletedSuccessfully, Is.True);
+                Assert.That(SavenManager.RecoverPendingLoadsAsync().IsCompletedSuccessfully, Is.True);
                 Assert.That(presenter.Calls, Is.EqualTo(3));
             }
             finally
@@ -742,7 +744,7 @@ namespace Saven.Tests
                 Assert.That(SavenManager.Get<Model>().Level, Is.EqualTo(13));
                 Assert.That(SavenManager.GetState<SecondModel>().LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveredFromBackup));
                 Assert.That(SavenManager.Get<SecondModel>().Level, Is.EqualTo(14));
-                Assert.That(SavenManager.RecoverAsync().IsCompletedSuccessfully, Is.True);
+                Assert.That(SavenManager.RecoverPendingLoadsAsync().IsCompletedSuccessfully, Is.True);
                 await Task.Yield();
                 Assert.That(presenter.Calls, Is.Zero);
             }
@@ -779,7 +781,7 @@ namespace Saven.Tests
         [TestCase(true, SavenRecoveryDialogMode.SavenDefault)]
         [TestCase(false, SavenRecoveryDialogMode.GameManaged)]
         [TestCase(true, SavenRecoveryDialogMode.GameManaged)]
-        public async Task RecoverAsyncRequiresPresenterWithoutChangingTheLoadedState(bool damaged, SavenRecoveryDialogMode mode)
+        public async Task RecoverPendingLoadsAsyncRequiresPresenterWithoutChangingTheLoadedState(bool damaged, SavenRecoveryDialogMode mode)
         {
             var settings = UseRecoverySettings(null, mode);
             const string fileName = "progress.dat";
@@ -800,7 +802,7 @@ namespace Saven.Tests
                 var status = state.LoadStatus;
                 var pendingError = state.PendingLoadError;
 
-                var error = Assert.Throws<InvalidOperationException>(() => SavenManager.RecoverAsync());
+                var error = Assert.Throws<InvalidOperationException>(() => SavenManager.RecoverPendingLoadsAsync());
                 Assert.That(error.Message, Does.Contain("Dialog Presenter"));
                 Assert.That(SavenManager.WhenInitializedAsync().IsCompletedSuccessfully, Is.True);
                 Assert.That(SavenManager.Get<Model>(), Is.SameAs(model));
@@ -888,7 +890,7 @@ namespace Saven.Tests
                 Assert.That(File.ReadAllBytes(secondStore.FilePath), Is.EqualTo(original));
                 Assert.That(presenter.Calls, Is.Zero);
 
-                var recovery = SavenManager.RecoverAsync();
+                var recovery = SavenManager.RecoverPendingLoadsAsync();
                 Assert.That(presenter.Calls, Is.EqualTo(1));
                 Assert.That(recovery.IsCompleted, Is.False);
                 presenter.Choose(startOver: true);
@@ -940,8 +942,8 @@ namespace Saven.Tests
                 File.WriteAllBytes(secondStore.FilePath, original);
                 InitializeTwoSaves(first, second, useAsync: false, useConfiguration: false).GetAwaiter().GetResult();
 
-                var recovery = SavenManager.RecoverAsync();
-                var secondCaller = SavenManager.RecoverAsync();
+                var recovery = SavenManager.RecoverPendingLoadsAsync();
+                var secondCaller = SavenManager.RecoverPendingLoadsAsync();
                 Assert.That(secondCaller, Is.SameAs(recovery));
                 Assert.That(presenter.Calls, Is.EqualTo(1));
                 var dialogToken = presenter.LastCancellationToken;
@@ -966,7 +968,7 @@ namespace Saven.Tests
                     "External recovery did not release both callers before the old dialog answered.");
                 Assert.That(recovery.IsCompletedSuccessfully && secondCaller.IsCompletedSuccessfully, Is.True);
                 Assert.That(dialogToken.IsCancellationRequested, Is.True);
-                Assert.That(SavenManager.RecoverAsync().IsCompletedSuccessfully, Is.True);
+                Assert.That(SavenManager.RecoverPendingLoadsAsync().IsCompletedSuccessfully, Is.True);
 
                 var restoredFile = File.ReadAllBytes(firstStore.FilePath);
                 var newFile = File.ReadAllBytes(secondStore.FilePath);
@@ -1005,8 +1007,8 @@ namespace Saven.Tests
                 File.WriteAllBytes(path, original);
                 SavenManager.Register<Model>(fileName);
                 SavenManager.Initialize();
-                var first = SavenManager.RecoverAsync();
-                var second = SavenManager.RecoverAsync();
+                var first = SavenManager.RecoverPendingLoadsAsync();
+                var second = SavenManager.RecoverPendingLoadsAsync();
                 Assert.That(presenter.Calls, Is.EqualTo(1));
                 Assert.That(first.IsCompleted || second.IsCompleted, Is.False);
 

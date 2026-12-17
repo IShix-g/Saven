@@ -13,7 +13,7 @@ title: "保存できないときのダイアログ"
 3. **Dialog Presenter** で **Canvas Prefab** か **UI Toolkit Prefab** を選びます。
 4. **Prefab** と **Dialog Texts** にアセットが入っていることを確認します。標準の文言は **DefaultDialogTexts** です。
 
-`Initialize()` と `InitializeAsync()` は読み込みと自動復旧を終えると完了します。読み込みの標準復旧画面を表示するには、初期化後に `await SavenManager.RecoverAsync()` を呼びます。**Saven Default** と **Game Managed** の両方で使用でき、**Dialog Presenter** の設定が必要です。
+`Initialize()` と `InitializeAsync()` は読み込みと自動復旧を終えると完了します。読み込みの標準復旧画面を表示するには、初期化後に `await SavenManager.RecoverPendingLoadsAsync()` を呼びます。**Saven Default** と **Game Managed** の両方で使用でき、**Dialog Presenter** の設定が必要です。
 
 [設定画面の例](../settings/#設定画面) では下部の **Dialogs** に **UI Toolkit Prefab** を選んでいます。表示だけを試すには [Dialog Test](#表示を確認する) を使います。
 
@@ -27,7 +27,7 @@ title: "保存できないときのダイアログ"
 | 保存中に容量が足りない | 空き容量が足りず、セーブできませんでした | もう一度セーブ |
 | どこにも書き込めない | セーブできませんでした | もう一度セーブ |
 | 再試行にも失敗した | 同じダイアログに選択肢を追加 | もう一度セーブ / セーブせずに続ける |
-| 自動復旧できないセーブがあり、`RecoverAsync()` を呼んだ | セーブデータを読み込めませんでした | もう一度読み込む / はじめから遊ぶ |
+| 自動復旧できないセーブがあり、`RecoverPendingLoadsAsync()` を呼んだ | セーブデータを読み込めませんでした | もう一度読み込む / はじめから遊ぶ |
 
 ![復旧できなかったときのダイアログ](../../../assets/images/dialog-recovery.webp)
 
@@ -37,11 +37,11 @@ title: "保存できないときのダイアログ"
 
 読み込めなかったセーブには初期データを用意し、`LoadStatus` が `RecoveryPending` になります。壊れたファイルは上書きされず、そのモデルの保存・リセット・一括保存は、復旧が完了するまで止まります。
 
-初期化後のメインスレッドで `await SavenManager.RecoverAsync()` を呼んでください。復旧待ちがなければ即時に完了し、残っていればすべて解決するまで待ちます。複数回呼ぶと進行中の同じ処理を待ちます。Presenter が未設定なら、復旧待ちの有無にかかわらず `InvalidOperationException` が発生します。[先にクラウドから復元する方法](../cloud-save/#読み込みに失敗したセーブを復元する)
+初期化後のメインスレッドで `await SavenManager.RecoverPendingLoadsAsync()` を呼んでください。復旧待ちがなければ即時に完了し、残っていればすべて解決するまで待ちます。複数回呼ぶと進行中の同じ処理を待ちます。Presenter が未設定なら、復旧待ちの有無にかかわらず `InvalidOperationException` が発生します。1.0.0 の `RecoverAsync()` は同じ動作の旧名で、非推奨です。[先にクラウドから復元する方法](../cloud-save/#読み込みに失敗したセーブを復元する)
 
 - **もう一度読み込む** — その場で読み込みをやり直します。失敗して復旧待ちが続く間は、次の選択を待ちます。
 - **はじめから遊ぶ** — 元のファイルを `CorruptSaves/<ID>/` に移してから、初期データで新しいセーブを作ります。結果は `GetState<T>().LoadStatus` が `DefaultedAfterInvalidData` になります。
-- 退避や書き込みに失敗した場合はエラーが返り、保護は続きます。問題を解消して `RecoverAsync()` をもう一度呼べます。
+- 退避や書き込みに失敗した場合はエラーが返り、保護は続きます。問題を解消して `RecoverPendingLoadsAsync()` をもう一度呼べます。
 - 復旧で `Model` が差し替わると `SaveState<T>.Reloaded` が呼ばれます。
 
 ## プレイ中に保存できなかったとき

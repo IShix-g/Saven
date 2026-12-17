@@ -233,7 +233,7 @@ public static void Initialize(SavenConfiguration configuration)
 #### Remarks
 
 Loads and automatically recovers what it can. Saves awaiting a choice expose defaults
-    and remain protected. Call [`SavenManager.RecoverAsync`](../../core/savenmanager/#Saven_SavenManager_RecoverAsync) to show standard recovery.
+    and remain protected. Call [`SavenManager.RecoverPendingLoadsAsync`](../../core/savenmanager/#Saven_SavenManager_RecoverPendingLoadsAsync) to show standard recovery.
 
 ### <a id="Saven_SavenManager_Initialize"></a> Initialize\(\)
 
@@ -246,7 +246,7 @@ public static void Initialize()
 #### Remarks
 
 Loads and automatically recovers what it can. Saves awaiting a choice expose defaults
-    and remain protected. Call [`SavenManager.RecoverAsync`](../../core/savenmanager/#Saven_SavenManager_RecoverAsync) to show standard recovery.
+    and remain protected. Call [`SavenManager.RecoverPendingLoadsAsync`](../../core/savenmanager/#Saven_SavenManager_RecoverPendingLoadsAsync) to show standard recovery.
 
 ### <a id="Saven_SavenManager_InitializeAsync_Saven_SavenConfiguration_"></a> InitializeAsync\(SavenConfiguration\)
 
@@ -266,7 +266,7 @@ public static Task InitializeAsync(SavenConfiguration configuration)
 
 #### Remarks
 
-Completes after loading and automatic recovery. Call [`SavenManager.RecoverAsync`](../../core/savenmanager/#Saven_SavenManager_RecoverAsync)
+Completes after loading and automatic recovery. Call [`SavenManager.RecoverPendingLoadsAsync`](../../core/savenmanager/#Saven_SavenManager_RecoverPendingLoadsAsync)
     to show standard recovery for any remaining saves.
 
 ### <a id="Saven_SavenManager_InitializeAsync"></a> InitializeAsync\(\)
@@ -283,7 +283,7 @@ public static Task InitializeAsync()
 
 #### Remarks
 
-Completes after loading and automatic recovery. Call [`SavenManager.RecoverAsync`](../../core/savenmanager/#Saven_SavenManager_RecoverAsync)
+Completes after loading and automatic recovery. Call [`SavenManager.RecoverPendingLoadsAsync`](../../core/savenmanager/#Saven_SavenManager_RecoverPendingLoadsAsync)
     to show standard recovery for any remaining saves.
 
 ### <a id="Saven_SavenManager_InitializeAsyncWithRecovery_System_Func_System_Exception_System_Threading_Tasks_Task_Saven_SavenLoadRecoveryAction___Saven_SavenConfiguration_"></a> InitializeAsyncWithRecovery\(Func<Exception, Task<SavenLoadRecoveryAction\>\>, SavenConfiguration\)
@@ -384,21 +384,16 @@ Invalid or unsupported binaries report exceptions.
 
 ### <a id="Saven_SavenManager_RecoverAsync"></a> RecoverAsync\(\)
 
-Shows standard load recovery for the remaining saves and waits until they are all resolved.
+Obsolete. Use [`SavenManager.RecoverPendingLoadsAsync`](../../core/savenmanager/#Saven_SavenManager_RecoverPendingLoadsAsync), which behaves the same.
 
 ```csharp
+[Obsolete("Use SavenManager.RecoverPendingLoadsAsync() instead.")]
 public static Task RecoverAsync()
 ```
 
 #### Returns
 
  [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-#### Remarks
-
-Call on the Unity main thread after initialization, in either recovery mode. A configured
-    Dialog Presenter is required, including when there are no pending saves. Concurrent calls share the
-    recovery task. Destroying the Saven lifecycle cancels the task.
 
 #### Exceptions
 
@@ -427,6 +422,30 @@ True once recovery is complete. Inspect the state's PendingLoadError after a fai
 #### Type Parameters
 
 `T` 
+
+### <a id="Saven_SavenManager_RecoverPendingLoadsAsync"></a> RecoverPendingLoadsAsync\(\)
+
+Shows standard load recovery for the remaining saves and waits until they are all resolved.
+
+```csharp
+public static Task RecoverPendingLoadsAsync()
+```
+
+#### Returns
+
+ [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+#### Remarks
+
+Call on the Unity main thread after initialization, in either recovery mode. A configured
+    Dialog Presenter is required, including when there are no pending saves. Concurrent calls share the
+    recovery task. Destroying the Saven lifecycle cancels the task.
+
+#### Exceptions
+
+ [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception)
+
+Initialization or the Dialog Presenter is unavailable.
 
 ### <a id="Saven_SavenManager_Register__1_System_String_System_Int32_"></a> Register<T\>\(string, int\)
 

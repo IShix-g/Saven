@@ -14,7 +14,7 @@ The diagrams show the flow when using Saven's standard dialogs and pausing in-ga
 
 ## Loading at startup
 
-If the save can be loaded, the game starts with that progress. If there is no save, initial data is prepared. When a save that can't be loaded could not be recovered automatically, initial data is prepared, initialization completes, and saving that model is stopped until recovery is done. Your game can first try restoring from the cloud, or call `RecoverAsync()` to show the standard dialog for the remaining saves.
+If the save can be loaded, the game starts with that progress. If there is no save, initial data is prepared. When a save that can't be loaded could not be recovered automatically, initial data is prepared, initialization completes, and saving that model is stopped until recovery is done. Your game can first try restoring from the cloud, or call `RecoverPendingLoadsAsync()` to show the standard dialog for the remaining saves.
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ flowchart LR
     prepare -->|Failure| failed["Report the failure to create initial data to the game"]
     load -->|Can't recover| protected["Prepare initial data and protect the save"]
     protected -->|Restored from the cloud| ready
-    protected -->|The game calls RecoverAsync| dialog["Show a dialog<br/>Couldn't load your save"]
+    protected -->|The game calls RecoverPendingLoadsAsync| dialog["Show a dialog<br/>Couldn't load your save"]
     dialog --> reset_button[/"Player action<br/>Presses Start over"/]
     dialog --> retry_button[/"Player action<br/>Presses Load again"/]
     retry_button --> start
@@ -89,7 +89,7 @@ On Android and iOS, if **Show Startup Storage Warning** is on and a **Dialog Pre
 ### Settings in Unity
 
 - **Recovery Dialog Mode** in **Window → Saven → Settings → Dialogs** decides whether Saven shows the screen automatically when a save fails, or your game handles it.
-- The standard recovery for loading calls `RecoverAsync()` in either mode. With a **Dialog Presenter** set, it can be shown only for initialized saves that are still unresolved. Even without a presenter, the save stays protected until it is recovered. [Standard recovery screen](../dialogs/#when-a-save-couldnt-be-loaded-at-startup) · [Your own recovery screen](../dialogs/#showing-your-own-game-screens)
+- The standard recovery for loading calls `RecoverPendingLoadsAsync()` in either mode. With a **Dialog Presenter** set, it can be shown only for initialized saves that are still unresolved. Even without a presenter, the save stays protected until it is recovered. [Standard recovery screen](../dialogs/#when-a-save-couldnt-be-loaded-at-startup) · [Your own recovery screen](../dialogs/#showing-your-own-game-screens)
 - **Save Settings → Pause Time On Save Failure** turns pausing in-game time on or off. The diagrams show the default (on). Even when it is off, the dialogs and retries still work.
 - **Dialogs → Show Startup Storage Warning** turns the guidance at startup on or off. It is on by default and requires a **Dialog Presenter** to be shown. The default for **Save Settings → Startup Space** is 50 MB. Setting it to `0` also disables the guidance. If rewriting existing saves is expected to need more space than the setting, that amount is used as the threshold. In-game time and saving keep running while the guidance is shown.
 

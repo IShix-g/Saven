@@ -102,7 +102,7 @@ SavenManager.Initialize(configuration);
 ## When migration happens and failures
 
 - When the save is loaded, the old file stays as it is. It is rewritten with the new schema the next time you save.
-- If a conversion throws an exception or returns `null`, initial data is prepared and `LoadStatus` becomes `RecoveryPending`. The original save and backups are not overwritten. If you set a **Dialog Presenter** and call `RecoverAsync()` after initialization, the player can choose "Load again" or "Start over" in the [recovery dialog](../dialogs/#when-a-save-couldnt-be-loaded-at-startup).
+- If a conversion throws an exception or returns `null`, initial data is prepared and `LoadStatus` becomes `RecoveryPending`. The original save and backups are not overwritten. If you set a **Dialog Presenter** and call `RecoverPendingLoadsAsync()` after initialization, the player can choose "Load again" or "Start over" in the [recovery dialog](../dialogs/#when-a-save-couldnt-be-loaded-at-startup).
 - Saves with a registered migration are loaded on the thread that called initialization, not on a worker thread.
 
 When using `SaveStore` directly, call `store.RegisterMigration<ProgressV1, ProgressV2>(1, migrate)` before loading.
