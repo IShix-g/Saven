@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the website API reference from the Saven Runtime source with DocFX.
 
-Writes website/src/content/docs/api/** and website/src/content/docs/ja/api/index.md.
+Writes website/src/content/docs/api/**.
 Pages are grouped by Runtime source folder as listed in website/api-groups.json.
 
 Needs the .NET SDK and a Unity-generated Saven.csproj (open the project in Unity once):
@@ -184,21 +184,19 @@ def type_page(md_dir, stem, t, types):
     return "\n".join(front) + text
 
 
-def overview(types, ja):
+def overview(types):
     lines = [
         "---",
-        f"title: {'APIリファレンス' if ja else 'API Reference'}",
+        "title: API Reference",
         "sidebar:",
-        f"  label: {'概要' if ja else 'Overview'}",
+        "  label: Overview",
         "  order: 0",
         "editUrl: false",
         "---",
         "",
         NOTICE,
         "",
-        "Saven の Runtime アセンブリの公開 API です。ソースコードの XML ドキュメントコメントから生成しています。説明文は英語です。"
-        if ja
-        else "Public API of the Saven Runtime assembly, generated from the XML documentation comments in the source.",
+        "Public API of the Saven Runtime assembly, generated from the XML documentation comments in the source.",
         "",
     ]
     for g in GROUPS:
@@ -208,7 +206,7 @@ def overview(types, ja):
         lines += [
             f"## {g['label']}",
             "",
-            "| 型 | 種類 | 説明 |" if ja else "| Type | Kind | Description |",
+            "| Type | Kind | Description |",
             "| --- | --- | --- |",
         ]
         for t in items:
@@ -223,17 +221,14 @@ def write_pages(md_dir, yml_dir):
     types = collect_types(md_dir, yml_dir)
     if not types:
         fail("DocFX produced no types.")
-    out, ja_out = DOCS / "api", DOCS / "ja/api"
-    for d in (out, ja_out):
-        if d.exists():
-            shutil.rmtree(d)
+    out = DOCS / "api"
+    if out.exists():
+        shutil.rmtree(out)
     for stem, t in types.items():
         dest = out / t["group"] / f"{t['slug']}.md"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(type_page(md_dir, stem, t, types), encoding="utf-8")
-    ja_out.mkdir(parents=True)
-    (out / "index.md").write_text(overview(types, ja=False), encoding="utf-8")
-    (ja_out / "index.md").write_text(overview(types, ja=True), encoding="utf-8")
+    (out / "index.md").write_text(overview(types), encoding="utf-8")
     for g in GROUPS:
         print(f"{g['slug']}: {sum(t['group'] == g['slug'] for t in types.values())}")
     print(f"Wrote {len(types)} type pages to {out.relative_to(ROOT)}")

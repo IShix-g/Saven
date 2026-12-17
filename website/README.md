@@ -30,7 +30,7 @@ The notice above every page comes from `siteNotice` in those files (`src/compone
 
 ## API reference
 
-The pages under `src/content/docs/api/` and `src/content/docs/ja/api/index.md` are generated from the XML documentation comments in `Packages/com.ishix.saven/Runtime`. Do not edit them by hand. After changing the public API or its comments, regenerate them from the repository root and commit the result:
+The pages under `src/content/docs/api/` are generated from the XML documentation comments in `Packages/com.ishix.saven/Runtime`. The Japanese site displays the same English API reference through Starlight's locale fallback. Do not edit the generated pages by hand. After changing the public API or its comments, regenerate them from the repository root and commit the result:
 
 ```bash
 scripts/generate-api-docs
