@@ -17,7 +17,7 @@ public sealed class SavenCanvasDialogPresenter : ISavenDialogPresenter
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SavenCanvasDialogPresenter](../../dialogs/savencanvasdialogpresenter/)
 
 #### Implements

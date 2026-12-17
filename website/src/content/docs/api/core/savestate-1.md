@@ -16,11 +16,11 @@ public sealed class SaveState<T> where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SaveState<T\>](../../core/savestate-1/)
 
 ## Remarks

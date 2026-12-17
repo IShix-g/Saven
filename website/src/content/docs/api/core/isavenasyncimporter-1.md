@@ -16,7 +16,7 @@ public interface ISavenAsyncImporter<T> where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ## Methods
 

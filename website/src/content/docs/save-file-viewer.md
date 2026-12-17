@@ -65,6 +65,14 @@ When you restore, the file being overwritten is moved aside as `.before-restore.
 
 You can call it from the main thread at any point during Play. In a built app (Player), it does nothing and completes immediately.
 
+To continue without waiting for the snapshot, use the following call. Errors are logged to the Unity Console.
+
+```csharp
+SavenManager.SaveSnapshotOnEditor<PlayerProgress>("Before the boss fight");
+```
+
+To wait for both the save file and the snapshot to be written or to handle errors yourself, use the async version.
+
 ```csharp
 await SavenManager.SaveSnapshotAsyncOnEditor<PlayerProgress>("Before the boss fight");
 ```

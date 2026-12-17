@@ -16,11 +16,11 @@ public sealed class SavenConfiguration.SaveRegistration<T> where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SavenConfiguration.SaveRegistration<T\>](../../core/savenconfiguration-saveregistration-1/)
 
 ## Methods

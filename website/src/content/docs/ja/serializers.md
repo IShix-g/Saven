@@ -107,7 +107,7 @@ public sealed partial class PlayerProgress
 **Editor Serializer Override** を設定すると、Editor ではビルドしたアプリと別の形式・別のファイルで保存します。たとえば、ビルドしたアプリでは MemoryPack、Editor では読みやすい JSON にできます。
 
 - JSON 系を選ぶと **Editor Text Saves** が既定でオンになり、`<ファイル名>.editor.json` に整形済みの JSON を保存します。
-- 暗号化を使うプロジェクトでも、Editor では暗号化しないファイルで確認できます。
+- 暗号化を使うプロジェクトでも、Editor では[暗号化しないファイル](../encryption/#editor-で確認する)で確認できます。
 - JSON 系の **Minify** をオンにすると、改行やインデントを省きます（既定は JsonUtility でオフ、Newtonsoft.Json でオン）。
 
 ## 独自のシリアライザ

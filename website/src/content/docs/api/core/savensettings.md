@@ -16,9 +16,9 @@ public sealed class SavenSettings : ScriptableObject
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-Object ← 
-ScriptableObject ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
+Object ←
+ScriptableObject ←
 [SavenSettings](../../core/savensettings/)
 
 ## Remarks

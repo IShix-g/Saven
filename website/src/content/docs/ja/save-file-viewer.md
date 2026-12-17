@@ -65,6 +65,14 @@ Viewer は Editor で読み込み・保存に成功したファイルを `Assets
 
 Play 中の好きなタイミングで、メインスレッドから呼べます。ビルドしたアプリ（Player）では何もせず、すぐに完了します。
 
+保存完了を待たずに処理を続ける場合は、次のように呼びます。失敗すると Unity Console に例外が記録されます。
+
+```csharp
+SavenManager.SaveSnapshotOnEditor<PlayerProgress>("ボス戦直前");
+```
+
+セーブファイルとスナップショットの両方が書き込まれるまで待つ場合や、例外を呼び出し側で処理する場合は、次のように呼びます。
+
 ```csharp
 await SavenManager.SaveSnapshotAsyncOnEditor<PlayerProgress>("ボス戦直前");
 ```

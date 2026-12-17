@@ -16,7 +16,7 @@ public static class SavenReflexContainerBuilderExtensions
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SavenReflexContainerBuilderExtensions](../../dependency-injection/savenreflexcontainerbuilderextensions/)
 
 ## Methods
@@ -59,5 +59,5 @@ public static ContainerBuilder RegisterSaveState<T>(this ContainerBuilder builde
 
 #### Type Parameters
 
-`T` 
+`T`
 

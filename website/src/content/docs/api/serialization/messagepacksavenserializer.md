@@ -17,7 +17,7 @@ public sealed class MessagePackSavenSerializer : ISavenSerializer
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [MessagePackSavenSerializer](../../serialization/messagepacksavenserializer/)
 
 #### Implements
@@ -74,7 +74,7 @@ public T Deserialize<T>(byte[] data)
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ### <a id="Saven_MessagePackSavenSerializer_Serialize__1___0_"></a> Serialize<T\>\(T\)
 
@@ -94,5 +94,5 @@ public byte[] Serialize<T>(T value)
 
 #### Type Parameters
 
-`T` 
+`T`
 

@@ -17,7 +17,7 @@ public sealed class SavenUIToolkitDialogPresenter : ISavenDialogPresenter
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SavenUIToolkitDialogPresenter](../../dialogs/savenuitoolkitdialogpresenter/)
 
 #### Implements

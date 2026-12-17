@@ -16,7 +16,7 @@ public static class SavenVContainerContainerBuilderExtensions
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SavenVContainerContainerBuilderExtensions](../../dependency-injection/savenvcontainercontainerbuilderextensions/)
 
 ## Methods
@@ -55,5 +55,5 @@ public static RegistrationBuilder RegisterSaveState<T>(this IContainerBuilder bu
 
 #### Type Parameters
 
-`T` 
+`T`
 

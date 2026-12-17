@@ -170,6 +170,8 @@ def type_page(md_dir, stem, t, types):
     text = re.sub(r"#### Inherited Members\n\n(?:.*\n)*?\n(?=#|\Z)", "", text)
     text = re.sub(r"\]\((Saven[^)#]*?)\.md(#[^)]*)?\)", link, text)
     text = resolve_xrefs(text, types, "../../")
+    # Drop DocFX's stray single spaces, preserving Markdown hard breaks (two spaces).
+    text = re.sub(r"(?<! ) $", "", text, flags=re.M)
     front = [
         "---",
         f"title: {json.dumps(t['name'] + ' ' + t['kind'].lower())}",

@@ -107,7 +107,7 @@ public sealed partial class PlayerProgress
 When you set **Editor Serializer Override**, the Editor saves in a different format and file from the built app. For example, you can use MemoryPack in the built app and readable JSON in the Editor.
 
 - When you choose a JSON format, **Editor Text Saves** is on by default, and formatted JSON is saved to `<file name>.editor.json`.
-- Even in projects that use encryption, you can check unencrypted files in the Editor.
+- Even in projects that use encryption, you can [check unencrypted files in the Editor](../encryption/#checking-in-the-editor).
 - Turning on **Minify** for JSON formats removes line breaks and indentation (off by default for JsonUtility, on for Newtonsoft.Json).
 
 ## Custom serializers

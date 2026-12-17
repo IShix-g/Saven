@@ -16,11 +16,11 @@ public sealed class SaveSession<T> where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SaveSession<T\>](../../storage/savesession-1/)
 
 ## Remarks

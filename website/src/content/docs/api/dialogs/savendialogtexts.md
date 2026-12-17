@@ -17,9 +17,9 @@ public sealed class SavenDialogTexts : ScriptableObject
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-Object ← 
-ScriptableObject ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
+Object ←
+ScriptableObject ←
 [SavenDialogTexts](../../dialogs/savendialogtexts/)
 
 ## Remarks

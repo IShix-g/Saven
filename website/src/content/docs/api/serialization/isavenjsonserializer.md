@@ -64,5 +64,5 @@ byte[] SerializeIndented<T>(T value)
 
 #### Type Parameters
 
-`T` 
+`T`
 

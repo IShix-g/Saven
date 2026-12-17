@@ -16,7 +16,7 @@ public sealed class SaveStore
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SaveStore](../../storage/savestore/)
 
 ## Remarks
@@ -175,9 +175,9 @@ public void RegisterMigration<TOld, T>(int fromSchemaVersion, Func<TOld, T> migr
 
 #### Type Parameters
 
-`TOld` 
+`TOld`
 
-`T` 
+`T`
 
 ### <a id="Saven_SaveStore_Save__1___0_"></a> Save<T\>\(T\)
 
@@ -193,7 +193,7 @@ public void Save<T>(T data) where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -250,7 +250,7 @@ True when a save was loaded. False when there is no save or the device encryptio
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 

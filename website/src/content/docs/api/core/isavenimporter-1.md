@@ -16,7 +16,7 @@ public interface ISavenImporter<T> where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ## Methods
 

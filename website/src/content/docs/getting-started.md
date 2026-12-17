@@ -92,7 +92,7 @@ It is called once each time a new model is prepared. It is not called when savin
 | Import with an [Importer](../importer/) | The model imported from old data |
 | "Load again" or "Start over" during recovery | The reloaded model, or new initial data |
 | [Restoring from the cloud](../cloud-save/#checking-the-sync-state-and-restoring) | The model being restored |
-| `ResetAsync<T>()` | New initial data |
+| `Reset<T>()` / `ResetAsync<T>()` | New initial data |
 
 - It is called on Unity's main thread. This is also true when loading on a worker thread with **Allow Worker Deserialization**.
 - It applies to models registered with `SavenManager` and `SavenService`. It is not called when you use `SaveSession<T>` from the [low-level API](../advanced-api/) directly.
@@ -171,7 +171,7 @@ To show the [standard dialog](../dialogs/#enabling-dialogs) when a save fails, f
 
 ### Getting the save count and save time in UTC
 
-You can compare local and cloud saves to see which is newer or check how much time has passed since the last save. After initialization, call `TryGetSaveMetadata<T>()` from the game thread. If you need the values of the save you just made, wait for `SaveAsync<T>()` to complete before getting them.
+You can [compare local and cloud saves](../cloud-save/#choosing-the-value-to-compare) to see which is newer or check how much time has passed since the last save. After initialization, call `TryGetSaveMetadata<T>()` from the game thread. If you need the values of the save you just made, wait for `SaveAsync<T>()` to complete before getting them.
 
 ```csharp
 if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var saveCount, out var savedUtc))
@@ -180,7 +180,7 @@ if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var saveCount, out var s
 }
 ```
 
-If the file does not exist yet, it returns `false`. A corrupted header or a read error is reported as an exception. If the save was loaded from a backup, it returns the values of that backup. For encrypted saves, only the header is authenticated and decrypted. The data itself is verified during a normal load. `SavenService`, used with DI, has the same API.
+If the file does not exist yet, it returns `false`. A corrupted header or a read error is reported as an exception. If the save was loaded from a backup, it returns the values of that backup. For [encrypted saves](../encryption/), only the header is authenticated and decrypted. The data itself is verified during a normal load. `SavenService`, used with DI, has the same API.
 
 ### Checking the time since the last save
 
@@ -205,12 +205,20 @@ After initialization, check `SavenManager.GetState<PlayerProgress>().LoadStatus`
 | --- | --- |
 | `NoSave` | No file; initial values are used. Also the state right after a reset |
 | `Loaded` | The main file was loaded |
-| `RecoveredFromBackup` / `RecoveredFromTemporary` | Recovered from a backup or a temporary file |
+| `RecoveredFromBackup` / `RecoveredFromTemporary` | [Recovered from a backup or a temporary file](../data-safety/#automatic-recovery-on-load) |
 | `Imported` / `RestoredFromCloud` | Imported from an old save, or restored from the cloud |
-| `RecoveryPending` | Loading failed; waiting for a choice of how to recover |
+| `RecoveryPending` | Loading failed; [waiting for a choice of how to recover](../save-recovery/#loading-at-startup) |
 | `DefaultedAfterInvalidData` | Initial data was saved after "Start over" |
 
 **A reset deletes the target save.** Call it after the player confirms the deletion. If the save is waiting for recovery, use the [recovery choice](../dialogs/#when-a-save-couldnt-be-loaded-at-startup) instead.
+
+To request a reset without waiting, use the following call. Errors are logged to the Unity Console.
+
+```csharp
+SavenManager.Reset<PlayerProgress>();
+```
+
+Read the new model after `ResetCompleted` fires. To use the model immediately after the reset or handle errors yourself, await `ResetAsync<T>()`.
 
 ```csharp
 await SavenManager.ResetAsync<PlayerProgress>();
@@ -416,6 +424,8 @@ await SavenManager.InitializeAsync();
 // If you use cloud integration, try restoring here.
 await SavenManager.RecoverPendingLoadsAsync();
 ```
+
+If you use cloud saves, try [restoring saves that failed to load](../cloud-save/#restoring-saves-that-failed-to-load) after `InitializeAsync()`.
 
 `RecoverPendingLoadsAsync()` completes immediately if no save is waiting for recovery. If any are, it waits until all of them are resolved.
 

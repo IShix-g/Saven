@@ -10,7 +10,7 @@ title: "低レベル API"
 | `SaveSession<T>` | `SaveStore` に、保存イベント・自動保存・失敗時の再試行を加えたもの |
 | `SaveOnPause<T>` | `SaveSession<T>` をバックグラウンド移行時に保存する |
 
-標準の復旧ダイアログや、保存失敗時のゲーム内時間の停止を使う場合は `SavenManager` を使います。これらの API を直接使う場合はゲーム側で処理してください。
+[標準の復旧ダイアログ](../dialogs/#使えるようにする)や、保存失敗時のゲーム内時間の停止を使う場合は `SavenManager` を使います。これらの API を直接使う場合はゲーム側で処理してください。
 
 ## 例を試す前に
 
@@ -39,7 +39,7 @@ store.Save(data);
 
 - ファイル名を省略した場合の既定の保存先は `Application.persistentDataPath/Saven/save.dat` です。
 - `TryLoad` は新規作成時のほか、端末の鍵が見つからない場合にも `false` を返すことがあります。既存データが残っている場合は上書きせず、[鍵の状態](../encryption/#端末の鍵について) を確認します。バックアップから読めた場合は `recoveredFromBackup` が `true` になります。
-- 復旧できないほど壊れている場合は `InvalidDataException`、形式・スキーマ・シリアライザが合わない場合は `NotSupportedException` が発生します。
+- 復旧できないほど壊れている場合は `InvalidDataException`、[形式・スキーマ・シリアライザが合わない](../data-safety/#互換性のないセーブ)場合は `NotSupportedException` が発生します。
 - 読み込まずに `Save` を呼ぶと、既存ファイルの形式を確認せずに上書きします。
 
 ## SaveSession&lt;T&gt;

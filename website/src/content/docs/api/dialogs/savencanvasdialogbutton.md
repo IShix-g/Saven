@@ -16,28 +16,28 @@ public sealed class SavenCanvasDialogButton : Button, IMoveHandler, IPointerDown
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-Object ← 
-Component ← 
-Behaviour ← 
-MonoBehaviour ← 
-UIBehaviour ← 
-Selectable ← 
-Button ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
+Object ←
+Component ←
+Behaviour ←
+MonoBehaviour ←
+UIBehaviour ←
+Selectable ←
+Button ←
 [SavenCanvasDialogButton](../../dialogs/savencanvasdialogbutton/)
 
 #### Implements
 
-IMoveHandler, 
-IPointerDownHandler, 
-IPointerUpHandler, 
-IPointerEnterHandler, 
-IPointerExitHandler, 
-ISelectHandler, 
-IDeselectHandler, 
-IPointerClickHandler, 
-ISubmitHandler, 
-ICancelHandler, 
+IMoveHandler,
+IPointerDownHandler,
+IPointerUpHandler,
+IPointerEnterHandler,
+IPointerExitHandler,
+ISelectHandler,
+IDeselectHandler,
+IPointerClickHandler,
+ISubmitHandler,
+ICancelHandler,
 IEventSystemHandler
 
 ## Methods

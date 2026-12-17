@@ -10,7 +10,7 @@ These APIs are for when you want to manage the timing of saving and loading your
 | `SaveSession<T>` | `SaveStore` plus save events, auto-save, and retries on failure |
 | `SaveOnPause<T>` | Saves a `SaveSession<T>` when the app moves to the background |
 
-To use the standard recovery dialog or pause in-game time when a save fails, use `SavenManager`. When using these APIs directly, handle those in your game.
+To use the [standard recovery dialog](../dialogs/#enabling-dialogs) or pause in-game time when a save fails, use `SavenManager`. When using these APIs directly, handle those in your game.
 
 ## Before trying the examples
 
@@ -39,7 +39,7 @@ If you run this at startup, the level goes up by 1 on the next launch each time 
 
 - If you omit the file name, the default save location is `Application.persistentDataPath/Saven/save.dat`.
 - `TryLoad` may return `false` not only when creating a new save but also when the device key can't be found. If existing data remains, don't overwrite it; check the [state of the key](../encryption/#about-device-keys). If it was read from a backup, `recoveredFromBackup` is `true`.
-- If the file is too corrupted to recover, `InvalidDataException` is thrown; if the format, schema, or serializer doesn't match, `NotSupportedException` is thrown.
+- If the file is too corrupted to recover, `InvalidDataException` is thrown; if [the format, schema, or serializer doesn't match](../data-safety/#incompatible-saves), `NotSupportedException` is thrown.
 - Calling `Save` without loading overwrites the existing file without checking its format.
 
 ## SaveSession&lt;T&gt;

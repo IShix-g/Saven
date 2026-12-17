@@ -18,11 +18,11 @@ public sealed class SavenCanvasDialogView : MonoBehaviour
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-Object ← 
-Component ← 
-Behaviour ← 
-MonoBehaviour ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
+Object ←
+Component ←
+Behaviour ←
+MonoBehaviour ←
 [SavenCanvasDialogView](../../dialogs/savencanvasdialogview/)
 
 ## Remarks

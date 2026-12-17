@@ -18,11 +18,11 @@ public sealed class SavenUIToolkitDialogView : MonoBehaviour
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-Object ← 
-Component ← 
-Behaviour ← 
-MonoBehaviour ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
+Object ←
+Component ←
+Behaviour ←
+MonoBehaviour ←
 [SavenUIToolkitDialogView](../../dialogs/savenuitoolkitdialogview/)
 
 ## Remarks

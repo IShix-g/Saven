@@ -16,10 +16,10 @@ public sealed class SavenStorageFullException : IOException, ISerializable
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-[Exception](https://learn.microsoft.com/dotnet/api/system.exception) ← 
-[SystemException](https://learn.microsoft.com/dotnet/api/system.systemexception) ← 
-[IOException](https://learn.microsoft.com/dotnet/api/system.io.ioexception) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
+[Exception](https://learn.microsoft.com/dotnet/api/system.exception) ←
+[SystemException](https://learn.microsoft.com/dotnet/api/system.systemexception) ←
+[IOException](https://learn.microsoft.com/dotnet/api/system.io.ioexception) ←
 [SavenStorageFullException](../../storage/savenstoragefullexception/)
 
 #### Implements

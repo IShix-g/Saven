@@ -16,7 +16,7 @@ public static class SavenManager
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SavenManager](../../core/savenmanager/)
 
 ## Properties
@@ -130,7 +130,7 @@ public static T Get<T>() where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -157,7 +157,7 @@ A Saven cloud binary, or null when the cloud has no data.
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -179,7 +179,7 @@ public static string GetFilePath<T>() where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -212,7 +212,7 @@ public static SaveState<T> GetState<T>() where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -329,7 +329,7 @@ True if recorded, even if newer local progress has been saved since the export.
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -374,7 +374,7 @@ public static SavenCloudSave<T> ReadCloudSave<T>(byte[] binary) where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -421,7 +421,7 @@ True once recovery is complete. Inspect the state's PendingLoadError after a fai
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ### <a id="Saven_SavenManager_RecoverPendingLoadsAsync"></a> RecoverPendingLoadsAsync\(\)
 
@@ -467,7 +467,7 @@ The current schema version, 1 or greater.
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -498,7 +498,7 @@ The current schema version, 1 or greater.
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -521,6 +521,23 @@ public static void Register(ISavenRtlTextShaper shaper)
 
 Register before initialization to enable RTL shaping in startup and recovery dialogs.
 
+### <a id="Saven_SavenManager_Reset__1"></a> Reset<T\>\(\)
+
+Requests deletion of the local save files and replacement of the model with a default instance without waiting for completion.
+
+```csharp
+public static void Reset<T>() where T : class
+```
+
+#### Type Parameters
+
+`T`
+
+#### Remarks
+
+Read the new model after [`SaveState<T>.ResetCompleted`](../../core/savestate-1/#Saven_SaveState_1_ResetCompleted). Errors are logged to the Console.
+    Await [`SavenService.ResetAsync`](../../core/savenservice/#Saven_SavenService_ResetAsync__1) to wait for completion or handle errors. Cloud data is unchanged.
+
 ### <a id="Saven_SavenManager_ResetAsync__1"></a> ResetAsync<T\>\(\)
 
 Deletes the local save files and replaces the model with a default instance.
@@ -535,7 +552,7 @@ public static Task ResetAsync<T>() where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -566,7 +583,7 @@ public static Task RestoreFromCloudAsync<T>(T model) where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -590,7 +607,7 @@ public static Task RestoreFromCloudAsync<T>(SavenCloudSave<T> cloudSave) where T
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -615,7 +632,7 @@ public static Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -649,7 +666,7 @@ public static void Save<T>() where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ### <a id="Saven_SavenManager_SaveAll"></a> SaveAll\(\)
 
@@ -691,7 +708,7 @@ public static Task SaveAsync<T>() where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -716,13 +733,39 @@ public static Task SaveSnapshotAsyncOnEditor<T>(string title) where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
 In the Editor, call on the Unity main thread after initialization. The task completes once both files are written.
 If writing the named snapshot fails after the save file is written, the save file is kept.
 In a Player build, the method returns an already completed task without writing either file.
+
+### <a id="Saven_SavenManager_SaveSnapshotOnEditor__1_System_String_"></a> SaveSnapshotOnEditor<T\>\(string\)
+
+Requests a named snapshot in the Unity Editor without waiting for completion.
+
+```csharp
+public static void SaveSnapshotOnEditor<T>(string title) where T : class
+```
+
+#### Parameters
+
+`title` [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+The snapshot title shown in the Save File Viewer.
+
+#### Type Parameters
+
+`T`
+
+The registered model type.
+
+#### Remarks
+
+Call on the Unity main thread after initialization. Errors are logged to the Console.
+Await [`SavenManager.SaveSnapshotAsyncOnEditor`](../../core/savenmanager/#Saven_SavenManager_SaveSnapshotAsyncOnEditor__1_System_String_) to wait for both files or handle errors.
+In a Player build, this method does nothing.
 
 ### <a id="Saven_SavenManager_TryContinueWithoutSaving"></a> TryContinueWithoutSaving\(\)
 
@@ -756,7 +799,7 @@ public static bool TryGetCloudSaveBinary<T>(out byte[] binary) where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -809,7 +852,7 @@ public static bool TryGetSaveMetadata<T>(out long saveCount, out DateTime savedU
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 

@@ -16,7 +16,7 @@ public sealed class SavenInitializer
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SavenInitializer](../../core/saveninitializer/)
 
 ## Constructors

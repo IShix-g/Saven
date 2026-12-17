@@ -395,6 +395,26 @@ namespace Saven
         /// <inheritdoc cref="SavenService.SaveAsync{T}"/>
         public static Task SaveAsync<T>() where T : class => s_saves.SaveAsync<T>();
 
+        /// <summary>Requests a named snapshot in the Unity Editor without waiting for completion.</summary>
+        /// <remarks>
+        /// Call on the Unity main thread after initialization. Errors are logged to the Console.
+        /// Await <see cref="SaveSnapshotAsyncOnEditor{T}"/> to wait for both files or handle errors.
+        /// In a Player build, this method does nothing.
+        /// </remarks>
+        /// <typeparam name="T">The registered model type.</typeparam>
+        /// <param name="title">The snapshot title shown in the Save File Viewer.</param>
+        public static async void SaveSnapshotOnEditor<T>(string title) where T : class
+        {
+            try
+            {
+                await SaveSnapshotAsyncOnEditor<T>(title);
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+            }
+        }
+
         /// <summary>Saves the registered model and keeps that save as a named snapshot in the Unity Editor.</summary>
         /// <remarks>
         /// In the Editor, call on the Unity main thread after initialization. The task completes once both files are written.
@@ -409,6 +429,9 @@ namespace Saven
             return Task.CompletedTask;
 #endif
         }
+
+        /// <inheritdoc cref="SavenService.Reset{T}"/>
+        public static void Reset<T>() where T : class => s_saves.Reset<T>();
 
         /// <summary>
         /// Deletes the local save files and replaces the model with a default instance.

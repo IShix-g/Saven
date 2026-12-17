@@ -235,7 +235,7 @@ static void InitializeForDirectPlay()
 
 [`BeforeSceneLoad`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/RuntimeInitializeLoadType.BeforeSceneLoad.html) は、最初のシーンの `Awake()` より先に実行されます。コンテナを組み立てる前に読み込みが終わるので、VContainer でも Reflex でも同じコードで動きます。`#if UNITY_EDITOR` で囲んだ部分はビルドに含まれません。
 
-直接 Play では自動復旧まで行い、復旧ダイアログは表示しません。復旧ダイアログやクラウドからの復元を確認するときは、`Loading` から Play してください。
+直接 Play では自動復旧まで行い、復旧ダイアログは表示しません。復旧ダイアログや[クラウドからの復元](../cloud-save/#読み込みに失敗したセーブを復元する)を確認するときは、`Loading` から Play してください。
 
 [非同期 Importer](../importer/) を登録している場合は、同期の `Initialize()` が例外を出すため、直接 Play は使えません。非同期 Importer を試すときは `Loading` から Play してください。
 

@@ -16,50 +16,50 @@ public enum SavenLoadStatus
 
 ## Fields
 
-`DefaultedAfterInvalidData = 4` 
+`DefaultedAfterInvalidData = 4`
 
 Loading failed and recovery started over with a new default model, which was saved.
 
 
 
-`Imported = 5` 
+`Imported = 5`
 
 No save existed, so the model was imported from a legacy source by an importer and saved.
 
 
 
-`Loaded = 1` 
+`Loaded = 1`
 
 The primary save file was loaded.
 
 
 
-`NoSave = 0` 
+`NoSave = 0`
 
 No save was found, so the model starts from its defaults. Also set after a reset.
 
 
 
-`RecoveredFromBackup = 2` 
+`RecoveredFromBackup = 2`
 
 The primary save could not be read, so a backup was loaded.
 
 
 
-`RecoveredFromTemporary = 3` 
+`RecoveredFromTemporary = 3`
 
 An interrupted write was recovered from a temporary file. This can also happen before
     an import when the first save was interrupted and only the temporary file exists.
 
 
 
-`RecoveryPending = 6` 
+`RecoveryPending = 6`
 
 Loading failed and the save awaits a recovery choice. The model holds defaults and saving is blocked.
 
 
 
-`RestoredFromCloud = 7` 
+`RestoredFromCloud = 7`
 
 The model was replaced by a restored cloud save.
 

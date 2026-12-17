@@ -340,6 +340,21 @@ namespace Saven
             : GetEntry<T>().SaveSnapshotAsync(title);
 #endif
 
+        /// <summary>Requests deletion of the local save files and replacement of the model with a default instance without waiting for completion.</summary>
+        /// <remarks>Read the new model after <see cref="SaveState{T}.ResetCompleted"/>. Errors are logged to the Console.
+        /// Await <see cref="ResetAsync{T}"/> to wait for completion or handle errors. Cloud data is unchanged.</remarks>
+        public async void Reset<T>() where T : class
+        {
+            try
+            {
+                await ResetAsync<T>();
+            }
+            catch (Exception error)
+            {
+                UnityEngine.Debug.LogException(error);
+            }
+        }
+
         /// <summary>Deletes the save files for <typeparamref name="T"/> and replaces the model with a default instance.</summary>
         /// <remarks>Raises <see cref="SaveState{T}.ResetCompleted"/>. Later saves recreate the files.
         /// The sync status becomes <see cref="SavenCloudSyncStatus.Reset"/>. Cloud data is unchanged.

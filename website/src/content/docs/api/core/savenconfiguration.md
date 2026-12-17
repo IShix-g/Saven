@@ -16,7 +16,7 @@ public sealed class SavenConfiguration
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SavenConfiguration](../../core/savenconfiguration/)
 
 ## Constructors
@@ -83,7 +83,7 @@ The registration, for setting an importer.
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ### <a id="Saven_SavenConfiguration_Register__1_System_String_System_Func___0__System_Int32_"></a> Register<T\>\(string, Func<T\>, int\)
 
@@ -115,7 +115,7 @@ The registration, for setting an importer.
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ### <a id="Saven_SavenConfiguration_RegisterMigration__2_System_Func___0___1__System_Nullable_System_Int32__"></a> RegisterMigration<TOld, T\>\(Func<TOld, T\>, int?\)
 
@@ -136,9 +136,9 @@ public void RegisterMigration<TOld, T>(Func<TOld, T> migrate, int? fromSchemaVer
 
 #### Type Parameters
 
-`TOld` 
+`TOld`
 
-`T` 
+`T`
 
 ### <a id="Saven_SavenConfiguration_RegisterWithMigration__2_System_String_System_Int32_System_Int32_System_Func___0___1__"></a> RegisterWithMigration<TOld, T\>\(string, int, int, Func<TOld, T\>\)
 
@@ -160,9 +160,9 @@ public void RegisterWithMigration<TOld, T>(string fileName, int schemaVersion, i
 
 #### Type Parameters
 
-`TOld` 
+`TOld`
 
-`T` 
+`T`
 
 ### <a id="Saven_SavenConfiguration_RegisterWithMigration__2_System_String_System_Int32_System_Int32_System_Func___0___1__System_Func___1__"></a> RegisterWithMigration<TOld, T\>\(string, int, int, Func<TOld, T\>, Func<T\>\)
 
@@ -186,9 +186,9 @@ public void RegisterWithMigration<TOld, T>(string fileName, int schemaVersion, i
 
 #### Type Parameters
 
-`TOld` 
+`TOld`
 
-`T` 
+`T`
 
 ### <a id="Saven_SavenConfiguration_SetSaveProtectorFactory_System_Func_System_String_Saven_ISaveProtector__"></a> SetSaveProtectorFactory\(Func<string, ISaveProtector\>\)
 

@@ -16,14 +16,14 @@ public enum SavenRecoveryDialogMode
 
 ## Fields
 
-`GameManaged = 1` 
+`GameManaged = 1`
 
 The game shows its own recovery UI with members such as [`SavenManager.RetryPendingStorageSavesAsync`](../../core/savenmanager/#Saven_SavenManager_RetryPendingStorageSavesAsync)
     and [`SavenManager.TryContinueWithoutSaving`](../../core/savenmanager/#Saven_SavenManager_TryContinueWithoutSaving). Required by [`SavenManager.InitializeAsyncWithRecovery`](../../core/savenmanager/#Saven_SavenManager_InitializeAsyncWithRecovery_System_Func_System_Exception_System_Threading_Tasks_Task_Saven_SavenLoadRecoveryAction___Saven_SavenConfiguration_).
 
 
 
-`SavenDefault = 0` 
+`SavenDefault = 0`
 
 Saven shows its recovery dialog with the Dialog Presenter from Saven Settings.
 
