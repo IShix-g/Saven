@@ -16,25 +16,25 @@ public enum SavenAutoSaveInterval
 
 ## Fields
 
-`Off = 0` 
+`Off = 0`
 
 No interval saves.
 
 
 
-`OneMinute = 60` 
+`OneMinute = 60`
 
 1 minute.
 
 
 
-`ThirtySeconds = 30` 
+`ThirtySeconds = 30`
 
 30 seconds.
 
 
 
-`TwoMinutes = 120` 
+`TwoMinutes = 120`
 
 2 minutes.
 

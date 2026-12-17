@@ -14,7 +14,7 @@ The diagrams show the flow when using Saven's standard dialogs and pausing in-ga
 
 ## Loading at startup
 
-If the save can be loaded, the game starts with that progress. If there is no save, initial data is prepared. When a save that can't be loaded could not be recovered automatically, initial data is prepared, initialization completes, and saving that model is stopped until recovery is done. Your game can first try restoring from the cloud, or call `RecoverPendingLoadsAsync()` to show the standard dialog for the remaining saves.
+If the save can be loaded, the game starts with that progress. If there is no save, initial data is prepared. When a save that can't be loaded could not be recovered automatically, initial data is prepared, initialization completes, and saving that model is stopped until recovery is done. Your game can first try [restoring from the cloud](../cloud-save/#restoring-saves-that-failed-to-load), or call `RecoverPendingLoadsAsync()` to show the standard dialog for the remaining saves.
 
 ```mermaid
 flowchart LR
@@ -39,7 +39,7 @@ flowchart LR
 
 ## Saving during play
 
-When a save fails, Saven keeps the progress it was going to write. For errors other than low storage, it also tries another save location depending on the conditions. If it still can't save, it shows a dialog that matches the cause.
+When a save fails, Saven keeps the progress it was going to write. For errors other than low storage, it also tries [another save location](../data-safety/#falling-back-to-another-save-location) depending on the conditions. If it still can't save, it shows a dialog that matches the cause.
 
 ```mermaid
 flowchart LR
@@ -97,7 +97,7 @@ On Android and iOS, if **Show Startup Storage Warning** is on and a **Dialog Pre
 
 - When the game starts with no save, the initial data is written at the next normal save. When **Start over** is chosen, the main file, backups, and temporary files are moved to `CorruptSaves/<ID>/`, and a new save is written on the spot. You can check the result as `DefaultedAfterInvalidData` in `GetState<T>().LoadStatus`.
 - When the normal save location can't be written for reasons other than low storage, such as file permission errors, Saven tries to save with the same file name in `Recovery/`. Once writing and verification succeed, that file is also used on the next launch.
-- Retries use the write data kept in memory. `BeforeSave` is not run again. To retry from your own screen, call `SavenManager.RetryPendingStorageSavesAsync()`. To stop your game's processing or input during recovery, check `SavenManager.IsStorageSaveBlocked`.
+- Retries use the write data kept in memory. [`BeforeSave`](../auto-save/#preparing-before-saving) is not run again. To retry from your own screen, call `SavenManager.RetryPendingStorageSavesAsync()`. To stop your game's processing or input during recovery, check `SavenManager.IsStorageSaveBlocked`.
 
 ### Checking the display and behavior
 

@@ -2,14 +2,35 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using Saven.Editor;
+using UnityEditor;
 using UnityEngine;
 
 namespace Saven.Tests
 {
     public sealed class SavenSaveFileViewerDraftTests
     {
+        [Test]
+        public void ExitingEditModeBeforeGuiRebuildIgnoresStaleSelection()
+        {
+            var window = ScriptableObject.CreateInstance<SavenSaveFileViewerWindow>();
+            try
+            {
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var type = typeof(SavenSaveFileViewerWindow);
+                type.GetField("_loadedIndex", flags).SetValue(window, 0);
+                var change = type.GetMethod("OnPlayModeChanged", flags);
+
+                Assert.DoesNotThrow(() => change.Invoke(window, new object[] { PlayModeStateChange.ExitingEditMode }));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(window);
+            }
+        }
+
         [Test]
         public void RestoresNestedEditAfterSerializationWithoutChangingModel()
         {

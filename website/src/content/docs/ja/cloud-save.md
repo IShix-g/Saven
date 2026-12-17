@@ -179,7 +179,7 @@ if (status == SavenCloudSyncStatus.Conflict && cloudBinary != null
 - B だけで進めてアップロードすると `CloudAhead` です。
 - A で保存し、B でも別に進めてアップロードすると `Conflict` です。
 
-同期点は、保存回数と UTC の保存時刻の組で識別します。記録はローカルの保存先にある `.saven-cloud-sync/` に置かれます。Saven のバックアップ、Save File Viewer、スナップショットではセーブ本体を扱います。SDK での送受信、タイミング、再送、競合や Reset 時の判断はアプリで実装します。
+同期点は、保存回数と UTC の保存時刻の組で識別します。記録はローカルの保存先にある `.saven-cloud-sync/` に置かれます。Saven のバックアップ、[Save File Viewer](../save-file-viewer/)、スナップショットではセーブ本体を扱います。SDK での送受信、タイミング、再送、競合や Reset 時の判断はアプリで実装します。
 
 `ResetAsync<T>` の印は、アプリを開き直した後も残ります。Reset を経た型のアップロードは、同じサービス実行内で取得した元の配列を使って送信し、確認してください。アプリの再起動をまたいだ場合は、バイナリを取得し直して送信してください。Reset 前のアップロード完了や、元の配列を確認できない場合は `MarkCloudSynced<T>` が `false` を返します。`Reset` から通常の同期判定に戻るのは、新しいアップロードを確認したときか、明示的なバイナリ復元が成功したときです。
 

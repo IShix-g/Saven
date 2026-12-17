@@ -16,16 +16,16 @@ public sealed class SaveState<T> where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-[SaveState<T\>](../../storage/savestate-1/)
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
+[SaveState<T\>](../../core/savestate-1/)
 
 ## Remarks
 
-Get it from [`SavenManager.GetState`](../../core/savenmanager/#Saven_SavenManager_GetState__1) or [`SavenService.GetState`](../../storage/savenservice/#Saven_SavenService_GetState__1).
+Get it from [`SavenManager.GetState`](../../core/savenmanager/#Saven_SavenManager_GetState__1) or [`SavenService.GetState`](../../core/savenservice/#Saven_SavenService_GetState__1).
 
 ## Properties
 
@@ -90,7 +90,7 @@ public T Model { get; }
 #### Remarks
 
 Reset, load recovery, and cloud restoration replace the instance, so read it again after
-    [`SaveState<T>.ResetCompleted`](../../storage/savestate-1/#Saven_SaveState_1_ResetCompleted) or [`SaveState<T>.Reloaded`](../../storage/savestate-1/#Saven_SaveState_1_Reloaded). While the save awaits load recovery, this holds a default model.
+    [`SaveState<T>.ResetCompleted`](../../core/savestate-1/#Saven_SaveState_1_ResetCompleted) or [`SaveState<T>.Reloaded`](../../core/savestate-1/#Saven_SaveState_1_Reloaded). While the save awaits load recovery, this holds a default model.
 
 ### <a id="Saven_SaveState_1_PendingLoadError"></a> PendingLoadError
 
@@ -108,7 +108,7 @@ public Exception PendingLoadError { get; }
 
 ### <a id="Saven_SaveState_1_HasSave"></a> HasSave\(\)
 
-Use [`SaveState<T>.HasSaveFile`](../../storage/savestate-1/#Saven_SaveState_1_HasSaveFile) instead. This method is planned for removal in the next major version.
+Use [`SaveState<T>.HasSaveFile`](../../core/savestate-1/#Saven_SaveState_1_HasSaveFile) instead. This method is planned for removal in the next major version.
 
 ```csharp
 [Obsolete("Use HasSaveFile() instead. HasSave() is planned for removal in the next major version.")]
@@ -145,7 +145,7 @@ public event Action BeforeSave
 
 ### <a id="Saven_SaveState_1_Reloaded"></a> Reloaded
 
-Raised on the game thread after recovery or cloud restoration replaces [`SaveState<T>.Model`](../../storage/savestate-1/#Saven_SaveState_1_Model).
+Raised on the game thread after recovery or cloud restoration replaces [`SaveState<T>.Model`](../../core/savestate-1/#Saven_SaveState_1_Model).
 
 ```csharp
 public event Action Reloaded

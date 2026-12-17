@@ -17,8 +17,8 @@ public sealed class SavenNativePromptDialogPresenter : ISavenDialogPresenter
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-[SavenNativePromptDialogPresenter](../../integrations/savennativepromptdialogpresenter/)
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
+[SavenNativePromptDialogPresenter](../../dialogs/savennativepromptdialogpresenter/)
 
 #### Implements
 

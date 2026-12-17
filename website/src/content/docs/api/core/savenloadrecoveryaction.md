@@ -16,13 +16,13 @@ public enum SavenLoadRecoveryAction
 
 ## Fields
 
-`Retry = 0` 
+`Retry = 0`
 
 Reads the save again.
 
 
 
-`StartOver = 1` 
+`StartOver = 1`
 
 Starts over with a new default model and saves it. Unreadable save files are archived first.
 

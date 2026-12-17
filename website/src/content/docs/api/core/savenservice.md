@@ -16,8 +16,8 @@ public sealed class SavenService
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-[SavenService](../../storage/savenservice/)
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
+[SavenService](../../core/savenservice/)
 
 ## Constructors
 
@@ -71,7 +71,7 @@ public T Get<T>() where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -94,15 +94,15 @@ A Saven cloud binary, or null when the cloud has no data.
 
 #### Returns
 
- [SavenCloudSyncStatus](../../storage/savencloudsyncstatus/)
+ [SavenCloudSyncStatus](../../cloud-save/savencloudsyncstatus/)
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
-Call on the game thread. Returns [`SavenCloudSyncStatus.RecoveryPending`](../../storage/savencloudsyncstatus/) without
+Call on the game thread. Returns [`SavenCloudSyncStatus.RecoveryPending`](../../cloud-save/savencloudsyncstatus/) without
     comparing saves while the model is awaiting load recovery. Otherwise, invalid or unsupported
     binaries and file read failures report exceptions.
 
@@ -116,11 +116,11 @@ public SaveState<T> GetState<T>() where T : class
 
 #### Returns
 
- [SaveState](../../storage/savestate-1/)<T\>
+ [SaveState](../../core/savestate-1/)<T\>
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -210,7 +210,7 @@ True if recorded, even if newer local progress has been saved since the export.
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -231,11 +231,11 @@ public SavenCloudSave<T> ReadCloudSave<T>(byte[] binary) where T : class
 
 #### Returns
 
- [SavenCloudSave](../../core/savencloudsave-1/)<T\>
+ [SavenCloudSave](../../cloud-save/savencloudsave-1/)<T\>
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -263,7 +263,7 @@ True once recovery is complete. Inspect the state's PendingLoadError after a fai
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ### <a id="Saven_SavenService_Register__1_Saven_SaveStore_"></a> Register<T\>\(SaveStore\)
 
@@ -279,7 +279,7 @@ public void Register<T>(SaveStore store) where T : class, new()
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -306,12 +306,29 @@ Creates the model when there is no save, after a reset, and while the save await
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
 Register before initialization. Throws [`InvalidOperationException`](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) after initialization starts,
     when <code class="typeparamref">T</code> is already registered, or when another registered store uses the same files.
+
+### <a id="Saven_SavenService_Reset__1"></a> Reset<T\>\(\)
+
+Requests deletion of the local save files and replacement of the model with a default instance without waiting for completion.
+
+```csharp
+public void Reset<T>() where T : class
+```
+
+#### Type Parameters
+
+`T`
+
+#### Remarks
+
+Read the new model after [`SaveState<T>.ResetCompleted`](../../core/savestate-1/#Saven_SaveState_1_ResetCompleted). Errors are logged to the Console.
+    Await [`SavenService.ResetAsync`](../../core/savenservice/#Saven_SavenService_ResetAsync__1) to wait for completion or handle errors. Cloud data is unchanged.
 
 ### <a id="Saven_SavenService_ResetAsync__1"></a> ResetAsync<T\>\(\)
 
@@ -327,12 +344,12 @@ public Task ResetAsync<T>() where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
-Raises [`SaveState<T>.ResetCompleted`](../../storage/savestate-1/#Saven_SaveState_1_ResetCompleted). Later saves recreate the files.
-    The sync status becomes [`SavenCloudSyncStatus.Reset`](../../storage/savencloudsyncstatus/). Cloud data is unchanged.
+Raises [`SaveState<T>.ResetCompleted`](../../core/savestate-1/#Saven_SaveState_1_ResetCompleted). Later saves recreate the files.
+    The sync status becomes [`SavenCloudSyncStatus.Reset`](../../cloud-save/savencloudsyncstatus/). Cloud data is unchanged.
     The task fails while the save awaits load recovery.
 
 ### <a id="Saven_SavenService_RestoreFromCloudAsync__1___0_"></a> RestoreFromCloudAsync<T\>\(T\)
@@ -353,7 +370,7 @@ public Task RestoreFromCloudAsync<T>(T model) where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -369,7 +386,7 @@ public Task RestoreFromCloudAsync<T>(SavenCloudSave<T> cloudSave) where T : clas
 
 #### Parameters
 
-`cloudSave` [SavenCloudSave](../../core/savencloudsave-1/)<T\>
+`cloudSave` [SavenCloudSave](../../cloud-save/savencloudsave-1/)<T\>
 
 #### Returns
 
@@ -377,7 +394,7 @@ public Task RestoreFromCloudAsync<T>(SavenCloudSave<T> cloudSave) where T : clas
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -402,17 +419,17 @@ public Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
 Call on the game thread. Once the local save and sync information are written,
-    Saven replaces the current model and raises [`SaveState<T>.Reloaded`](../../storage/savestate-1/#Saven_SaveState_1_Reloaded).
+    Saven replaces the current model and raises [`SaveState<T>.Reloaded`](../../core/savestate-1/#Saven_SaveState_1_Reloaded).
     Successful restoration retains the binary's save count and UTC timestamp and clears pending load recovery.
 
 ### <a id="Saven_SavenService_Save__1"></a> Save<T\>\(\)
 
-Requests a save without waiting for completion. Await [`SavenService.SaveAsync`](../../storage/savenservice/#Saven_SavenService_SaveAsync__1) when order matters.
+Requests a save without waiting for completion. Await [`SavenService.SaveAsync`](../../core/savenservice/#Saven_SavenService_SaveAsync__1) when order matters.
 
 ```csharp
 public void Save<T>() where T : class
@@ -420,11 +437,11 @@ public void Save<T>() where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ### <a id="Saven_SavenService_SaveAll"></a> SaveAll\(\)
 
-Requests all saves without waiting for completion. Await [`SavenService.SaveAllAsync`](../../storage/savenservice/#Saven_SavenService_SaveAllAsync) when order matters.
+Requests all saves without waiting for completion. Await [`SavenService.SaveAllAsync`](../../core/savenservice/#Saven_SavenService_SaveAllAsync) when order matters.
 
 ```csharp
 public void SaveAll()
@@ -462,7 +479,7 @@ public Task SaveAsync<T>() where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -487,7 +504,7 @@ public bool TryGetCloudSaveBinary<T>(out byte[] binary) where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 
@@ -514,7 +531,7 @@ public bool TryGetSaveMetadata<T>(out long saveCount, out DateTime savedUtc) whe
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Remarks
 

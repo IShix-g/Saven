@@ -17,13 +17,13 @@ public sealed class NewtonsoftJsonSavenSerializer : ISavenJsonSerializer, ISaven
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [NewtonsoftJsonSavenSerializer](../../serialization/newtonsoftjsonsavenserializer/)
 
 #### Implements
 
-[ISavenJsonSerializer](../../serialization/isavenjsonserializer/), 
-[ISavenSerializer](../../serialization/isavenserializer/), 
+[ISavenJsonSerializer](../../serialization/isavenjsonserializer/),
+[ISavenSerializer](../../serialization/isavenserializer/),
 [ISavenWorkerDeserialization](../../serialization/isavenworkerdeserialization/)
 
 ## Remarks
@@ -100,7 +100,7 @@ public T Deserialize<T>(byte[] data)
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ### <a id="Saven_NewtonsoftJsonSavenSerializer_Serialize__1___0_"></a> Serialize<T\>\(T\)
 
@@ -120,7 +120,7 @@ public byte[] Serialize<T>(T value)
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ### <a id="Saven_NewtonsoftJsonSavenSerializer_SerializeIndented__1___0_"></a> SerializeIndented<T\>\(T\)
 
@@ -140,5 +140,5 @@ public byte[] SerializeIndented<T>(T value)
 
 #### Type Parameters
 
-`T` 
+`T`
 

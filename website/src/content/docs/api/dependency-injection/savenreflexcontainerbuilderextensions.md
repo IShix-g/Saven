@@ -16,8 +16,8 @@ public static class SavenReflexContainerBuilderExtensions
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-[SavenReflexContainerBuilderExtensions](../../integrations/savenreflexcontainerbuilderextensions/)
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
+[SavenReflexContainerBuilderExtensions](../../dependency-injection/savenreflexcontainerbuilderextensions/)
 
 ## Methods
 
@@ -33,7 +33,7 @@ public static ContainerBuilder RegisterAllSaveStates(this ContainerBuilder build
 
 `builder` ContainerBuilder
 
-`service` [SavenService](../../storage/savenservice/)
+`service` [SavenService](../../core/savenservice/)
 
 #### Returns
 
@@ -51,7 +51,7 @@ public static ContainerBuilder RegisterSaveState<T>(this ContainerBuilder builde
 
 `builder` ContainerBuilder
 
-`service` [SavenService](../../storage/savenservice/)
+`service` [SavenService](../../core/savenservice/)
 
 #### Returns
 
@@ -59,5 +59,5 @@ public static ContainerBuilder RegisterSaveState<T>(this ContainerBuilder builde
 
 #### Type Parameters
 
-`T` 
+`T`
 

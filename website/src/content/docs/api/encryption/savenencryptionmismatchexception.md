@@ -16,10 +16,10 @@ public sealed class SavenEncryptionMismatchException : NotSupportedException, IS
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
-[Exception](https://learn.microsoft.com/dotnet/api/system.exception) ← 
-[SystemException](https://learn.microsoft.com/dotnet/api/system.systemexception) ← 
-[NotSupportedException](https://learn.microsoft.com/dotnet/api/system.notsupportedexception) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
+[Exception](https://learn.microsoft.com/dotnet/api/system.exception) ←
+[SystemException](https://learn.microsoft.com/dotnet/api/system.systemexception) ←
+[NotSupportedException](https://learn.microsoft.com/dotnet/api/system.notsupportedexception) ←
 [SavenEncryptionMismatchException](../../encryption/savenencryptionmismatchexception/)
 
 #### Implements

@@ -16,16 +16,16 @@ public sealed class SaveSession<T> where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SaveSession<T\>](../../storage/savesession-1/)
 
 ## Remarks
 
-Call members on the game thread. [`SavenService`](../../storage/savenservice/) creates a session for each registered save.
+Call members on the game thread. [`SavenService`](../../core/savenservice/) creates a session for each registered save.
 
 ## Constructors
 

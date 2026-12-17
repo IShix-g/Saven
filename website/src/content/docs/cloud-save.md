@@ -179,7 +179,7 @@ For example, if device A and device B start from the same save, the state seen f
 - Progressing and uploading only on B gives `CloudAhead`.
 - Saving on A while B also progresses separately and uploads gives `Conflict`.
 
-A sync point is identified by the pair of save count and UTC save time. The record is kept in `.saven-cloud-sync/` in the local save location. Saven's backups, Save File Viewer, and snapshots deal with the save itself. Sending and receiving with your SDK, timing, resending, and decisions on conflicts and resets are implemented in your app.
+A sync point is identified by the pair of save count and UTC save time. The record is kept in `.saven-cloud-sync/` in the local save location. Saven's backups, [Save File Viewer](../save-file-viewer/), and snapshots deal with the save itself. Sending and receiving with your SDK, timing, resending, and decisions on conflicts and resets are implemented in your app.
 
 The mark left by `ResetAsync<T>` remains even after the app is reopened. For uploads of a type that has been reset, send and confirm using the original array obtained within the same service run. If an app restart happened in between, get the binary again and send it. If the upload completed before the reset, or the original array can't be confirmed, `MarkCloudSynced<T>` returns `false`. The type returns from `Reset` to normal sync determination when a new upload is confirmed, or when an explicit binary restore succeeds.
 

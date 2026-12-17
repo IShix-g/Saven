@@ -533,6 +533,27 @@ namespace Saven.Tests
             Assert.That(_secondStore.TryLoad<SecondModel>(out _, out _), Is.False);
         }
 
+        [UnityTest]
+        public IEnumerator ResetDeletesLocalSaveAndNotifiesWithDefaultModel()
+        {
+            RegisterTwoModels();
+            var state = SavenManager.GetState<Model>();
+            var previous = state.Model;
+            previous.Level = 12;
+            yield return WaitForSave(SavenManager.SaveAsync<Model>());
+            Assert.That(state.HasSaveFile(), Is.True);
+
+            Model replacement = null;
+            state.ResetCompleted += () => replacement = state.Model;
+            SavenManager.Reset<Model>();
+            yield return new WaitUntil(() => replacement != null,
+                TimeSpan.FromSeconds(5), () => Assert.Fail("ResetCompleted was not raised."));
+
+            Assert.That(replacement, Is.Not.SameAs(previous));
+            Assert.That(replacement.Level, Is.Zero);
+            Assert.That(state.HasSaveFile(), Is.False);
+        }
+
 #if UNITY_EDITOR
 #if VCONTAINER_ENABLED
         [UnityTest]
@@ -1473,6 +1494,8 @@ namespace Saven.Tests
                 File.SetAttributes(recoveryTemporary, File.GetAttributes(recoveryTemporary) & ~FileAttributes.ReadOnly);
 
                 var service = SavenManager.GetInitializedService();
+                LogAssert.Expect(LogType.Exception, new Regex("Finish saving pending progress before resetting the save"));
+                SavenManager.Reset<Model>();
                 var managerReset = SavenManager.ResetAsync<Model>();
                 var serviceReset = service.ResetAsync<Model>();
                 foreach (var reset in new[] { queuedReset, managerReset, serviceReset })
@@ -1514,8 +1537,19 @@ namespace Saven.Tests
             }
         }
 
+        [Test]
+        public void SaveSnapshotOnEditorLogsInvalidTitle()
+        {
+            RegisterTwoModels();
+            LogAssert.Expect(LogType.Exception, new Regex("ArgumentException: Use a snapshot title"));
+            SavenManager.SaveSnapshotOnEditor<Model>(" ");
+        }
+
+        static readonly bool[] s_awaitSnapshot = { true, false };
+
         [UnityTest]
-        public IEnumerator SaveSnapshotArchivesTheSameBytesThatSavenManagerSaved()
+        public IEnumerator SaveSnapshotArchivesTheSameBytesThatSavenManagerSaved(
+            [ValueSource(nameof(s_awaitSnapshot))] bool awaitSnapshot)
         {
             var fileName = $"saven-checkpoint-{Guid.NewGuid():N}.dat";
             var settings = SavenSettings.LoadFromResources();
@@ -1531,9 +1565,16 @@ namespace Saven.Tests
                 state.Model.Level = 12;
                 state.BeforeSave += () => state.Model.Level++;
 
-                var save = SavenManager.SaveSnapshotAsyncOnEditor<Model>("ボス戦直前");
-                yield return new WaitUntil(() => save.IsCompleted);
-                save.GetAwaiter().GetResult();
+                if (awaitSnapshot)
+                {
+                    yield return WaitForSave(SavenManager.SaveSnapshotAsyncOnEditor<Model>("ボス戦直前"));
+                }
+                else
+                {
+                    SavenManager.SaveSnapshotOnEditor<Model>("ボス戦直前");
+                    yield return new WaitUntil(() => archive.List().Length > 0,
+                        TimeSpan.FromSeconds(5), () => Assert.Fail("Snapshot was not created."));
+                }
 
                 var snapshot = archive.List().Single();
                 Assert.That(snapshot.Name, Is.EqualTo("ボス戦直前"));

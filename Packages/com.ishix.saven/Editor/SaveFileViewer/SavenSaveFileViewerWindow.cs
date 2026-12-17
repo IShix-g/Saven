@@ -24,7 +24,7 @@ namespace Saven.Editor
         bool _locked;
         List<SavenSaveFileViewerTarget> _targets;
         SavenSaveFileViewerDocument _document;
-        int _loadedIndex = -1;
+        [NonSerialized] int _loadedIndex = -1;
         VisualElement _draftActions;
 
         static string _selectedFilePreferenceKey => "IShix.Saven.SaveFileViewer.SelectedFile:" + Application.dataPath;
@@ -377,7 +377,11 @@ namespace Saven.Editor
 
         void CaptureDiskDraft()
         {
-            if (_preview || _loadedIndex < 0 || _retainedDraft is { HasEdits: true })
+            if (_preview || _retainedDraft is { HasEdits: true })
+                return;
+
+            // Play mode can change before CreateGUI rebuilds the table after a script reload.
+            if (_table == null || _targets == null || _loadedIndex < 0 || _loadedIndex >= _targets.Count)
                 return;
 
             _retainedDraft = _table.CaptureDraft(_targets[_loadedIndex].FilePath, _document?.Fingerprint);

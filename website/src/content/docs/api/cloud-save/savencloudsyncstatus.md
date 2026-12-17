@@ -16,55 +16,55 @@ public enum SavenCloudSyncStatus
 
 ## Fields
 
-`CloudAhead = 3` 
+`CloudAhead = 3`
 
 Only the cloud save changed since the last shared save.
 
 
 
-`CloudOnly = 5` 
+`CloudOnly = 5`
 
 Only the cloud has a save.
 
 
 
-`Conflict = 4` 
+`Conflict = 4`
 
 Both saves changed, both exist with no shared save to compare, or an interrupted restore could not be confirmed.
 
 
 
-`InSync = 1` 
+`InSync = 1`
 
 Both saves match the last shared save.
 
 
 
-`LocalAhead = 2` 
+`LocalAhead = 2`
 
 Only the local save changed since the last shared save.
 
 
 
-`LocalOnly = 6` 
+`LocalOnly = 6`
 
 Only the device has a save.
 
 
 
-`NoData = 0` 
+`NoData = 0`
 
 Neither the device nor the cloud has a save.
 
 
 
-`RecoveryPending = 8` 
+`RecoveryPending = 8`
 
 The local save awaits load recovery. Sync status has not been compared.
 
 
 
-`Reset = 7` 
+`Reset = 7`
 
 The local save was reset, and no upload or restore has been recorded since.
 

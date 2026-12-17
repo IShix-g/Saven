@@ -16,7 +16,7 @@ public interface ISavenAsyncImporter<T> where T : class
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ## Methods
 
@@ -24,7 +24,7 @@ public interface ISavenAsyncImporter<T> where T : class
 
 Returns the converted model, or null only when the legacy save does not exist.
 Propagate read or conversion failures. The save then awaits load recovery.
-Use [`SavenService.RecoverLoadAsync`](../../storage/savenservice/#Saven_SavenService_RecoverLoadAsync__1_Saven_SavenLoadRecoveryAction_) with [`SavenLoadRecoveryAction.Retry`](../../core/savenloadrecoveryaction/) to retry.
+Use [`SavenService.RecoverLoadAsync`](../../core/savenservice/#Saven_SavenService_RecoverLoadAsync__1_Saven_SavenLoadRecoveryAction_) with [`SavenLoadRecoveryAction.Retry`](../../core/savenloadrecoveryaction/) to retry.
 
 ```csharp
 Task<T> TryImportAsync()

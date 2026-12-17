@@ -14,31 +14,36 @@ Public API of the Saven Runtime assembly, generated from the XML documentation c
 
 | Type | Kind | Description |
 | --- | --- | --- |
+| [ISavenAsyncImporter&lt;T&gt;](./core/isavenasyncimporter-1/) | Interface | Reads legacy data and converts it into the current save model. |
+| [ISavenImporter&lt;T&gt;](./core/isavenimporter-1/) | Interface | Reads a legacy model on the calling thread. Return null when the source does not exist. |
+| [ISavenInitialize](./core/isaveninitialize/) | Interface | Optional initialization for models managed by Saven. |
 | [SavenAutoSaveInterval](./core/savenautosaveinterval/) | Enum | How often Saven saves during play. |
-| [SavenCloudSave&lt;T&gt;](./core/savencloudsave-1/) | Class | A cloud save read for comparison before it is restored. |
 | [SavenConfiguration](./core/savenconfiguration/) | Class | Collects save registrations to apply during initialization. |
 | [SavenConfiguration.SaveRegistration&lt;T&gt;](./core/savenconfiguration-saveregistration-1/) | Class | Configures an individual save before Saven is initialized. |
 | [SavenInitializer](./core/saveninitializer/) | Class | Creates an independent save service for editor tooling and tests. |
 | [SavenLoadRecoveryAction](./core/savenloadrecoveryaction/) | Enum | A recovery choice for a save that failed to load. |
 | [SavenManager](./core/savenmanager/) | Class | Register and initialize runtime saves from the Unity main thread in Play Mode or a Player. |
 | [SavenRecoveryDialogMode](./core/savenrecoverydialogmode/) | Enum | Who shows recovery options when a save cannot be written. |
+| [SavenService](./core/savenservice/) | Class | Owns registered saves. Call from the game thread. |
 | [SavenSettings](./core/savensettings/) | Class | Project settings for Saven, stored in an asset loaded from Resources. |
+| [SaveState&lt;T&gt;](./core/savestate-1/) | Class | A registered model with its load status and save events. |
 
 ## Storage
 
 | Type | Kind | Description |
 | --- | --- | --- |
-| [ISavenAsyncImporter&lt;T&gt;](./storage/isavenasyncimporter-1/) | Interface | Reads legacy data and converts it into the current save model. |
-| [ISavenImporter&lt;T&gt;](./storage/isavenimporter-1/) | Interface | Reads a legacy model on the calling thread. Return null when the source does not exist. |
-| [ISavenInitialize](./storage/isaveninitialize/) | Interface | Optional initialization for models managed by Saven. |
-| [SavenCloudSyncStatus](./storage/savencloudsyncstatus/) | Enum | How the committed local and downloaded cloud saves relate to their last shared save. |
 | [SavenLoadStatus](./storage/savenloadstatus/) | Enum | How a model was obtained when it was loaded, recovered, reset, or restored. |
-| [SavenService](./storage/savenservice/) | Class | Owns registered saves. Call from the game thread. |
 | [SavenStorageFullException](./storage/savenstoragefullexception/) | Class | Writing the save failed because its storage volume ran out of space. |
 | [SaveOnPause&lt;T&gt;](./storage/saveonpause-1/) | Class | Call from the game's Unity pause callback on the main thread. |
 | [SaveSession&lt;T&gt;](./storage/savesession-1/) | Class | Loads and saves one model through a [`SaveStore`](./storage/savestore/), queuing save requests and optionally saving at intervals. |
-| [SaveState&lt;T&gt;](./storage/savestate-1/) | Class | A registered model with its load status and save events. |
 | [SaveStore](./storage/savestore/) | Class | Reads and writes one save file and its backups. |
+
+## Cloud Save
+
+| Type | Kind | Description |
+| --- | --- | --- |
+| [SavenCloudSave&lt;T&gt;](./cloud-save/savencloudsave-1/) | Class | A cloud save read for comparison before it is restored. |
+| [SavenCloudSyncStatus](./cloud-save/savencloudsyncstatus/) | Enum | How the committed local and downloaded cloud saves relate to their last shared save. |
 
 ## Serialization
 
@@ -69,14 +74,14 @@ Public API of the Saven Runtime assembly, generated from the XML documentation c
 | [SavenCanvasDialogPresenter](./dialogs/savencanvasdialogpresenter/) | Class | Shows Saven dialogs by instantiating a uGUI Canvas prefab with a [`SavenCanvasDialogView`](./dialogs/savencanvasdialogview/). |
 | [SavenCanvasDialogView](./dialogs/savencanvasdialogview/) | Class | The dialog view on [`SavenCanvasDialogPresenter`](./dialogs/savencanvasdialogpresenter/) prefabs. |
 | [SavenDialogTexts](./dialogs/savendialogtexts/) | Class | Localized titles, messages, and button labels for Saven's recovery and storage dialogs. |
+| [SavenNativePromptDialogPresenter](./dialogs/savennativepromptdialogpresenter/) | Class | Shows Saven dialogs as native dialogs through the NativePrompt package. |
 | [SavenRtlTmProTextShaper](./dialogs/savenrtltmprotextshaper/) | Class | Shapes right-to-left text for Canvas dialogs with the RTLTMPro package. |
 | [SavenUIToolkitDialogPresenter](./dialogs/savenuitoolkitdialogpresenter/) | Class | Shows Saven dialogs by instantiating a UI Toolkit prefab with a [`SavenUIToolkitDialogView`](./dialogs/savenuitoolkitdialogview/). |
 | [SavenUIToolkitDialogView](./dialogs/savenuitoolkitdialogview/) | Class | The dialog view on [`SavenUIToolkitDialogPresenter`](./dialogs/savenuitoolkitdialogpresenter/) prefabs. |
 
-## Integrations
+## Dependency Injection
 
 | Type | Kind | Description |
 | --- | --- | --- |
-| [SavenNativePromptDialogPresenter](./integrations/savennativepromptdialogpresenter/) | Class | Shows Saven dialogs as native dialogs through the NativePrompt package. |
-| [SavenReflexContainerBuilderExtensions](./integrations/savenreflexcontainerbuilderextensions/) | Class | Registers existing save states from an initialized service. |
-| [SavenVContainerContainerBuilderExtensions](./integrations/savenvcontainercontainerbuilderextensions/) | Class | Registers existing save states from an initialized service. |
+| [SavenReflexContainerBuilderExtensions](./dependency-injection/savenreflexcontainerbuilderextensions/) | Class | Registers existing save states from an initialized service. |
+| [SavenVContainerContainerBuilderExtensions](./dependency-injection/savenvcontainercontainerbuilderextensions/) | Class | Registers existing save states from an initialized service. |

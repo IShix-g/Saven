@@ -235,7 +235,7 @@ static void InitializeForDirectPlay()
 
 [`BeforeSceneLoad`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/RuntimeInitializeLoadType.BeforeSceneLoad.html) runs before `Awake()` in the first scene. Loading finishes before the container is built, so the same code works for both VContainer and Reflex. The part inside `#if UNITY_EDITOR` is not included in builds.
 
-Direct Play goes as far as automatic recovery and does not show the recovery dialog. To check the recovery dialog or restoring from the cloud, press Play from `Loading`.
+Direct Play goes as far as automatic recovery and does not show the recovery dialog. To check the recovery dialog or [restoring from the cloud](../cloud-save/#restoring-saves-that-failed-to-load), press Play from `Loading`.
 
 If you register an [async Importer](../importer/), the sync `Initialize()` throws an exception, so direct Play can't be used. To try an async Importer, press Play from `Loading`.
 

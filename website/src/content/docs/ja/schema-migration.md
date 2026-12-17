@@ -105,4 +105,4 @@ SavenManager.Initialize(configuration);
 - 変換が例外を投げるか `null` を返すと、初期データを用意して `LoadStatus` が `RecoveryPending` になります。元のセーブとバックアップは上書きされません。**Dialog Presenter** を設定し、初期化後に `RecoverPendingLoadsAsync()` を呼ぶと、[復旧ダイアログ](../dialogs/#起動時に読み込めなかったとき) で「もう一度読み込む」か「はじめから遊ぶ」を選べます。
 - 移行を登録したセーブは、ワーカースレッドではなく、初期化を呼んだスレッドで読み込みます。
 
-`SaveStore` を直接使う場合は、読み込みの前に `store.RegisterMigration<ProgressV1, ProgressV2>(1, migrate)` を呼びます。
+[`SaveStore`](../advanced-api/#savestore) を直接使う場合は、読み込みの前に `store.RegisterMigration<ProgressV1, ProgressV2>(1, migrate)` を呼びます。

@@ -52,7 +52,7 @@ T Deserialize<T>(byte[] data)
 
 #### Type Parameters
 
-`T` 
+`T`
 
 ### <a id="Saven_ISavenSerializer_Serialize__1___0_"></a> Serialize<T\>\(T\)
 
@@ -72,5 +72,5 @@ byte[] Serialize<T>(T value)
 
 #### Type Parameters
 
-`T` 
+`T`
 

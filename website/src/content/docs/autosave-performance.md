@@ -4,7 +4,7 @@ title: "Auto-Save Device Benchmarks"
 
 We measured how long the game stops during auto-save, for each save method and format. The device is a Pixel 3a at 30 fps (one frame is about 33 ms), with encryption off. [Measurement code](https://github.com/IShix-g/Saven/blob/main/Assets/Tests/PlayMode/AutoSavePerformanceTests.cs)
 
-The game pause is the time from calling auto-save until control returns to the game. The time including verification after writing can be compared in the "Until verified" column of the tables.
+The game pause is the time from calling auto-save until control returns to the game. The time including [verification after writing](../data-safety/#verification-after-saving) can be compared in the "Until verified" column of the tables.
 
 [Comparison with 10,000 items](#comparison-with-10000-items) · [Full data](#full-data) · [Measurement conditions](#measurement-conditions) · [What wasn't measured](#not-measured)
 

@@ -92,7 +92,7 @@ public sealed class Inventory : ISavenInitialize
 | [Importer](../importer/) での取り込み | 旧データから取り込んだモデル |
 | 復旧の「もう一度読み込む」「はじめから遊ぶ」 | 読み込み直したモデル、または新しい初期データ |
 | [クラウドからの復元](../cloud-save/#同期状態の確認と復元) | 復元するモデル |
-| `ResetAsync<T>()` | 新しい初期データ |
+| `Reset<T>()` / `ResetAsync<T>()` | 新しい初期データ |
 
 - Unity のメインスレッドで呼ばれます。**Allow Worker Deserialization** でワーカースレッドを使って読み込む場合も同じです。
 - 対象は `SavenManager` と `SavenService` に登録したモデルです。[低レベル API](../advanced-api/) の `SaveSession<T>` を直接使う場合は呼ばれません。
@@ -171,7 +171,7 @@ catch (System.Exception error)
 
 ### 保存回数と UTC の保存時刻を取得する
 
-ローカルとクラウドのどちらのセーブが新しいかを比べたり、前回の保存からの経過時間を調べたりできます。初期化した後、ゲームスレッドから `TryGetSaveMetadata<T>()` を呼びます。直前の保存の値が必要な場合は、`SaveAsync<T>()` の完了を待ってから取得します。
+[ローカルとクラウドのどちらのセーブが新しいか](../cloud-save/#比較する値を選ぶ)を比べたり、前回の保存からの経過時間を調べたりできます。初期化した後、ゲームスレッドから `TryGetSaveMetadata<T>()` を呼びます。直前の保存の値が必要な場合は、`SaveAsync<T>()` の完了を待ってから取得します。
 
 ```csharp
 if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var saveCount, out var savedUtc))
@@ -180,7 +180,7 @@ if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var saveCount, out var s
 }
 ```
 
-ファイルがまだなければ `false` が返ります。ヘッダーの破損や読み取りエラーは例外で通知されます。バックアップからロード済みの場合は、そのバックアップの値を返します。暗号化セーブではヘッダーだけを認証・復号します。データ本体の検証は通常のロードで行います。DI で利用する `SavenService` にも同じ API があります。
+ファイルがまだなければ `false` が返ります。ヘッダーの破損や読み取りエラーは例外で通知されます。バックアップからロード済みの場合は、そのバックアップの値を返します。[暗号化セーブ](../encryption/)ではヘッダーだけを認証・復号します。データ本体の検証は通常のロードで行います。DI で利用する `SavenService` にも同じ API があります。
 
 ### 前回の保存からの経過時間を調べる
 
@@ -205,12 +205,20 @@ if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out _, out var savedUtc))
 | --- | --- |
 | `NoSave` | ファイルがなく、初期値を使用。リセット直後もこの状態 |
 | `Loaded` | 本体を読み込み済み |
-| `RecoveredFromBackup` / `RecoveredFromTemporary` | バックアップまたは一時ファイルから復旧 |
+| `RecoveredFromBackup` / `RecoveredFromTemporary` | [バックアップまたは一時ファイルから復旧](../data-safety/#読み込みの自動復旧) |
 | `Imported` / `RestoredFromCloud` | 旧セーブから取り込み、またはクラウドから復元 |
-| `RecoveryPending` | 読み込みに失敗し、復旧方法の選択待ち |
+| `RecoveryPending` | 読み込みに失敗し、[復旧方法の選択待ち](../save-recovery/#起動時の読み込み) |
 | `DefaultedAfterInvalidData` | 「はじめから遊ぶ」で初期データを保存済み |
 
 **リセットは対象のセーブを削除します。** プレイヤーが削除を確定した後に呼びます。復旧待ちの場合は [復旧方法の選択](../dialogs/#起動時に読み込めなかったとき) を使ってください。
+
+完了を待たずにリセットする場合は、次のように呼びます。失敗すると Unity Console に例外が記録されます。
+
+```csharp
+SavenManager.Reset<PlayerProgress>();
+```
+
+新しいモデルは `ResetCompleted` の通知後に取得してください。リセット直後にモデルを使う場合や、失敗を呼び出し側で処理する場合は `ResetAsync<T>()` を使います。
 
 ```csharp
 await SavenManager.ResetAsync<PlayerProgress>();
@@ -416,6 +424,8 @@ await SavenManager.InitializeAsync();
 // クラウド連携がある場合は、ここで復元を試す。
 await SavenManager.RecoverPendingLoadsAsync();
 ```
+
+クラウドと連携している場合は、`InitializeAsync()` の後に[クラウドからの復元](../cloud-save/#読み込みに失敗したセーブを復元する)を試します。
 
 `RecoverPendingLoadsAsync()` は復旧待ちのセーブがなければすぐに完了します。復旧待ちがあれば、すべて解決するまで待ちます。
 

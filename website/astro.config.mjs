@@ -10,6 +10,18 @@ export default defineConfig({
 	site: 'https://saven.ishix-jp.com',
 	// Pages use relative links such as `save-file-viewer/`, which resolve wrongly from `/ja` (no slash).
 	trailingSlash: 'always',
+	redirects: {
+		'/api/core/savencloudsave-1/': '/api/cloud-save/savencloudsave-1/',
+		'/api/storage/savencloudsyncstatus/': '/api/cloud-save/savencloudsyncstatus/',
+		'/api/storage/isavenasyncimporter-1/': '/api/core/isavenasyncimporter-1/',
+		'/api/storage/isavenimporter-1/': '/api/core/isavenimporter-1/',
+		'/api/storage/isaveninitialize/': '/api/core/isaveninitialize/',
+		'/api/storage/savenservice/': '/api/core/savenservice/',
+		'/api/storage/savestate-1/': '/api/core/savestate-1/',
+		'/api/integrations/savennativepromptdialogpresenter/': '/api/dialogs/savennativepromptdialogpresenter/',
+		'/api/integrations/savenreflexcontainerbuilderextensions/': '/api/dependency-injection/savenreflexcontainerbuilderextensions/',
+		'/api/integrations/savenvcontainercontainerbuilderextensions/': '/api/dependency-injection/savenvcontainercontainerbuilderextensions/',
+	},
 	integrations: [
 		// Must come before Starlight so ```mermaid blocks are not turned into code blocks.
 		mermaid({ autoTheme: true }),

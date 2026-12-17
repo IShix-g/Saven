@@ -17,7 +17,7 @@ public sealed class SavenRtlTmProTextShaper : ISavenRtlTextShaper
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SavenRtlTmProTextShaper](../../dialogs/savenrtltmprotextshaper/)
 
 #### Implements

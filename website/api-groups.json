@@ -1,8 +1,9 @@
 [
-	{ "folder": "", "slug": "core", "label": "Core" },
+	{ "folder": "Core", "slug": "core", "label": "Core" },
 	{ "folder": "Storage", "slug": "storage", "label": "Storage" },
+	{ "folder": "CloudSave", "slug": "cloud-save", "label": "Cloud Save" },
 	{ "folder": "Serialization", "slug": "serialization", "label": "Serialization" },
 	{ "folder": "Encryption", "slug": "encryption", "label": "Encryption" },
 	{ "folder": "Dialogs", "slug": "dialogs", "label": "Dialogs" },
-	{ "folder": "Integrations", "slug": "integrations", "label": "Integrations" }
+	{ "folder": "DependencyInjection", "slug": "dependency-injection", "label": "Dependency Injection" }
 ]

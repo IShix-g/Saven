@@ -16,7 +16,7 @@ public sealed class SavenInitializer
 
 #### Inheritance
 
-[object](https://learn.microsoft.com/dotnet/api/system.object) ← 
+[object](https://learn.microsoft.com/dotnet/api/system.object) ←
 [SavenInitializer](../../core/saveninitializer/)
 
 ## Constructors
@@ -67,7 +67,7 @@ public static SavenService Initialize(SavenConfiguration configuration)
 
 #### Returns
 
- [SavenService](../../storage/savenservice/)
+ [SavenService](../../core/savenservice/)
 
 ### <a id="Saven_SavenInitializer_Initialize_Saven_SavenConfiguration_System_Func_System_String_System_Int32_Saven_SaveStore__"></a> Initialize\(SavenConfiguration, Func<string, int, SaveStore\>\)
 
@@ -85,7 +85,7 @@ public static SavenService Initialize(SavenConfiguration configuration, Func<str
 
 #### Returns
 
- [SavenService](../../storage/savenservice/)
+ [SavenService](../../core/savenservice/)
 
 ### <a id="Saven_SavenInitializer_Initialize"></a> Initialize\(\)
 
@@ -97,7 +97,7 @@ public SavenService Initialize()
 
 #### Returns
 
- [SavenService](../../storage/savenservice/)
+ [SavenService](../../core/savenservice/)
 
 ### <a id="Saven_SavenInitializer_InitializeAsync_Saven_SavenConfiguration_"></a> InitializeAsync\(SavenConfiguration\)
 
@@ -113,7 +113,7 @@ public static Task<SavenService> InitializeAsync(SavenConfiguration configuratio
 
 #### Returns
 
- [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task\-1)<[SavenService](../../storage/savenservice/)\>
+ [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task\-1)<[SavenService](../../core/savenservice/)\>
 
 ### <a id="Saven_SavenInitializer_InitializeAsync_Saven_SavenConfiguration_System_Func_System_String_System_Int32_Saven_SaveStore__"></a> InitializeAsync\(SavenConfiguration, Func<string, int, SaveStore\>\)
 
@@ -131,7 +131,7 @@ public static Task<SavenService> InitializeAsync(SavenConfiguration configuratio
 
 #### Returns
 
- [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task\-1)<[SavenService](../../storage/savenservice/)\>
+ [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task\-1)<[SavenService](../../core/savenservice/)\>
 
 ### <a id="Saven_SavenInitializer_InitializeAsync"></a> InitializeAsync\(\)
 
@@ -143,5 +143,5 @@ public Task<SavenService> InitializeAsync()
 
 #### Returns
 
- [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task\-1)<[SavenService](../../storage/savenservice/)\>
+ [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task\-1)<[SavenService](../../core/savenservice/)\>
 

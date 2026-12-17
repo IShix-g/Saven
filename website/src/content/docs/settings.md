@@ -6,7 +6,7 @@ Configure Saven in **Window → Saven → Settings**. Pressing **Create Settings
 
 ## What to check first
 
-- **Trying it for the first time** — You can try [saving and loading](../#quick-start) with the defaults. Check saved values with **Open Save File Viewer** at the top of the window.
+- **Trying it for the first time** — You can try [saving and loading](../#quick-start) with the defaults. Check saved values with [**Open Save File Viewer**](../save-file-viewer/#viewing) at the top of the window.
 - **Saving periodically** — Choose an interval in **Auto Save → Save Interval**. The default is Off.
 - **Showing guidance on errors** — When you create settings with **Create Settings**, **Dialogs → Dialog Presenter** is set to **UI Toolkit Prefab**. If it is unset in existing settings, [set up the standard dialog](../dialogs/#enabling-dialogs).
 - **Locking settings before release** — Switch to [Release mode](#release-mode).
