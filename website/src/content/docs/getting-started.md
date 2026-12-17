@@ -171,39 +171,31 @@ To show the [standard dialog](../dialogs/#enabling-dialogs) when a save fails, f
 
 ### Getting the save count and save time in UTC
 
-You can compare which is newer, the local save or the cloud save, or find out how long the game was closed since the last save. After initialization, call `TryGetSaveMetadata<T>()` from the game thread. If you need the values of the save you just made, wait for `SaveAsync<T>()` to complete before getting them.
+You can compare local and cloud saves to see which is newer or check how much time has passed since the last save. After initialization, call `TryGetSaveMetadata<T>()` from the game thread. If you need the values of the save you just made, wait for `SaveAsync<T>()` to complete before getting them.
 
 ```csharp
 if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var saveCount, out var savedUtc))
 {
     Debug.Log($"Save #{saveCount}, UTC {savedUtc:O}");
+}
+```
+
+If the file does not exist yet, it returns `false`. A corrupted header or a read error is reported as an exception. If the save was loaded from a backup, it returns the values of that backup. For encrypted saves, only the header is authenticated and decrypted. The data itself is verified during a normal load. `SavenService`, used with DI, has the same API.
+
+### Checking the time since the last save
+
+Subtract `savedUtc` from the current UTC time to get the time since the last save. For example, if you launch the game at 10:00, last save at 11:00, and relaunch at 12:00, one hour has passed since the last save.
+
+```csharp
+if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out _, out var savedUtc))
+{
     var elapsed = System.DateTime.UtcNow - savedUtc;
     if (elapsed >= System.TimeSpan.Zero)
         Debug.Log($"{elapsed.TotalMinutes:F0} minutes since the last save");
 }
 ```
 
-If the file does not exist yet, it returns `false`. A corrupted header or a read error is reported as an exception. If the save was loaded from a backup, it returns the values of that backup. For encrypted saves, only the header is authenticated and decrypted. The data itself is verified during a normal load. `SavenService`, used with DI, has the same API.
-
-### Finding the time since the last launch
-
-`savedUtc` is updated every time you save. For example, if the game launches at 10:00, saves at 11:00, and relaunches at 12:00, it has been 1 hour since the last save and 2 hours since the last launch.
-
-To record the launch time, add `public long LastLaunchUnixSeconds;` to `PlayerProgress`. Put the following code right after `var progress = SavenManager.Get<PlayerProgress>();` in the [startup example](#flow).
-
-```csharp
-var now = System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-var previous = progress.LastLaunchUnixSeconds;
-if (previous > 0 && now >= previous)
-{
-    var elapsed = System.TimeSpan.FromSeconds(now - previous);
-    Debug.Log($"{elapsed.TotalHours:F1} hours since the last launch");
-}
-
-progress.LastLaunchUnixSeconds = now;
-```
-
-The first time, it only records the time. The `SaveAll()` at the end of the example also saves this launch time. Both calculations use the device clock, so changing the clock can make them differ from the actual elapsed time.
+This calculation uses the device clock, so changing the clock can affect the result.
 
 ## Checking the load result and resetting
 

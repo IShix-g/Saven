@@ -171,39 +171,31 @@ catch (System.Exception error)
 
 ### 保存回数と UTC の保存時刻を取得する
 
-クラウドセーブとどちらが新しいかを比べたり、前回の保存からどれくらいゲームを閉じていたかを調べたりできます。初期化した後、ゲームスレッドから `TryGetSaveMetadata<T>()` を呼びます。直前の保存の値が必要な場合は、`SaveAsync<T>()` の完了を待ってから取得します。
+ローカルとクラウドのどちらのセーブが新しいかを比べたり、前回の保存からの経過時間を調べたりできます。初期化した後、ゲームスレッドから `TryGetSaveMetadata<T>()` を呼びます。直前の保存の値が必要な場合は、`SaveAsync<T>()` の完了を待ってから取得します。
 
 ```csharp
 if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var saveCount, out var savedUtc))
 {
     Debug.Log($"保存 {saveCount} 回目、UTC {savedUtc:O}");
+}
+```
+
+ファイルがまだなければ `false` が返ります。ヘッダーの破損や読み取りエラーは例外で通知されます。バックアップからロード済みの場合は、そのバックアップの値を返します。暗号化セーブではヘッダーだけを認証・復号します。データ本体の検証は通常のロードで行います。DI で利用する `SavenService` にも同じ API があります。
+
+### 前回の保存からの経過時間を調べる
+
+現在の UTC 時刻から `savedUtc` を引くと、前回の保存からの経過時間がわかります。例えば 10 時に起動し、11 時に最後の保存をした場合、12 時に再起動した時点での経過時間は 1 時間です。
+
+```csharp
+if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out _, out var savedUtc))
+{
     var elapsed = System.DateTime.UtcNow - savedUtc;
     if (elapsed >= System.TimeSpan.Zero)
         Debug.Log($"前回の保存から {elapsed.TotalMinutes:F0} 分経過");
 }
 ```
 
-ファイルがまだなければ `false` が返ります。ヘッダーの破損や読み取りエラーは例外で通知されます。バックアップからロード済みの場合は、そのバックアップの値を返します。暗号化セーブではヘッダーだけを認証・復号します。データ本体の検証は通常のロードで行います。DI で利用する `SavenService` にも同じ API があります。
-
-### 前回の起動からの経過時間を調べる
-
-`savedUtc` は保存のたびに更新されます。例えば 10 時に起動して 11 時に保存し、12 時に再起動すると、前回の保存からは 1 時間、前回の起動からは 2 時間です。
-
-起動時刻を記録するには、`PlayerProgress` に `public long LastLaunchUnixSeconds;` を追加します。[起動時の例](#流れ) の `var progress = SavenManager.Get<PlayerProgress>();` の直後に、次のコードを入れてください。
-
-```csharp
-var now = System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-var previous = progress.LastLaunchUnixSeconds;
-if (previous > 0 && now >= previous)
-{
-    var elapsed = System.TimeSpan.FromSeconds(now - previous);
-    Debug.Log($"前回の起動から {elapsed.TotalHours:F1} 時間経過");
-}
-
-progress.LastLaunchUnixSeconds = now;
-```
-
-初回は時刻の記録だけを行います。例の最後の `SaveAll()` で今回の起動時刻も保存されます。どちらの計算も端末の時計を使うため、時計を変更すると実際の経過時間とずれることがあります。
+端末の時計を使うため、時計を変更すると実際の経過時間とずれることがあります。
 
 ## 読み込み結果を確認する・リセットする
 
