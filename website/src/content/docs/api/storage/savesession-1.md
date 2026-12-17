@@ -55,7 +55,7 @@ How long [`SaveSession<T>.TickAutoSave`](../../storage/savesession-1/#Saven_Save
 
 ### <a id="Saven_SaveSession_1_HasPendingStorageSave"></a> HasPendingStorageSave
 
-Whether a snapshot is held after a storage write failure.
+Whether data from a failed write is available to retry.
 
 ```csharp
 public bool HasPendingStorageSave { get; }
@@ -67,7 +67,7 @@ public bool HasPendingStorageSave { get; }
 
 ### <a id="Saven_SaveSession_1_LatestVerification"></a> LatestVerification
 
-Result of the latest verification, or null before the first verified-mode save.
+The latest file verification task, or null if none is available.
 
 ```csharp
 public Task<bool> LatestVerification { get; }
@@ -79,7 +79,8 @@ public Task<bool> LatestVerification { get; }
 
 #### Remarks
 
-False indicates a verification or filesystem failure. A superseded pending result is canceled.
+Enable Verify After Save in Saven Settings to check files after writing.
+    Await the task for the result. False indicates a verification or filesystem failure. A superseded pending result is canceled.
 
 ## Methods
 
@@ -104,8 +105,8 @@ Later calls return the first result. Throws the load error when no copy of the s
 
 ### <a id="Saven_SaveSession_1_InitializeWithRecoveryAsync_System_Func__0__System_Func_System_Exception_System_Threading_Tasks_Task_System_Boolean___"></a> InitializeWithRecoveryAsync\(Func<T\>, Func<Exception, Task<bool\>\>\)
 
-Retries failed reads until the callback approves a fresh save. The original files are archived
-and the new data is saved before initialization completes.
+Loads the save or creates a default model if no save exists. On a recoverable read failure,
+asks whether to retry or archive the original files and save fresh defaults.
 
 ```csharp
 public Task<(SavenLoadStatus Status, T Data)> InitializeWithRecoveryAsync(Func<T> createDefault, Func<Exception, Task<bool>> startOver)
@@ -119,11 +120,21 @@ Creates the model for a new save.
 
 `startOver` [Func](https://learn.microsoft.com/dotnet/api/system.func\-2)<[Exception](https://learn.microsoft.com/dotnet/api/system.exception), [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task\-1)<[bool](https://learn.microsoft.com/dotnet/api/system.boolean)\>\>
 
-Returns true to start over or false to retry the read.
+Return true to start over or false to retry. Each failed retry can prompt another choice.
 
 #### Returns
 
  [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task\-1)<\([SavenLoadStatus](../../storage/savenloadstatus/) [Status](https://learn.microsoft.com/dotnet/api/system.valuetuple\-saven.savenloadstatus,\-0\-.status), T [Data](https://learn.microsoft.com/dotnet/api/system.valuetuple\-saven.savenloadstatus,\-0\-.data)\)\>
+
+#### Exceptions
+
+ [SavenEncryptionMismatchException](../../encryption/savenencryptionmismatchexception/)
+
+The encryption format differs. The callback is skipped.
+
+ [NotSupportedException](https://learn.microsoft.com/dotnet/api/system.notsupportedexception)
+
+A registered schema conversion failed. The callback is skipped.
 
 ### <a id="Saven_SaveSession_1_MarkDirty"></a> MarkDirty\(\)
 
@@ -136,7 +147,7 @@ public void MarkDirty()
 ### <a id="Saven_SaveSession_1_RequestSaveAsync"></a> RequestSaveAsync\(\)
 
 Requests a save on the game thread. Consecutive requests during a save share a queued write.
-Captures on the game thread and writes on a worker during threaded play.
+Captures the model on the game thread. In Play Mode, the file can be written on a worker thread.
 Await the returned task for write completion or failure.
 
 ```csharp
@@ -149,7 +160,7 @@ public Task RequestSaveAsync()
 
 ### <a id="Saven_SaveSession_1_RetryPendingStorageSaveAsync"></a> RetryPendingStorageSaveAsync\(\)
 
-Retries the held snapshot without recapturing. Await for write completion or failure.
+Retries writing the data captured when saving failed. Later changes are excluded.
 
 ```csharp
 public Task RetryPendingStorageSaveAsync()
@@ -158,6 +169,10 @@ public Task RetryPendingStorageSaveAsync()
 #### Returns
 
  [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+#### Remarks
+
+Await the task to detect write failures. It completes immediately if no retry is pending.
 
 ### <a id="Saven_SaveSession_1_Save"></a> Save\(\)
 

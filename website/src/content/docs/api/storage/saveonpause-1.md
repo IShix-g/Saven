@@ -55,7 +55,7 @@ public bool Enabled { get; set; }
 
 ### <a id="Saven_SaveOnPause_1_HandlePause_System_Boolean_"></a> HandlePause\(bool\)
 
-Returns true if this transition successfully saved the session.
+Saves the session when the application enters the paused state.
 
 ```csharp
 public bool HandlePause(bool paused)
@@ -65,7 +65,16 @@ public bool HandlePause(bool paused)
 
 `paused` [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+Pass true on pause and false on resume.
+
 #### Returns
 
  [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+True after a successful save. Returns false on resume, on repeated notifications,
+    or when saving on pause is disabled.
+
+#### Remarks
+
+Save failures throw an exception.
 

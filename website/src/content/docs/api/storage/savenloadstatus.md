@@ -48,7 +48,8 @@ The primary save could not be read, so a backup was loaded.
 
 `RecoveredFromTemporary = 3` 
 
-The save and its backups were invalid, so the temporary file of an interrupted write was loaded and made the save file.
+An interrupted write was recovered from a temporary file. This can also happen before
+    an import when the first save was interrupted and only the temporary file exists.
 
 
 

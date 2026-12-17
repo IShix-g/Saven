@@ -17,7 +17,8 @@ namespace Saven
         Loaded,
         /// <summary>The primary save could not be read, so a backup was loaded.</summary>
         RecoveredFromBackup,
-        /// <summary>The save and its backups were invalid, so the temporary file of an interrupted write was loaded and made the save file.</summary>
+        /// <summary>An interrupted write was recovered from a temporary file. This can also happen before
+        /// an import when the first save was interrupted and only the temporary file exists.</summary>
         RecoveredFromTemporary,
         /// <summary>Loading failed and recovery started over with a new default model, which was saved.</summary>
         DefaultedAfterInvalidData,
@@ -57,7 +58,7 @@ namespace Saven
         /// <inheritdoc cref="SaveStore.LatestVerification"/>
         public Task<bool> LatestVerification => _store.LatestVerification;
 
-        /// <summary>Whether a snapshot is held after a storage write failure.</summary>
+        /// <summary>Whether data from a failed write is available to retry.</summary>
         public bool HasPendingStorageSave => _pendingStorageSave.HasValue;
 
         internal string FilePath => _store.FilePath;
@@ -110,11 +111,13 @@ namespace Saven
         internal bool PreferWorkerDeserialization => _store.PreferWorkerDeserialization;
 
         /// <summary>
-        /// Retries failed reads until the callback approves a fresh save. The original files are archived
-        /// and the new data is saved before initialization completes.
+        /// Loads the save or creates a default model if no save exists. On a recoverable read failure,
+        /// asks whether to retry or archive the original files and save fresh defaults.
         /// </summary>
         /// <param name="createDefault">Creates the model for a new save.</param>
-        /// <param name="startOver">Returns true to start over or false to retry the read.</param>
+        /// <param name="startOver">Return true to start over or false to retry. Each failed retry can prompt another choice.</param>
+        /// <exception cref="SavenEncryptionMismatchException">The encryption format differs. The callback is skipped.</exception>
+        /// <exception cref="NotSupportedException">A registered schema conversion failed. The callback is skipped.</exception>
         public Task<(SavenLoadStatus Status, T Data)> InitializeWithRecoveryAsync(
             Func<T> createDefault, Func<Exception, Task<bool>> startOver)
         {
@@ -371,12 +374,13 @@ namespace Saven
 
         /// <summary>
         /// Requests a save on the game thread. Consecutive requests during a save share a queued write.
-        /// Captures on the game thread and writes on a worker during threaded play.
+        /// Captures the model on the game thread. In Play Mode, the file can be written on a worker thread.
         /// Await the returned task for write completion or failure.
         /// </summary>
         public Task RequestSaveAsync() => RequestSaveAsync(SavenSaveTrigger.Manual);
 
-        /// <summary>Retries the held snapshot without recapturing. Await for write completion or failure.</summary>
+        /// <summary>Retries writing the data captured when saving failed. Later changes are excluded.</summary>
+        /// <remarks>Await the task to detect write failures. It completes immediately if no retry is pending.</remarks>
         public Task RetryPendingStorageSaveAsync() => HasPendingStorageSave
             ? RequestSaveAsync(SavenSaveTrigger.Manual, retryPending: true)
             : Task.CompletedTask;

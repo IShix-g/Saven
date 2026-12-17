@@ -15,7 +15,11 @@ namespace Saven
         /// <summary>Whether a pause saves the session. Defaults to true.</summary>
         public bool Enabled { get; set; } = true;
 
-        /// <summary>Returns true if this transition successfully saved the session.</summary>
+        /// <summary>Saves the session when the application enters the paused state.</summary>
+        /// <param name="paused">Pass true on pause and false on resume.</param>
+        /// <returns>True after a successful save. Returns false on resume, on repeated notifications,
+        /// or when saving on pause is disabled.</returns>
+        /// <remarks>Save failures throw an exception.</remarks>
         public bool HandlePause(bool paused)
         {
             if (_paused == paused)

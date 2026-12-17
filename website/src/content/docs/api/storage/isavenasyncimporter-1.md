@@ -23,7 +23,8 @@ public interface ISavenAsyncImporter<T> where T : class
 ### <a id="Saven_ISavenAsyncImporter_1_TryImportAsync"></a> TryImportAsync\(\)
 
 Returns the converted model, or null only when the legacy save does not exist.
-Propagate read or conversion failures so that initialization can be retried.
+Propagate read or conversion failures. The save then awaits load recovery.
+Use [`SavenService.RecoverLoadAsync`](../../storage/savenservice/#Saven_SavenService_RecoverLoadAsync__1_Saven_SavenLoadRecoveryAction_) with [`SavenLoadRecoveryAction.Retry`](../../core/savenloadrecoveryaction/) to retry.
 
 ```csharp
 Task<T> TryImportAsync()
@@ -35,6 +36,6 @@ Task<T> TryImportAsync()
 
 #### Remarks
 
-Do not modify or delete the source. Saven persists the returned model after this method completes.
+Do not modify or delete the source. Saven saves the returned model if the destination is still empty.
 Do not wait for the destination Saven service to initialize from inside the importer.
 

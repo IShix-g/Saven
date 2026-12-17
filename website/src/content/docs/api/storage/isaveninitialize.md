@@ -18,9 +18,14 @@ public interface ISavenInitialize
 
 ### <a id="Saven_ISavenInitialize_OnSavenInitialize"></a> OnSavenInitialize\(\)
 
-Called after loading or creating a model, before Saven exposes it.
+Called before a registered model becomes the current model in [`SavenService`](../../storage/savenservice/).
 
 ```csharp
 void OnSavenInitialize()
 ```
+
+#### Remarks
+
+Reading a cloud save for comparison or loading directly through [`SaveStore`](../../storage/savestore/)
+    does not invoke this method.
 

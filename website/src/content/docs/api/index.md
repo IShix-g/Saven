@@ -65,7 +65,7 @@ Public API of the Saven Runtime assembly, generated from the XML documentation c
 | --- | --- | --- |
 | [ISavenDialogPresenter](./dialogs/isavendialogpresenter/) | Interface | Presents confirmation dialogs for Saven on the Unity main thread. |
 | [ISavenRtlTextShaper](./dialogs/isavenrtltextshaper/) | Interface | Converts logical RTL text to the visual order used by Canvas text. |
-| [SavenCanvasDialogButton](./dialogs/savencanvasdialogbutton/) | Class | A Canvas dialog button that reports activation and cancellation through C# events. |
+| [SavenCanvasDialogButton](./dialogs/savencanvasdialogbutton/) | Class | A button for confirming or cancelling a Saven Canvas dialog. Assign it to a [`SavenCanvasDialogView`](./dialogs/savencanvasdialogview/). |
 | [SavenCanvasDialogPresenter](./dialogs/savencanvasdialogpresenter/) | Class | Shows Saven dialogs by instantiating a uGUI Canvas prefab with a [`SavenCanvasDialogView`](./dialogs/savencanvasdialogview/). |
 | [SavenCanvasDialogView](./dialogs/savencanvasdialogview/) | Class | The dialog view on [`SavenCanvasDialogPresenter`](./dialogs/savencanvasdialogpresenter/) prefabs. |
 | [SavenDialogTexts](./dialogs/savendialogtexts/) | Class | Localized titles, messages, and button labels for Saven's recovery and storage dialogs. |

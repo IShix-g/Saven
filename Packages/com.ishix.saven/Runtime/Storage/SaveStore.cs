@@ -110,7 +110,8 @@ namespace Saven
 
         /// <summary>
         /// Registers a conversion from an older schema. Call before loading, using the same serializer
-        /// that wrote the older save. Converted data is written on the next save.
+        /// that wrote the older save. Register a direct conversion to the current model for each supported
+        /// older version. Saven does not chain conversions. Converted data is written on the next save.
         /// </summary>
         public void RegisterMigration<TOld, T>(int fromSchemaVersion, Func<TOld, T> migrate)
             where TOld : class where T : class
@@ -255,8 +256,9 @@ namespace Saven
             }
         }
 
-        /// <summary>Result of the latest verification, or null before the first verified-mode save.</summary>
-        /// <remarks>False indicates a verification or filesystem failure. A superseded pending result is canceled.</remarks>
+        /// <summary>The latest file verification task, or null if none is available.</summary>
+        /// <remarks>Enable Verify After Save in Saven Settings to check files after writing.
+        /// Await the task for the result. False indicates a verification or filesystem failure. A superseded pending result is canceled.</remarks>
         public Task<bool> LatestVerification
         {
             get

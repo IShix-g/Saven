@@ -91,6 +91,8 @@ namespace Saven
         /// <summary>
         /// Adds a conversion to the save already registered for <typeparamref name="T"/>.
         /// By default, the conversion starts at the version immediately before the registered schema.
+        /// Register a direct conversion to the current model for each supported older version.
+        /// For example, version 3 needs separate conversions from versions 1 and 2 to support both.
         /// </summary>
         public void RegisterMigration<TOld, T>(Func<TOld, T> migrate, int? fromSchemaVersion = null)
             where TOld : class where T : class
@@ -107,12 +109,12 @@ namespace Saven
                 throw new InvalidOperationException($"A migration from schema {fromVersion} is already registered for {typeof(T)}.");
         }
 
-        /// <summary>Registers a save and a conversion from an older schema to the current model.</summary>
+        /// <summary>Registers a save and a direct conversion from one older schema to the current model.</summary>
         public void RegisterWithMigration<TOld, T>(string fileName, int schemaVersion, int fromSchemaVersion,
             Func<TOld, T> migrate) where TOld : class where T : class, new()
             => RegisterWithMigration(fileName, schemaVersion, fromSchemaVersion, migrate, () => new T());
 
-        /// <summary>Registers a save with an older model, its conversion, and a factory for new saves.</summary>
+        /// <summary>Registers a save with a direct conversion from one older schema and a factory for new saves.</summary>
         public void RegisterWithMigration<TOld, T>(string fileName, int schemaVersion, int fromSchemaVersion,
             Func<TOld, T> migrate, Func<T> createDefault) where TOld : class where T : class
         {

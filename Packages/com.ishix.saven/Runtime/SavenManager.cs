@@ -64,13 +64,14 @@ namespace Saven
         /// <summary>True while save recovery is active after a storage write failure.</summary>
         public static bool IsStorageSaveBlocked => s_lifecycle != null && s_lifecycle.IsStorageSaveBlocked;
 
-        /// <summary>The write error for a held save, or null if none is pending. Insufficient space takes priority when several saves are pending.</summary>
+        /// <summary>The write error for a save awaiting retry, or null if none is pending. Insufficient space takes priority when several saves are pending.</summary>
         public static Exception PendingStorageSaveError => s_saves.GetPendingStorageSaveError();
 
         /// <summary>True in Game Managed mode after a retry failed and no recovery operation is running.</summary>
         public static bool CanContinueWithoutSaving => s_lifecycle != null && s_lifecycle.CanContinueWithoutSaving;
 
-        /// <summary>Requests a retry of held saves from the Unity main thread without recapturing game state. The task reports a failed write.</summary>
+        /// <summary>Retries writing the data captured when saving failed. Later changes are excluded.</summary>
+        /// <remarks>Call on the Unity main thread. Await the task to detect write failures.</remarks>
         public static Task RetryPendingStorageSavesAsync() => s_lifecycle != null
             ? s_lifecycle.RetryPendingStorageSavesAsync()
             : s_saves.RetryPendingStorageSavesAsync();
@@ -383,7 +384,7 @@ namespace Saven
         internal static SaveStore GetEditorSaveStore(Type modelType) => s_saves.GetEditorSaveStore(modelType);
 #endif
 
-        /// <inheritdoc cref="SavenService.Save{T}"/>
+        /// <summary>Requests a save without waiting for completion. Await <see cref="SaveAsync{T}"/> when order matters.</summary>
         public static void Save<T>() where T : class => s_saves.Save<T>();
 
         /// <inheritdoc cref="SavenService.SaveAsync{T}"/>
@@ -405,12 +406,14 @@ namespace Saven
         }
 
         /// <summary>
-        /// Deletes the registered save files and replaces the model with a default instance.
-        /// The existing save state is retained, and subsequent saves can recreate the files.
+        /// Deletes the local save files and replaces the model with a default instance.
         /// </summary>
+        /// <remarks>The existing state raises <see cref="SaveState{T}.ResetCompleted"/>. Later saves recreate the files.
+        /// The sync status becomes <see cref="SavenCloudSyncStatus.Reset"/>. Cloud data is unchanged.</remarks>
+        /// <exception cref="InvalidOperationException">The model awaits load recovery or <see cref="IsStorageSaveBlocked"/> is true.</exception>
         public static Task ResetAsync<T>() where T : class => s_saves.ResetAsync<T>();
 
-        /// <inheritdoc cref="SavenService.SaveAll"/>
+        /// <summary>Requests all saves without waiting for completion. Await <see cref="SaveAllAsync()"/> when order matters.</summary>
         public static void SaveAll() => s_saves.SaveAll();
 
         /// <inheritdoc cref="SavenService.SaveAllAsync()"/>

@@ -88,7 +88,7 @@ public static bool IsStorageSaveBlocked { get; }
 
 ### <a id="Saven_SavenManager_PendingStorageSaveError"></a> PendingStorageSaveError
 
-The write error for a held save, or null if none is pending. Insufficient space takes priority when several saves are pending.
+The write error for a save awaiting retry, or null if none is pending. Insufficient space takes priority when several saves are pending.
 
 ```csharp
 public static Exception PendingStorageSaveError { get; }
@@ -307,7 +307,7 @@ public static Task InitializeAsyncWithRecovery(Func<Exception, Task<SavenLoadRec
 
 ### <a id="Saven_SavenManager_MarkCloudSynced__1_System_Byte___"></a> MarkCloudSynced<T\>\(byte\[\]\)
 
-Records the identity of a successfully uploaded Saven binary as the last shared save.
+Records a successful upload as the baseline for future sync comparisons.
 
 ```csharp
 public static bool MarkCloudSynced<T>(byte[] uploadedBinary) where T : class
@@ -317,9 +317,15 @@ public static bool MarkCloudSynced<T>(byte[] uploadedBinary) where T : class
 
 `uploadedBinary` [byte](https://learn.microsoft.com/dotnet/api/system.byte)\[\]
 
+The original byte array returned by <code>TryGetCloudSaveBinary</code> for this upload.
+
 #### Returns
 
  [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+True if recorded, even if newer local progress has been saved since the export.
+    Returns false during load recovery or, after a reset, if this service cannot recognize the array
+    as an export made since the latest reset.
 
 #### Type Parameters
 
@@ -327,10 +333,8 @@ public static bool MarkCloudSynced<T>(byte[] uploadedBinary) where T : class
 
 #### Remarks
 
-Call on the game thread after the cloud confirms the upload. Keep the original array from
-    TryGetCloudSaveBinary. After a Reset, only arrays exported from this service since that Reset can be
-    confirmed. A stale or unrecognized export returns false. When the model is awaiting load recovery,
-    returns false and leaves the sync record unchanged. Other invalid binaries and file errors report exceptions.
+Call on the game thread after the cloud confirms the upload. Newer local progress is preserved.
+    Invalid binaries and file errors can raise exceptions.
 
 ### <a id="Saven_SavenManager_OnInitialized_System_Action_"></a> OnInitialized\(Action\)
 
@@ -500,8 +504,7 @@ Register before initialization to enable RTL shaping in startup and recovery dia
 
 ### <a id="Saven_SavenManager_ResetAsync__1"></a> ResetAsync<T\>\(\)
 
-Deletes the registered save files and replaces the model with a default instance.
-The existing save state is retained, and subsequent saves can recreate the files.
+Deletes the local save files and replaces the model with a default instance.
 
 ```csharp
 public static Task ResetAsync<T>() where T : class
@@ -515,9 +518,20 @@ public static Task ResetAsync<T>() where T : class
 
 `T` 
 
+#### Remarks
+
+The existing state raises [`SaveState<T>.ResetCompleted`](../../storage/savestate-1/#Saven_SaveState_1_ResetCompleted). Later saves recreate the files.
+    The sync status becomes [`SavenCloudSyncStatus.Reset`](../../storage/savencloudsyncstatus/). Cloud data is unchanged.
+
+#### Exceptions
+
+ [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception)
+
+The model awaits load recovery or [`SavenManager.IsStorageSaveBlocked`](../../core/savenmanager/#Saven_SavenManager_IsStorageSaveBlocked) is true.
+
 ### <a id="Saven_SavenManager_RestoreFromCloudAsync__1___0_"></a> RestoreFromCloudAsync<T\>\(T\)
 
-Persists a downloaded model as a new local save and publishes it after the write succeeds.
+Saves the downloaded model locally, then makes it the current model.
 
 ```csharp
 public static Task RestoreFromCloudAsync<T>(T model) where T : class
@@ -541,7 +555,7 @@ Successful restoration clears pending load recovery for this model.
 
 ### <a id="Saven_SavenManager_RestoreFromCloudAsync__1_Saven_SavenCloudSave___0__"></a> RestoreFromCloudAsync<T\>\(SavenCloudSave<T\>\)
 
-Restores the original cloud binary and records its identity as the last shared save.
+Restores the original download and uses it as the baseline for future sync comparisons.
 
 ```csharp
 public static Task RestoreFromCloudAsync<T>(SavenCloudSave<T> cloudSave) where T : class
@@ -566,7 +580,7 @@ Call on the game thread. Changes to the comparison model do not affect the resto
 
 ### <a id="Saven_SavenManager_RestoreFromCloudBinaryAsync__1_System_Byte___"></a> RestoreFromCloudBinaryAsync<T\>\(byte\[\]\)
 
-Validates and restores a cloud binary, recording its identity as the last shared save.
+Validates and restores a cloud save and uses it as the baseline for future sync comparisons.
 
 ```csharp
 public static Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
@@ -586,12 +600,13 @@ public static Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
 
 #### Remarks
 
-Call on the game thread. Publishes the replacement model through SaveState.Reloaded after both writes.
+Call on the game thread. Once the local save and sync information are written,
+    Saven replaces the current model and raises [`SaveState<T>.Reloaded`](../../storage/savestate-1/#Saven_SaveState_1_Reloaded).
     Successful restoration retains the binary's save count and UTC timestamp and clears pending load recovery.
 
 ### <a id="Saven_SavenManager_RetryPendingStorageSavesAsync"></a> RetryPendingStorageSavesAsync\(\)
 
-Requests a retry of held saves from the Unity main thread without recapturing game state. The task reports a failed write.
+Retries writing the data captured when saving failed. Later changes are excluded.
 
 ```csharp
 public static Task RetryPendingStorageSavesAsync()
@@ -601,9 +616,13 @@ public static Task RetryPendingStorageSavesAsync()
 
  [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+#### Remarks
+
+Call on the Unity main thread. Await the task to detect write failures.
+
 ### <a id="Saven_SavenManager_Save__1"></a> Save<T\>\(\)
 
-Requests a save without waiting for completion. Await [`SavenService.SaveAsync`](../../storage/savenservice/#Saven_SavenService_SaveAsync__1) when order matters.
+Requests a save without waiting for completion. Await [`SavenManager.SaveAsync`](../../core/savenmanager/#Saven_SavenManager_SaveAsync__1) when order matters.
 
 ```csharp
 public static void Save<T>() where T : class
@@ -615,7 +634,7 @@ public static void Save<T>() where T : class
 
 ### <a id="Saven_SavenManager_SaveAll"></a> SaveAll\(\)
 
-Requests all saves without waiting for completion. Await [`SavenService.SaveAllAsync`](../../storage/savenservice/#Saven_SavenService_SaveAllAsync) when order matters.
+Requests all saves without waiting for completion. Await [`SavenManager.SaveAllAsync`](../../core/savenmanager/#Saven_SavenManager_SaveAllAsync) when order matters.
 
 ```csharp
 public static void SaveAll()
@@ -636,6 +655,7 @@ public static Task SaveAllAsync()
 #### Remarks
 
 Captures every model before writing any of them. If a model cannot be captured, no model in the batch is written.
+    Once writing begins, a failed write does not roll back successful writes to other files.
     The task fails while any save awaits load recovery.
 
 ### <a id="Saven_SavenManager_SaveAsync__1"></a> SaveAsync<T\>\(\)

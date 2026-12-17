@@ -47,7 +47,7 @@ namespace Saven
         /// <summary>Raised after the save files are deleted and the default model is installed.</summary>
         public event Action ResetCompleted;
 
-        /// <summary>Raised after recovery or cloud restoration publishes a replacement model on the game thread.</summary>
+        /// <summary>Raised on the game thread after recovery or cloud restoration replaces <see cref="Model"/>.</summary>
         public event Action Reloaded;
 
         internal void ApplyReload(SavenLoadStatus status, T model)

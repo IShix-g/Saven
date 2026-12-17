@@ -48,7 +48,7 @@ The path can change, so retrieve it just before each use.
 
 ### <a id="Saven_SaveState_1_LatestVerification"></a> LatestVerification
 
-Result of the latest verification, or null before the first verified-mode save.
+The latest file verification task, or null if none is available.
 
 ```csharp
 public Task<bool> LatestVerification { get; }
@@ -60,7 +60,8 @@ public Task<bool> LatestVerification { get; }
 
 #### Remarks
 
-False indicates a verification or filesystem failure. A superseded pending result is canceled.
+Enable Verify After Save in Saven Settings to check files after writing.
+    Await the task for the result. False indicates a verification or filesystem failure. A superseded pending result is canceled.
 
 ### <a id="Saven_SaveState_1_LoadStatus"></a> LoadStatus
 
@@ -131,7 +132,7 @@ public event Action BeforeSave
 
 ### <a id="Saven_SaveState_1_Reloaded"></a> Reloaded
 
-Raised after recovery or cloud restoration publishes a replacement model on the game thread.
+Raised on the game thread after recovery or cloud restoration replaces [`SaveState<T>.Model`](../../storage/savestate-1/#Saven_SaveState_1_Model).
 
 ```csharp
 public event Action Reloaded

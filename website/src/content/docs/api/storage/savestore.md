@@ -115,7 +115,7 @@ The path can change, so retrieve it just before each use.
 
 ### <a id="Saven_SaveStore_LatestVerification"></a> LatestVerification
 
-Result of the latest verification, or null before the first verified-mode save.
+The latest file verification task, or null if none is available.
 
 ```csharp
 public Task<bool> LatestVerification { get; }
@@ -127,7 +127,8 @@ public Task<bool> LatestVerification { get; }
 
 #### Remarks
 
-False indicates a verification or filesystem failure. A superseded pending result is canceled.
+Enable Verify After Save in Saven Settings to check files after writing.
+    Await the task for the result. False indicates a verification or filesystem failure. A superseded pending result is canceled.
 
 ## Methods
 
@@ -146,7 +147,8 @@ public bool HasSave()
 ### <a id="Saven_SaveStore_RegisterMigration__2_System_Int32_System_Func___0___1__"></a> RegisterMigration<TOld, T\>\(int, Func<TOld, T\>\)
 
 Registers a conversion from an older schema. Call before loading, using the same serializer
-that wrote the older save. Converted data is written on the next save.
+that wrote the older save. Register a direct conversion to the current model for each supported
+older version. Saven does not chain conversions. Converted data is written on the next save.
 
 ```csharp
 public void RegisterMigration<TOld, T>(int fromSchemaVersion, Func<TOld, T> migrate) where TOld : class where T : class

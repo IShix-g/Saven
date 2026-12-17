@@ -121,6 +121,8 @@ The registration, for setting an importer.
 
 Adds a conversion to the save already registered for <code class="typeparamref">T</code>.
 By default, the conversion starts at the version immediately before the registered schema.
+Register a direct conversion to the current model for each supported older version.
+For example, version 3 needs separate conversions from versions 1 and 2 to support both.
 
 ```csharp
 public void RegisterMigration<TOld, T>(Func<TOld, T> migrate, int? fromSchemaVersion = null) where TOld : class where T : class
@@ -140,7 +142,7 @@ public void RegisterMigration<TOld, T>(Func<TOld, T> migrate, int? fromSchemaVer
 
 ### <a id="Saven_SavenConfiguration_RegisterWithMigration__2_System_String_System_Int32_System_Int32_System_Func___0___1__"></a> RegisterWithMigration<TOld, T\>\(string, int, int, Func<TOld, T\>\)
 
-Registers a save and a conversion from an older schema to the current model.
+Registers a save and a direct conversion from one older schema to the current model.
 
 ```csharp
 public void RegisterWithMigration<TOld, T>(string fileName, int schemaVersion, int fromSchemaVersion, Func<TOld, T> migrate) where TOld : class where T : class, new()
@@ -164,7 +166,7 @@ public void RegisterWithMigration<TOld, T>(string fileName, int schemaVersion, i
 
 ### <a id="Saven_SavenConfiguration_RegisterWithMigration__2_System_String_System_Int32_System_Int32_System_Func___0___1__System_Func___1__"></a> RegisterWithMigration<TOld, T\>\(string, int, int, Func<TOld, T\>, Func<T\>\)
 
-Registers a save with an older model, its conversion, and a factory for new saves.
+Registers a save with a direct conversion from one older schema and a factory for new saves.
 
 ```csharp
 public void RegisterWithMigration<TOld, T>(string fileName, int schemaVersion, int fromSchemaVersion, Func<TOld, T> migrate, Func<T> createDefault) where TOld : class where T : class

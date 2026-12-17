@@ -164,7 +164,7 @@ A save uses a different encryption format.
 
 ### <a id="Saven_SavenService_InitializeAsync_System_Func_System_Exception_System_Threading_Tasks_Task_System_Boolean___"></a> InitializeAsync\(Func<Exception, Task<bool\>\>\)
 
-Initializes, then handles pending reads. Models are accessible during the callback.
+Loads registered saves, then asks how to recover each failed load or import.
 
 ```csharp
 public Task InitializeAsync(Func<Exception, Task<bool>> startOver)
@@ -174,13 +174,21 @@ public Task InitializeAsync(Func<Exception, Task<bool>> startOver)
 
 `startOver` [Func](https://learn.microsoft.com/dotnet/api/system.func\-2)<[Exception](https://learn.microsoft.com/dotnet/api/system.exception), [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task\-1)<[bool](https://learn.microsoft.com/dotnet/api/system.boolean)\>\>
 
+Return true to start over and save fresh defaults, or false to retry.
+    Starting over archives unreadable Saven files and leaves legacy import sources untouched.
+    The callback runs again if recovery is still pending. Pass null to defer recovery.
+
 #### Returns
 
  [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+#### Remarks
+
+Models are accessible during the callback. Saves awaiting recovery expose defaults.
+
 ### <a id="Saven_SavenService_MarkCloudSynced__1_System_Byte___"></a> MarkCloudSynced<T\>\(byte\[\]\)
 
-Records the identity of a successfully uploaded Saven binary as the last shared save.
+Records a successful upload as the baseline for future sync comparisons.
 
 ```csharp
 public bool MarkCloudSynced<T>(byte[] uploadedBinary) where T : class
@@ -190,9 +198,15 @@ public bool MarkCloudSynced<T>(byte[] uploadedBinary) where T : class
 
 `uploadedBinary` [byte](https://learn.microsoft.com/dotnet/api/system.byte)\[\]
 
+The original byte array returned by <code>TryGetCloudSaveBinary</code> for this upload.
+
 #### Returns
 
  [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+True if recorded, even if newer local progress has been saved since the export.
+    Returns false during load recovery or, after a reset, if this service cannot recognize the array
+    as an export made since the latest reset.
 
 #### Type Parameters
 
@@ -200,10 +214,8 @@ public bool MarkCloudSynced<T>(byte[] uploadedBinary) where T : class
 
 #### Remarks
 
-Call on the game thread after the cloud confirms the upload. Keep the original array from
-    TryGetCloudSaveBinary. After a Reset, only arrays exported from this service since that Reset can be
-    confirmed. A stale or unrecognized export returns false. When the model is awaiting load recovery,
-    returns false and leaves the sync record unchanged. Other invalid binaries and file errors report exceptions.
+Call on the game thread after the cloud confirms the upload. Newer local progress is preserved.
+    Invalid binaries and file errors can raise exceptions.
 
 ### <a id="Saven_SavenService_ReadCloudSave__1_System_Byte___"></a> ReadCloudSave<T\>\(byte\[\]\)
 
@@ -320,11 +332,12 @@ public Task ResetAsync<T>() where T : class
 #### Remarks
 
 Raises [`SaveState<T>.ResetCompleted`](../../storage/savestate-1/#Saven_SaveState_1_ResetCompleted). Later saves recreate the files.
+    The sync status becomes [`SavenCloudSyncStatus.Reset`](../../storage/savencloudsyncstatus/). Cloud data is unchanged.
     The task fails while the save awaits load recovery.
 
 ### <a id="Saven_SavenService_RestoreFromCloudAsync__1___0_"></a> RestoreFromCloudAsync<T\>\(T\)
 
-Persists a downloaded model as a new local save and publishes it after the write succeeds.
+Saves the downloaded model locally, then makes it the current model.
 
 ```csharp
 public Task RestoreFromCloudAsync<T>(T model) where T : class
@@ -348,7 +361,7 @@ Successful restoration clears pending load recovery for this model.
 
 ### <a id="Saven_SavenService_RestoreFromCloudAsync__1_Saven_SavenCloudSave___0__"></a> RestoreFromCloudAsync<T\>\(SavenCloudSave<T\>\)
 
-Restores the original cloud binary and records its identity as the last shared save.
+Restores the original download and uses it as the baseline for future sync comparisons.
 
 ```csharp
 public Task RestoreFromCloudAsync<T>(SavenCloudSave<T> cloudSave) where T : class
@@ -373,7 +386,7 @@ Call on the game thread. Changes to the comparison model do not affect the resto
 
 ### <a id="Saven_SavenService_RestoreFromCloudBinaryAsync__1_System_Byte___"></a> RestoreFromCloudBinaryAsync<T\>\(byte\[\]\)
 
-Validates and restores a cloud binary, recording its identity as the last shared save.
+Validates and restores a cloud save and uses it as the baseline for future sync comparisons.
 
 ```csharp
 public Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
@@ -393,7 +406,8 @@ public Task RestoreFromCloudBinaryAsync<T>(byte[] binary) where T : class
 
 #### Remarks
 
-Call on the game thread. Publishes the replacement model through SaveState.Reloaded after both writes.
+Call on the game thread. Once the local save and sync information are written,
+    Saven replaces the current model and raises [`SaveState<T>.Reloaded`](../../storage/savestate-1/#Saven_SaveState_1_Reloaded).
     Successful restoration retains the binary's save count and UTC timestamp and clears pending load recovery.
 
 ### <a id="Saven_SavenService_Save__1"></a> Save<T\>\(\)
@@ -431,6 +445,7 @@ public Task SaveAllAsync()
 #### Remarks
 
 Captures every model before writing any of them. If a model cannot be captured, no model in the batch is written.
+    Once writing begins, a failed write does not roll back successful writes to other files.
     The task fails while any save awaits load recovery.
 
 ### <a id="Saven_SavenService_SaveAsync__1"></a> SaveAsync<T\>\(\)

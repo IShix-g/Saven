@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 namespace Saven
 {
-    /// <summary>A Canvas dialog button that reports activation and cancellation through C# events.</summary>
+    /// <summary>A button for confirming or cancelling a Saven Canvas dialog. Assign it to a <see cref="SavenCanvasDialogView"/>.</summary>
     public sealed class SavenCanvasDialogButton : Button, ICancelHandler
     {
         internal event Action Activated;
