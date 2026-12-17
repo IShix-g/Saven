@@ -52,6 +52,14 @@ export default defineConfig({
 				{ label: 'Overview', translations: { ja: '概要' }, slug: 'index' },
 				{ label: 'Guides by Goal', translations: { ja: '目的別ガイド' }, slug: 'guides' },
 				{
+					label: 'Tutorials',
+					translations: { ja: 'チュートリアル' },
+					items: [
+						{ label: 'Save a coin game', translations: { ja: '基本編：コインゲームを保存する' }, slug: 'tutorial' },
+						{ label: 'Save with VContainer', translations: { ja: 'VContainer 編：起動と復旧' }, slug: 'tutorial-vcontainer' },
+					],
+				},
+				{
 					label: 'Basics',
 					translations: { ja: '基本' },
 					items: ['getting-started', 'auto-save', 'save-file-viewer', 'settings'],
