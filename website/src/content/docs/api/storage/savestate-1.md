@@ -108,10 +108,23 @@ public Exception PendingLoadError { get; }
 
 ### <a id="Saven_SaveState_1_HasSave"></a> HasSave\(\)
 
+Use [`SaveState<T>.HasSaveFile`](../../storage/savestate-1/#Saven_SaveState_1_HasSaveFile) instead. This method is planned for removal in the next major version.
+
+```csharp
+[Obsolete("Use HasSaveFile() instead. HasSave() is planned for removal in the next major version.")]
+public bool HasSave()
+```
+
+#### Returns
+
+ [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+### <a id="Saven_SaveState_1_HasSaveFile"></a> HasSaveFile\(\)
+
 Checks for a primary save or backup file without reading or validating its contents.
 
 ```csharp
-public bool HasSave()
+public bool HasSaveFile()
 ```
 
 #### Returns

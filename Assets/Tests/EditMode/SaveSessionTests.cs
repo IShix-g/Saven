@@ -708,9 +708,15 @@ namespace Saven.Tests
             Assert.That(File.Exists(temporaryPath), Is.False);
 
             await service.ResetAsync<Snapshot>();
-            Assert.That(state.HasSave(), Is.False);
+            Assert.That(state.HasSaveFile(), Is.False);
+#pragma warning disable CS0618 // Verify compatibility with the deprecated API.
+            Assert.That(state.HasSave(), Is.EqualTo(state.HasSaveFile()));
+#pragma warning restore CS0618
             await service.SaveAsync<Snapshot>();
-            Assert.That(state.HasSave(), Is.True);
+            Assert.That(state.HasSaveFile(), Is.True);
+#pragma warning disable CS0618 // Verify compatibility with the deprecated API.
+            Assert.That(state.HasSave(), Is.EqualTo(state.HasSaveFile()));
+#pragma warning restore CS0618
             Assert.That(state.LoadStatus, Is.EqualTo(SavenLoadStatus.NoSave));
             Assert.That(_store.TryLoad<Snapshot>(out var saved, out _), Is.True);
             Assert.That(saved.Level, Is.EqualTo(1));

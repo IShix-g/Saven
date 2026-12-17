@@ -24,8 +24,12 @@ namespace Saven
         /// <summary>The read or import failure awaiting a recovery choice for this state.</summary>
         public Exception PendingLoadError => _session.PendingLoadError;
 
-        /// <inheritdoc cref="SaveStore.HasSave"/>
-        public bool HasSave() => _session.HasSave();
+        /// <summary>Use <see cref="HasSaveFile"/> instead. This method is planned for removal in the next major version.</summary>
+        [Obsolete("Use HasSaveFile() instead. HasSave() is planned for removal in the next major version.")]
+        public bool HasSave() => HasSaveFile();
+
+        /// <inheritdoc cref="SaveStore.HasSaveFile"/>
+        public bool HasSaveFile() => _session.HasSaveFile();
 
         /// <inheritdoc cref="SaveStore.LatestVerification"/>
         public Task<bool> LatestVerification => _session.LatestVerification;

@@ -419,7 +419,7 @@ namespace Saven.Tests
                 await importer.Requested.Task;
                 Assert.That(initialize.IsCompleted, Is.False);
                 Assert.That(waiter.IsCompleted, Is.False);
-                Assert.That(store.HasSave(), Is.False);
+                Assert.That(store.HasSaveFile(), Is.False);
                 Assert.Throws<InvalidOperationException>(() => SavenManager.Get<NewData>());
 
                 var model = new NewData { Coins = int.Parse(File.ReadAllText(legacyPath)) };
@@ -436,7 +436,7 @@ namespace Saven.Tests
                     await initialize;
                     await waiter;
                     Assert.That(SavenManager.GetState<NewData>().PendingLoadError, Is.InstanceOf<IOException>());
-                    Assert.That(store.HasSave(), Is.False);
+                    Assert.That(store.HasSaveFile(), Is.False);
                     Assert.That(File.ReadAllText(legacyPath), Is.EqualTo("42"));
 
                     if (failFirst == "write")

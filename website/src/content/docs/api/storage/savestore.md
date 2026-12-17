@@ -134,10 +134,23 @@ Enable Verify After Save in Saven Settings to check files after writing.
 
 ### <a id="Saven_SaveStore_HasSave"></a> HasSave\(\)
 
+Use [`SaveStore.HasSaveFile`](../../storage/savestore/#Saven_SaveStore_HasSaveFile) instead. This method is planned for removal in the next major version.
+
+```csharp
+[Obsolete("Use HasSaveFile() instead. HasSave() is planned for removal in the next major version.")]
+public bool HasSave()
+```
+
+#### Returns
+
+ [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+### <a id="Saven_SaveStore_HasSaveFile"></a> HasSaveFile\(\)
+
 Checks for a primary save or backup file without reading or validating its contents.
 
 ```csharp
-public bool HasSave()
+public bool HasSaveFile()
 ```
 
 #### Returns

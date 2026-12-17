@@ -103,7 +103,7 @@ namespace Saven
             }
         }
 
-        SaveStore ActiveStore => _recoveryStore != null && _recoveryStore.HasSave() ? _recoveryStore : this;
+        SaveStore ActiveStore => _recoveryStore != null && _recoveryStore.HasSaveFile() ? _recoveryStore : this;
 
         internal bool PreferWorkerDeserialization
             => _allowWorkerDeserialization && _file.Format.PreferWorkerDeserialization;
@@ -142,11 +142,15 @@ namespace Saven
             }
         }
 
+        /// <summary>Use <see cref="HasSaveFile"/> instead. This method is planned for removal in the next major version.</summary>
+        [Obsolete("Use HasSaveFile() instead. HasSave() is planned for removal in the next major version.")]
+        public bool HasSave() => HasSaveFile();
+
         /// <summary>Checks for a primary save or backup file without reading or validating its contents.</summary>
-        public bool HasSave()
+        public bool HasSaveFile()
         {
             lock (SaveFileStorage.SyncRoot)
-                return (_recoveryStore?.HasSave() ?? false) || _file.HasSave();
+                return (_recoveryStore?.HasSaveFile() ?? false) || _file.HasSaveFile();
         }
 
         /// <summary>Reads the save count and UTC timestamp from the current on-disk save header.</summary>
@@ -412,7 +416,7 @@ namespace Saven
         internal bool HasImportDestination()
         {
             lock (SaveFileStorage.SyncRoot)
-                return HasSave() || HasStagedFile() || _recoveryStore?.HasStagedFile() == true;
+                return HasSaveFile() || HasStagedFile() || _recoveryStore?.HasStagedFile() == true;
         }
 
         bool HasStagedFile() => File.Exists(_file.TemporaryPath);
