@@ -2,8 +2,10 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using UnityEngine.TestTools;
 
 namespace Saven.Tests
 {
@@ -257,6 +259,62 @@ namespace Saven.Tests
             Assert.That(notifications, Is.Zero);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task AutomaticStartOverRequiresACloudChoiceEvenAfterRestart(bool useRecovery)
+        {
+            var store = CreateStore("target");
+            var source = Open(store);
+            source.Get<Progress>().Coins = 100;
+            await source.SaveAsync<Progress>();
+            Assert.That(source.TryGetCloudSaveBinary<Progress>(out var cloud), Is.True);
+            Assert.That(source.MarkCloudSynced<Progress>(cloud), Is.True);
+            File.WriteAllBytes(store.FilePath, new byte[] { 0 });
+            if (useRecovery)
+                File.WriteAllText(Path.Combine(_root, "target", "CorruptSaves"), "archive blocked");
+
+            LogAssert.Expect(UnityEngine.LogType.Error, new Regex("Starting over automatically"));
+            var fresh = Open(CreateStore("target"));
+            Assert.That(fresh.GetCloudSyncStatus<Progress>(cloud), Is.EqualTo(SavenCloudSyncStatus.Conflict));
+            Assert.That(fresh.GetCloudSyncStatus<Progress>(null), Is.EqualTo(SavenCloudSyncStatus.LocalOnly));
+            Assert.That(source.MarkCloudSynced<Progress>(cloud), Is.False);
+            await fresh.SaveAsync<Progress>();
+
+            var reopened = Open(CreateStore("target"));
+            Assert.That(reopened.GetCloudSyncStatus<Progress>(cloud), Is.EqualTo(SavenCloudSyncStatus.Conflict));
+            if (useRecovery)
+            {
+                Assert.That(reopened.TryGetCloudSaveBinary<Progress>(out var local), Is.True);
+                Assert.That(reopened.MarkCloudSynced<Progress>(local), Is.True);
+                Assert.That(reopened.GetCloudSyncStatus<Progress>(local), Is.EqualTo(SavenCloudSyncStatus.InSync));
+            }
+            else
+            {
+                await reopened.RestoreFromCloudBinaryAsync<Progress>(cloud);
+                Assert.That(reopened.Get<Progress>().Coins, Is.EqualTo(100));
+                Assert.That(reopened.GetCloudSyncStatus<Progress>(cloud), Is.EqualTo(SavenCloudSyncStatus.InSync));
+            }
+        }
+
+        [Test]
+        public async Task AutomaticStartOverPreservesAnUnreadableSyncRecordForOfflinePlay()
+        {
+            var store = CreateStore("target");
+            var source = Open(store);
+            await source.SaveAsync<Progress>();
+            Assert.That(source.TryGetCloudSaveBinary<Progress>(out var cloud), Is.True);
+            Assert.That(source.MarkCloudSynced<Progress>(cloud), Is.True);
+            var record = SyncRecordPath(store);
+            File.WriteAllBytes(record, new byte[] { 1 });
+            File.WriteAllBytes(store.FilePath, new byte[] { 0 });
+
+            LogAssert.Expect(UnityEngine.LogType.Error, new Regex("Starting over automatically"));
+            var fresh = Open(CreateStore("target"));
+            await fresh.SaveAsync<Progress>();
+            Assert.That(File.ReadAllBytes(record), Is.EqualTo(new byte[] { 1 }));
+            Assert.Throws<InvalidDataException>(() => fresh.GetCloudSyncStatus<Progress>(cloud));
+        }
+
         [Test]
         public async Task PendingStorageSaveBlocksRestoreAndRetryExportsTheCapturedSnapshot()
         {
@@ -308,7 +366,9 @@ namespace Saven.Tests
             var badFile = new byte[] { 7, 8, 9 };
             Directory.CreateDirectory(Path.GetDirectoryName(store.FilePath));
             File.WriteAllBytes(store.FilePath, badFile);
-            var target = Open(store);
+            var configuration = new SavenConfiguration();
+            configuration.Register<Progress>(FileName);
+            var target = await SavenInitializer.InitializeAsync(configuration, (_, _) => store);
             var state = target.GetState<Progress>();
             var previous = state.Model;
             var error = state.PendingLoadError;
@@ -425,7 +485,9 @@ namespace Saven.Tests
             File.WriteAllBytes(store.BackupFilePath, File.ReadAllBytes(store.BackupFilePath)[..^1]);
             var before = CaptureFiles();
 
-            var target = Open(store);
+            var configuration = new SavenConfiguration();
+            configuration.Register<Progress>(FileName);
+            var target = await SavenInitializer.InitializeAsync(configuration, (_, _) => store);
             Assert.That(target.GetState<Progress>().LoadStatus, Is.EqualTo(SavenLoadStatus.RecoveryPending));
             Assert.That(LocalMetadata(target), Is.EqualTo(localMetadata));
             Assert.That(target.Get<Progress>().Coins, Is.Zero);

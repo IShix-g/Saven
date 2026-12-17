@@ -221,10 +221,6 @@ public sealed class GameLifetimeScope : LifetimeScope
         if (!SavenManager.IsInitialized)
         {
             SavenManager.Initialize(CoinSaves.CreateConfiguration());
-            if (SavenManager.HasPendingLoadRecovery)
-            {
-                Debug.LogWarning("復旧が必要です。Play を止めて Loading から再生してください。");
-            }
         }
 
         base.Awake();
@@ -269,7 +265,7 @@ Game
 - ビルドには `Awake()` のオーバーライドが含まれず、通常の `LifetimeScope.Awake()` が動きます。
 
 :::caution[復旧ダイアログを確認するときは Loading から]
-直接 Play では自動復旧まで行います。復旧待ちの警告が出た場合、元のファイルを保護するため保存できません。Play を止めて `Loading` から起動し、ダイアログで復旧してください。
+直接 Play では、バックアップからも復旧できないとエラーを記録し、元データを保護して初期データで開始します。復旧ダイアログやクラウド復元を試すときは、**最初から `Loading` を開いて** Play してください。
 :::
 
 ## 6. どちらのシーンからも続きを遊ぶ

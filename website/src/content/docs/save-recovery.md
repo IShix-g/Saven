@@ -14,7 +14,9 @@ The diagrams show the flow when using Saven's standard dialogs and pausing in-ga
 
 ## Loading at startup
 
-If the save can be loaded, the game starts with that progress. If there is no save, initial data is prepared. When a save that can't be loaded could not be recovered automatically, initial data is prepared, initialization completes, and saving that model is stopped until recovery is done. Your game can first try [restoring from the cloud](../cloud-save/#restoring-saves-that-failed-to-load), or call `RecoverPendingLoadsAsync()` to show the standard dialog for the remaining saves.
+Synchronous `Initialize()` preserves unreadable files and automatically tries to save fresh defaults. If storage is unavailable, the write remains pending for retry.
+
+The diagram below shows **asynchronous initialization with `InitializeAsync()`**. If the save can be loaded, the game starts with that progress. If there is no save, initial data is prepared. When a save that can't be loaded could not be recovered automatically, initial data is prepared, initialization completes, and saving that model is stopped until recovery is done. Your game can first try [restoring from the cloud](../cloud-save/#restoring-saves-that-failed-to-load), or call `RecoverPendingLoadsAsync()` to show the standard dialog for the remaining saves.
 
 ```mermaid
 flowchart LR

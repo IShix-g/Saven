@@ -579,6 +579,7 @@ namespace Saven.Tests
             {
                 Directory.CreateDirectory(directory);
                 File.WriteAllBytes(store.FilePath, corrupt);
+                LogAssert.Expect(LogType.Error, new Regex("Starting over automatically"));
                 var path = $"Assets/Samples/{sample}/{sample}.unity";
                 yield return UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode(path,
                     new LoadSceneParameters(LoadSceneMode.Additive));
@@ -590,8 +591,9 @@ namespace Saven.Tests
                     .GetValue(controller);
                 Assert.That(SavenManager.WhenInitializedAsync().IsCompletedSuccessfully, Is.True);
                 Assert.That(injected, Is.SameAs(SavenManager.GetStates().Single()));
-                Assert.That(SavenManager.HasPendingLoadRecovery, Is.True);
-                Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(corrupt));
+                Assert.That(SavenManager.HasPendingLoadRecovery, Is.False);
+                Assert.That(File.ReadAllBytes(Directory.GetFiles(Path.Combine(directory, "CorruptSaves"),
+                    fileName, SearchOption.AllDirectories).Single()), Is.EqualTo(corrupt));
             }
             finally
             {
@@ -651,22 +653,97 @@ namespace Saven.Tests
         [UnityTest]
         public IEnumerator InitializeAsyncCompletesBeforeExplicitLoadRecovery(
             [ValueSource(nameof(s_recoveryModes))] SavenRecoveryDialogMode mode)
-            => CheckStandardLoadRecovery(mode, useAsync: true, useConfiguration: false);
+            => CheckStandardLoadRecovery(mode, useConfiguration: false);
 
         [UnityTest]
         public IEnumerator InitializeAsyncWithConfigurationCompletesBeforeExplicitLoadRecovery(
             [ValueSource(nameof(s_recoveryModes))] SavenRecoveryDialogMode mode)
-            => CheckStandardLoadRecovery(mode, useAsync: true, useConfiguration: true);
+            => CheckStandardLoadRecovery(mode, useConfiguration: true);
 
-        [UnityTest]
-        public IEnumerator InitializeCompletesBeforeExplicitLoadRecovery()
-            => CheckStandardLoadRecovery(SavenRecoveryDialogMode.SavenDefault, useAsync: false, useConfiguration: false);
+        [TestCase(false, SavenRecoveryDialogMode.GameManaged)]
+        [TestCase(true, SavenRecoveryDialogMode.SavenDefault)]
+        public async Task InitializeStartsOverAndAllowsSavingWithoutADialog(bool useConfiguration, SavenRecoveryDialogMode mode)
+        {
+            var settings = UseRecoverySettings(null, mode, verifyAfterSave: false);
+            var store = settings.CreateSaveStore("first.dat");
+            var directory = Path.GetDirectoryName(store.FilePath);
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var original = new byte[] { 0 };
+                File.WriteAllBytes(store.FilePath, original);
+                LogAssert.Expect(LogType.Error, new Regex("Starting over automatically for 'first.dat'"));
+                await InitializeTwoSaves("first.dat", "second.dat", useAsync: false, useConfiguration);
+                Assert.That(SavenManager.HasPendingLoadRecovery, Is.False);
+                Assert.That(SavenManager.GetState<Model>().LoadStatus, Is.EqualTo(SavenLoadStatus.DefaultedAfterInvalidData));
+                Assert.That(SavenManager.GetState<SecondModel>().LoadStatus, Is.EqualTo(SavenLoadStatus.NoSave));
+                var archives = Directory.GetFiles(Path.Combine(directory, "CorruptSaves"), "first.dat", SearchOption.AllDirectories);
+                Assert.That(archives, Has.Length.EqualTo(1));
+                Assert.That(File.ReadAllBytes(archives[0]), Is.EqualTo(original));
+                Assert.That(store.TryLoad<Model>(out var initial, out _), Is.True);
+                Assert.That(initial.Level, Is.EqualTo(3));
+                SavenManager.Get<Model>().Level = 9;
+                await SavenManager.SaveAsync<Model>();
+                Assert.That(store.TryLoad<Model>(out var saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(9));
+            }
+            finally
+            {
+                ResetManager();
+                Object.DestroyImmediate(settings);
+                Directory.Delete(directory, recursive: true);
+            }
+        }
 
-        [UnityTest]
-        public IEnumerator InitializeWithConfigurationCompletesBeforeExplicitLoadRecovery()
-            => CheckStandardLoadRecovery(SavenRecoveryDialogMode.SavenDefault, useAsync: false, useConfiguration: true);
+        [Test]
+        public async Task UnwritableStartOverCanBeRetriedThroughStorageRecovery()
+        {
+            var settings = UseRecoverySettings(null, SavenRecoveryDialogMode.GameManaged, verifyAfterSave: false);
+            var store = settings.CreateSaveStore("progress.dat");
+            var primary = store.FilePath;
+            var directory = Path.GetDirectoryName(primary);
+            var recovery = Path.Combine(directory, "Recovery");
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var original = new byte[] { 0 };
+                File.WriteAllBytes(primary, original);
+                File.WriteAllText(Path.Combine(directory, "CorruptSaves"), "archive blocked");
+                File.WriteAllText(recovery, "recovery blocked");
+                SavenManager.Register("progress.dat", () => new Model { Level = 5 });
+                LogAssert.Expect(LogType.Error, new Regex("Starting over automatically"));
+                SavenManager.Initialize();
 
-        static IEnumerator CheckStandardLoadRecovery(SavenRecoveryDialogMode mode, bool useAsync, bool useConfiguration)
+                Assert.That(SavenManager.Get<Model>().Level, Is.EqualTo(5));
+                Assert.That(SavenManager.HasPendingLoadRecovery, Is.False);
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.True);
+                var pendingError = SavenManager.PendingStorageSaveError;
+                var reset = SavenManager.ResetAsync<Model>();
+                var restore = SavenManager.RestoreFromCloudAsync(new Model { Level = 100 });
+                foreach (var operation in new[] { reset, restore })
+                {
+                    Assert.That(operation.IsFaulted, Is.True);
+                    Assert.That(operation.Exception.InnerException, Is.TypeOf<InvalidOperationException>());
+                }
+                Assert.That(SavenManager.PendingStorageSaveError, Is.SameAs(pendingError));
+                Assert.That(SavenManager.Get<Model>().Level, Is.EqualTo(5));
+                Assert.That(File.ReadAllBytes(primary), Is.EqualTo(original));
+                File.Delete(recovery);
+                await SavenManager.RetryPendingStorageSavesAsync();
+                Assert.That(SavenManager.IsStorageSaveBlocked, Is.False);
+                Assert.That(store.TryLoad<Model>(out var data, out _), Is.True);
+                Assert.That(data.Level, Is.EqualTo(5));
+                Assert.That(File.ReadAllBytes(primary), Is.EqualTo(original));
+            }
+            finally
+            {
+                ResetManager();
+                Object.DestroyImmediate(settings);
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        static IEnumerator CheckStandardLoadRecovery(SavenRecoveryDialogMode mode, bool useConfiguration)
         {
             var presenter = new ControlledLoadRecoveryPresenter();
             var settings = UseRecoverySettings(presenter, mode, verifyAfterSave: false);
@@ -683,7 +760,7 @@ namespace Saven.Tests
                 File.WriteAllBytes(secondPath, original);
                 var loaded = SavenManager.WhenInitializedAsync();
                 LogAssert.Expect(LogType.Warning, new Regex(@"'first\.dat' is awaiting load recovery.*Saving this model is blocked.*SavenManager\.RecoverPendingLoadsAsync\(\)"));
-                var initialize = InitializeTwoSaves(first, second, useAsync, useConfiguration);
+                var initialize = InitializeTwoSaves(first, second, useAsync: true, useConfiguration);
                 yield return WaitForLoadRecoveryStep(() => initialize.IsCompleted, "Initialization waited for load recovery.");
                 initialize.GetAwaiter().GetResult();
                 Assert.That(loaded.IsCompletedSuccessfully, Is.True);
@@ -865,7 +942,9 @@ namespace Saven.Tests
                 var original = new byte[] { 0 };
                 File.WriteAllBytes(firstStore.FilePath, original);
                 File.WriteAllBytes(secondStore.FilePath, original);
-                InitializeTwoSaves(first, second, useAsync: false, useConfiguration: true).GetAwaiter().GetResult();
+                var initialization = InitializeTwoSaves(first, second, useAsync: true, useConfiguration: true);
+                yield return WaitForLoadRecoveryStep(() => initialization.IsCompleted, "Initialization did not finish.");
+                initialization.GetAwaiter().GetResult();
                 Assert.That(SavenManager.GetCloudSyncStatus<Model>(binary), Is.EqualTo(SavenCloudSyncStatus.RecoveryPending));
                 Assert.That(SavenManager.TryGetCloudSaveBinary<Model>(out var unavailable), Is.False);
                 Assert.That(unavailable, Is.Null);
@@ -961,7 +1040,9 @@ namespace Saven.Tests
                 var original = new byte[] { 0 };
                 File.WriteAllBytes(firstStore.FilePath, original);
                 File.WriteAllBytes(secondStore.FilePath, original);
-                InitializeTwoSaves(first, second, useAsync: false, useConfiguration: false).GetAwaiter().GetResult();
+                var initialization = InitializeTwoSaves(first, second, useAsync: true, useConfiguration: false);
+                yield return WaitForLoadRecoveryStep(() => initialization.IsCompleted, "Initialization did not finish.");
+                initialization.GetAwaiter().GetResult();
 
                 var recovery = SavenManager.RecoverPendingLoadsAsync();
                 var secondCaller = SavenManager.RecoverPendingLoadsAsync();
@@ -1027,7 +1108,9 @@ namespace Saven.Tests
                 var original = new byte[] { 0 };
                 File.WriteAllBytes(path, original);
                 SavenManager.Register<Model>(fileName);
-                SavenManager.Initialize();
+                var initialization = SavenManager.InitializeAsync();
+                yield return WaitForLoadRecoveryStep(() => initialization.IsCompleted, "Initialization did not finish.");
+                initialization.GetAwaiter().GetResult();
                 var first = SavenManager.RecoverPendingLoadsAsync();
                 var second = SavenManager.RecoverPendingLoadsAsync();
                 Assert.That(presenter.Calls, Is.EqualTo(1));
@@ -1162,7 +1245,7 @@ namespace Saven.Tests
                 Directory.CreateDirectory(directory);
                 File.WriteAllBytes(store.FilePath, original);
                 SavenManager.Register<Model>("progress.dat", () => new Model { Level = 5 });
-                SavenManager.Initialize();
+                await SavenManager.InitializeAsync();
                 Object.FindFirstObjectByType<SavenLifecycle>().SendMessage("Update");
                 var state = SavenManager.GetState<Model>();
                 Assert.That(state.Model.Level, Is.EqualTo(5));

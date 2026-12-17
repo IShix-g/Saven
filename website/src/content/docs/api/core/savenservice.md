@@ -128,7 +128,7 @@ Throws [`InvalidOperationException`](https://learn.microsoft.com/dotnet/api/syst
 
 ### <a id="Saven_SavenService_Initialize"></a> Initialize\(\)
 
-Loads registered saves. Saves awaiting recovery expose defaults.
+Loads registered saves. After automatic recovery fails, preserves the original files and starts over with defaults.
 
 ```csharp
 public void Initialize()

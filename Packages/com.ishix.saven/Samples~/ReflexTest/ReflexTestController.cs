@@ -112,7 +112,7 @@ namespace Saven.Samples.ReflexTest
             var message = _state.LoadStatus switch
             {
                 SavenLoadStatus.Loaded => "Loaded from primary save.",
-                SavenLoadStatus.RecoveryPending => "Using initial data until load recovery completes.",
+                SavenLoadStatus.DefaultedAfterInvalidData => "Could not load the save. Started over with default data.",
                 SavenLoadStatus.RecoveredFromBackup => "Recovered from backup.",
                 SavenLoadStatus.RecoveredFromTemporary => "Recovered from temporary save.",
                 _ => "No test save found."
