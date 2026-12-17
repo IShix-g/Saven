@@ -24,8 +24,9 @@ var store = settings.CreateSaveStore("store-example.dat");
 
 if (!store.TryLoad<PlayerProgress>(out var data, out var recoveredFromBackup))
 {
-    if (store.HasSave())
-        throw new System.IO.InvalidDataException("Could not load the existing save");
+    // A save file can exist even when it cannot be loaded, for example if the device key is missing.
+    if (store.HasSaveFile())
+        throw new System.IO.InvalidDataException("A save file exists but could not be loaded. Refusing to overwrite it with new data.");
     data = new PlayerProgress();
 }
 

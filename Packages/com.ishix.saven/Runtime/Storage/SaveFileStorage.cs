@@ -54,7 +54,7 @@ namespace Saven
         internal SaveFileFormat Format { get; }
         internal ExceptionDispatchInfo LoadFailureBlockingSave { get; set; }
 
-        internal bool HasSave() => File.Exists(FilePath) || File.Exists(BackupPath) || _backups.GetCandidates().Length != 0;
+        internal bool HasSaveFile() => File.Exists(FilePath) || File.Exists(BackupPath) || _backups.GetCandidates().Length != 0;
 
         internal bool ClaimsRegistrationPath(string path)
             => StringComparer.OrdinalIgnoreCase.Equals(FilePath, path)
@@ -266,7 +266,7 @@ namespace Saven
 
         internal void ThrowIfLoadBlocksSave()
         {
-            if (LoadFailureBlockingSave != null && (HasSave() ||
+            if (LoadFailureBlockingSave != null && (HasSaveFile() ||
                 LoadFailureBlockingSave.SourceException is SavenEncryptionMismatchException && File.Exists(TemporaryPath)))
                 LoadFailureBlockingSave.Throw();
         }

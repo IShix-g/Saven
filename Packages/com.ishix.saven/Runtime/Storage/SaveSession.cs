@@ -65,7 +65,7 @@ namespace Saven
 
         internal Exception PendingStorageSaveError => _pendingStorageSave?.Error;
 
-        internal bool HasSave() => _store.HasSave();
+        internal bool HasSaveFile() => _store.HasSaveFile();
 
         readonly SaveStore _store;
         readonly Func<T> _captureSnapshot;

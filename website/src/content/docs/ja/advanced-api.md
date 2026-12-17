@@ -24,8 +24,9 @@ var store = settings.CreateSaveStore("store-example.dat");
 
 if (!store.TryLoad<PlayerProgress>(out var data, out var recoveredFromBackup))
 {
-    if (store.HasSave())
-        throw new System.IO.InvalidDataException("既存のセーブを読み込めませんでした");
+    // 端末の鍵がないなど、セーブファイルがあっても読み込めない場合があります。
+    if (store.HasSaveFile())
+        throw new System.IO.InvalidDataException("セーブファイルはありますが読み込めません。新規データでの上書きを中止します。");
     data = new PlayerProgress();
 }
 

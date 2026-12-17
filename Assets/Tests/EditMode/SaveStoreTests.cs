@@ -649,7 +649,10 @@ namespace Saven.Tests
         [Test]
         public void MissingSaveReturnsFalse()
         {
-            Assert.That(_store.HasSave(), Is.False);
+            Assert.That(_store.HasSaveFile(), Is.False);
+#pragma warning disable CS0618 // Verify compatibility with the deprecated API.
+            Assert.That(_store.HasSave(), Is.EqualTo(_store.HasSaveFile()));
+#pragma warning restore CS0618
             Assert.That(_store.TryLoad<SaveData>(out var data, out var recovered), Is.False);
             Assert.That(data, Is.Null);
             Assert.That(recovered, Is.False);
@@ -659,12 +662,15 @@ namespace Saven.Tests
         [TestCase(".bak", true)]
         [TestCase(".saven.backup.0000000000000000001", true)]
         [TestCase(".saven.tmp", false)]
-        public void HasSaveChecksFilePresenceWithoutReadingContents(string suffix, bool expected)
+        public void HasSaveFileChecksFilePresenceWithoutReadingContents(string suffix, bool expected)
         {
             Directory.CreateDirectory(_directory);
             File.WriteAllBytes(_store.FilePath + suffix, new byte[] { 0 });
 
-            Assert.That(_store.HasSave(), Is.EqualTo(expected));
+            Assert.That(_store.HasSaveFile(), Is.EqualTo(expected));
+#pragma warning disable CS0618 // Verify compatibility with the deprecated API.
+            Assert.That(_store.HasSave(), Is.EqualTo(_store.HasSaveFile()));
+#pragma warning restore CS0618
         }
 
         [Test]
@@ -779,7 +785,7 @@ namespace Saven.Tests
 
             Assert.That(service.Get<ProgressV2>().Coins, Is.EqualTo(3));
             Assert.That(service.GetState<ProgressV2>().LoadStatus, Is.EqualTo(SavenLoadStatus.NoSave));
-            Assert.That(destination.HasSave(), Is.False);
+            Assert.That(destination.HasSaveFile(), Is.False);
         }
 
         [TestCase(false)]
@@ -809,7 +815,7 @@ namespace Saven.Tests
             Assert.That(error.Message, Does.Contain("ISavenImporter<T>").And.Contain("InitializeAsync()"));
             Assert.That(openedStores, Is.Zero);
             Assert.That(importCalls, Is.Zero);
-            Assert.That(destination.HasSave(), Is.EqualTo(hasSave));
+            Assert.That(destination.HasSaveFile(), Is.EqualTo(hasSave));
 
             var service = await initializer.InitializeAsync();
             Assert.That(service.HasPendingLoadRecovery, Is.False);
@@ -1039,7 +1045,7 @@ namespace Saven.Tests
 
             await service.InitializeAsync(error =>
             {
-                Assert.That(destination.HasSave(), Is.False);
+                Assert.That(destination.HasSaveFile(), Is.False);
                 handled.Add(error);
                 return Task.FromResult(false);
             });
@@ -1078,7 +1084,7 @@ namespace Saven.Tests
             Assert.That(await Task.WhenAny(prompted.Task, initialization), Is.SameAs(prompted.Task));
             Assert.That(await prompted.Task, Is.SameAs(failure));
             Assert.That(initialization.IsCompleted, Is.False);
-            Assert.That(destination.HasSave(), Is.False);
+            Assert.That(destination.HasSaveFile(), Is.False);
             if (outcome == "existing")
                 destination.Save(new ProgressV2 { Coins = 9 });
             else if (outcome == "write failure")
@@ -1096,7 +1102,7 @@ namespace Saven.Tests
                 {
                     Assert.That(service.IsInitialized, Is.True);
                     Assert.That(service.HasPendingLoadRecovery, Is.True);
-                    Assert.That(destination.HasSave(), Is.False);
+                    Assert.That(destination.HasSaveFile(), Is.False);
                 }
             }
             else
@@ -1563,6 +1569,7 @@ namespace Saven.Tests
                 ? SaveStoreEditor.EditorLoadOutcome.RecoveredFromBackup
                 : SaveStoreEditor.EditorLoadOutcome.MissingDeviceKey));
             Assert.That(recovered, Is.EqualTo(hasPlainBackup));
+            Assert.That(store.HasSaveFile(), Is.True);
             if (hasPlainBackup)
                 Assert.That(data.Level, Is.EqualTo(7));
             else
