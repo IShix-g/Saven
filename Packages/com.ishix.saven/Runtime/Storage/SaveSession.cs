@@ -216,8 +216,8 @@ namespace Saven
             while (true)
             {
                 var (status, data, error) = useWorker
-                    ? await Task.Run(() => Load(hasImporter))
-                    : Load(hasImporter);
+                    ? await Task.Run(Load)
+                    : Load();
                 if (status != SavenLoadStatus.NoSave || !hasImporter)
                     return (status, data, error, false);
 
@@ -372,9 +372,9 @@ namespace Saven
             }
         }
 
-        (SavenLoadStatus? Status, T Data, Exception Error) Load(bool recoverOrphanedTemporary)
+        (SavenLoadStatus? Status, T Data, Exception Error) Load()
         {
-            var status = _store.Load<T>(out var data, out var error, recoverOrphanedTemporary);
+            var status = _store.Load<T>(out var data, out var error, recoverOrphanedTemporary: true);
             return (status, data, error);
         }
 
