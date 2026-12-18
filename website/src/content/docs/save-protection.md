@@ -1,79 +1,204 @@
 ---
 title: "Save Protection Levels and Recovery"
-description: "Compare synchronous startup, interactive recovery, and cloud restores in Saven."
+description: "Compare Saven's three startup setups (sync, async + recovery, and cloud) by what progress they can recover and whether players can keep saving afterward."
 ---
 
-Saven tries local automatic recovery with all three setups. Choose what should happen when the device still has no readable save.
+In every setup, Saven makes backups automatically and tries to recover saves at startup. The setups differ only in what happens when a save still cannot be loaded.
 
-| Setup | Startup implementation | Choose it when |
-| --- | --- | --- |
-| Synchronous | Call `Initialize()`. If Saven has to start over, it protects the original files and tries to write defaults without asking the player. | You want a simple setup that prioritizes getting back to play and saving. |
-| Asynchronous with standard recovery | Await `InitializeAsync()`, then await `RecoverPendingLoadsAsync()` before gameplay. | You want players to be able to retry loading or explicitly start over. |
-| Asynchronous with recovery and cloud | After `InitializeAsync()`, check for a cloud save and try restoring it before calling `RecoverPendingLoadsAsync()` for any remaining unresolved models. | You want a way to recover even when every local copy is gone or unusable. |
+## Three startup examples
+
+After [registering your models](../getting-started/), initialize Saven at startup with one of the following setups. ② and ③ are asynchronous, so wait until recovery finishes before starting gameplay. Call ② and ③ on the Unity main thread.
+
+### ① Sync
+
+```csharp
+SavenManager.Initialize();
+```
+
+Best for games that want a simple setup and need play and saving to continue even when a load fails.
+
+If automatic recovery fails, Saven starts over with defaults **without asking the player**. It keeps the original save files instead of deleting them and tries to save the defaults. To see what happens if that save fails, see [Synchronous startup](#synchronous-startup).
+
+### ② Async + recovery
+
+```csharp
+await SavenManager.InitializeAsync();
+await SavenManager.RecoverPendingLoadsAsync();
+```
+
+Best for games that want players to decide what to do when a save cannot be loaded.
+
+If any save could not be recovered automatically (a "pending load"), the [standard dialog](../dialogs/) appears. The player can choose **Load again** or **Start over**.
+
+### ③ Async + recovery + cloud
+
+```csharp
+await SavenManager.InitializeAsync();
+await RestoreFromCloudIfNeededAsync(); // Implement this in your game.
+await SavenManager.RecoverPendingLoadsAsync();
+```
+
+Best for games that also need to cover lost devices and device changes.
+
+Saven tries a cloud restore first. If any pending loads remain, it shows the same dialog as ②.
+
+`RestoreFromCloudIfNeededAsync()` is an example method that your game implements. For authentication, uploading and downloading saves, and deciding which save to restore, see [cloud integration](../cloud-save/).
+
+## Compare protection levels
+
+| Feature | ① Sync | ② Async + recovery | ③ Async + recovery + cloud |
+| --- | --- | --- | --- |
+| Ease of setup | ★★★ | ★★☆ | ★☆☆ |
+| Recovery methods | Automatic local recovery only | Automatic recovery + load again | Automatic recovery + load again + cloud restore |
+| Dialog when a load fails | None | Yes | Shown if the cloud restore does not resolve it |
+| Cloud integration required | No | No | Yes |
+| Example use | Casual games | Progression-based games | Long-running games or games with purchases |
 
 ## Which progress can be recovered?
 
-**Automatic** means Saven finds a readable local candidate at startup. **Conditional** means recovery needs another action or source. **Unavailable** means that setup has no usable source for the previous progress.
+The symbols in the table mean:
 
-| Incident | Synchronous | Asynchronous with standard recovery | Asynchronous with recovery and cloud |
+- 🟢 **Automatic**: Saven recovers the save automatically at startup.
+- 🟡 **Conditional**: The progress can be recovered by loading again or restoring from the cloud.
+- 🔴 **Unavailable**: The usual startup flow for that setup cannot bring back the old progress.
+
+To see whether the player can keep playing and saving when progress cannot be recovered, see [When can the player keep playing and saving?](#when-can-the-player-keep-playing-and-saving)
+
+| What happened | ① Sync | ② Async + recovery | ③ Async + recovery + cloud |
 | --- | --- | --- | --- |
-| Main file missing or damaged, readable backup available | Automatic. Saven uses a readable backup, trying the newest first. | Automatic, same local recovery. | Automatic locally. Cloud sync can also offer a different saved point. |
-| No readable main or backup, valid temporary file left from an interrupted write | Automatic if Saven can validate and promote the file. This includes an interrupted first save. | Automatic under the same conditions. | Automatic under the same conditions. A usable cloud copy is another option. |
-| An access error persists after the startup read attempt and any retry, such as a file lock | Unavailable through normal startup after defaults are saved and take precedence. The original is protected. | Conditional. After access returns, **Load again** can load the original if it is still readable. | Conditional. Retry locally or restore a usable cloud copy. Restore requires access to copy the remaining original files to an archive before writing the downloaded save. |
-| All local candidates are corrupt | Unavailable. Saven attempts to start over with defaults. | Unavailable. The player can choose **Start over**. | Conditional. Restore a usable cloud copy. |
-| All local files are gone, including after reinstalling when app data was removed | Unavailable. Saven starts with defaults as on a first launch. | Unavailable. With no local data or read failure, Saven starts with defaults and has no pending load to show. | Conditional. Check for a cloud save before saving defaults, even when there is no pending load. |
-| Device breaks, is lost, or is replaced and no local files are available on the replacement | Unavailable. | Unavailable. | Conditional. Sign in on the replacement and restore an accessible, usable cloud save. |
+| The main save file is damaged, but a valid backup exists | 🟢 | 🟢 | 🟢 |
+| The main save file is missing, but a valid backup exists | 🟢 | 🟢 | 🟢 |
+| A save was interrupted and only a valid temporary file remains | 🟢 | 🟢 | 🟢 |
+| The file is still locked after startup retries | 🔴¹ | 🟡 Load again | 🟡 Load again or cloud restore |
+| All local saves are damaged | 🔴 | 🔴 | 🟡 Cloud restore |
+| All local saves are deleted | 🔴 | 🔴 | 🟡 Cloud restore |
+| Reinstalling the app removed its data | 🔴 | 🔴 | 🟡 Cloud restore |
+| The device broke or was lost | 🔴 | 🔴 | 🟡 Cloud restore |
+| The new device has no save | 🔴 | 🔴 | 🟡 Cloud restore |
+| No usable save exists on the device or in the cloud | 🔴 | 🔴 | 🔴 |
 
-A read error can prevent Saven from checking other candidates. Automatic recovery also depends on compatibility and, when promoting a temporary file, access to write it. See [local recovery and backups](../data-safety/#automatic-recovery-on-load).
+¹ This applies when sync startup starts over with defaults and saves them in `Recovery/`. The original files are kept, but the new save takes priority even after the lock clears, so the old progress does not come back.
+
+- **Automatic local recovery** needs data that is readable and compatible. Saven checks backups from newest to oldest. If a save was interrupted and only a temporary file remains, Saven can recover it by validating the temporary file and writing it back as the main save file. This also works when the first save was interrupted. For details, see [automatic recovery on load](../data-safety/#automatic-recovery-on-load).
+- **Cloud restore** needs a valid upload that can be downloaded and a successful write to the device. If the original files of a pending load remain, Saven also needs to read them to archive them. Because of this, a locked file can prevent the restore.
+
+## What happens if automatic recovery fails?
+
+| Item | ① Sync | ② Async + recovery | ③ Async + recovery + cloud |
+| --- | --- | --- | --- |
+| First step | Tries to save defaults | Shows the recovery dialog | Can check the cloud first |
+| Keeps the original files | Yes | Yes | Yes |
+| Player can load again | No | Yes | Yes |
+| Who decides to start over | Saven (automatic) | Player | Player |
+| Can save a model with a pending load | No pending loads | No | No |
+| Batch and automatic saves while any load is pending | No pending loads | Paused | Paused |
+| Saving after starting over | Yes | Yes | Yes |
+
+① Sync also keeps the original files, but only keeps them. Synchronous startup cannot recover from those files.
+
+**Example: the Lv. 50 save on the device is locked, and the cloud has a Lv. 45 save**
+
+| Stage | ① Sync | ② Async + recovery | ③ Async + recovery + cloud |
+| --- | --- | --- | --- |
+| At startup | Starts with defaults | Holds gameplay until recovery finishes | Also checks the Lv. 45 cloud save |
+| After the lock clears | Continues with the new progress¹ | Load again to return to Lv. 50 | Load again for Lv. 50, or restore Lv. 45 from the cloud |
+
+If the device has no save files and no read error occurs, Saven treats it as a first launch. In this case, no recovery dialog appears. With cloud integration, check the cloud **before saving defaults**.
 
 ## Synchronous startup
 
-Suppose the valid file with your Lv. 50 progress is temporarily locked. If the read and automatic retry still fail, `Initialize()` logs the failure, starts with defaults, and preserves the original. Saven normally archives the files in `CorruptSaves/<ID>/`. If it cannot archive or write at the normal location, an eligible error can make it try the same filename in `Recovery/` while protecting the original.
+If both the startup read and the automatic retries fail, `Initialize()` logs the failure and starts with defaults without asking the player to choose. It does not delete the original files. Normally, it moves them to `CorruptSaves/<ID>/` and keeps them there.
 
-If Saven writes the new save in `Recovery/`, gameplay and saving can continue there. After the lock clears, the save in `Recovery/` still takes precedence, including on the next launch. Saven does not automatically switch back to Lv. 50. If the new save cannot be written, Saven can expose defaults with a pending storage write. Use the [save failure actions below](#save-failures-in-all-three-setups) to get progress onto disk.
+If moving the original files or writing to the normal save location fails, certain errors make Saven try to save under the same filename in `Recovery/` while keeping the original files.
+
+If the write to `Recovery/` succeeds, play and saving continue there. Even after the lock clears, the progress in `Recovery/` takes priority on later launches. Saven does not automatically return to the original Lv. 50 save.
+
+If the new save cannot be written anywhere, the game can still be played with defaults while the write stays pending. Use the steps in [When a save fails](#when-a-save-fails) to retry writing to disk.
 
 ## Asynchronous startup and standard recovery
 
-`InitializeAsync()` loads saves and tries automatic recovery. An unresolved read can leave the affected model at its default values with `GetState<T>().LoadStatus` set to `RecoveryPending`. Initialization has finished at that point. Keep the player on the startup screen until recovery completes so they cannot make progress on a provisional model.
+`InitializeAsync()` loads saves and runs automatic recovery. A model that cannot be recovered automatically gets default values, and `GetState<T>().LoadStatus` can become `RecoveryPending` (a pending load). Initialization itself has finished at this point. Keep the player on the startup screen until recovery finishes so that gameplay does not progress on provisional defaults.
 
-Call `RecoverPendingLoadsAsync()` on the Unity main thread. In **Game Managed**, configure a **Dialog Presenter** before calling it. Without a presenter, the call throws `InvalidOperationException` even when no loads are pending. With the required configuration, it completes immediately when nothing needs recovery. In **Saven Default**, Saven tries the bundled dialog if the configured one is unavailable.
+Call `RecoverPendingLoadsAsync()` on the Unity main thread.
 
-With the standard dialog, **Load again** retries the read and can recover the Lv. 50 file once the lock clears. **Start over** archives the original files and writes defaults. If Saven cannot show a dialog, or if archiving or writing fails during **Start over**, the recovery task faults and the model stays protected. Fix the cause and call it again, or let your game handle the choice with `RecoverLoadAsync<T>()`.
+- In **Game Managed**, set a **Dialog Presenter** before calling it. Without one, the call throws `InvalidOperationException` even when no loads are pending.
+- In **Saven Default**, if the configured dialog cannot be shown, Saven tries to show the bundled dialog.
 
-While recovery is pending, the affected model cannot be saved or reset. `SaveAllAsync()` rejects the whole batch, and lifecycle saves on the configured interval, on pause, and at exit are skipped. A healthy model can still be saved individually with `SaveAsync<T>()`. Once recovery replaces a model, get it again with `Get<T>()` before starting gameplay. For references kept by screens or other objects, refresh them when `SaveState<T>.Reloaded` fires.
+With the required setup in place, the call completes immediately when no loads are pending.
 
-With either startup method, handle initialization exceptions separately from `RecoveryPending`. For example, a custom encryption ID mismatch can throw during initialization. Resolve the cause before retrying startup. Wait for successful initialization before accessing models or starting recovery.
+In the standard dialog, **Load again** retries the read. If the lock has cleared, the player gets Lv. 50 back. **Start over** archives the original files and then writes defaults.
+
+In the following cases, the recovery task ends with an exception. The model stays protected as a pending load.
+
+- The dialog cannot be shown.
+- The player chose **Start over**, but archiving or writing failed.
+
+Fix the cause and call `RecoverPendingLoadsAsync()` again, or take the player's choice in your own screen and pass it to `RecoverLoadAsync<T>()`.
+
+While a load is pending, these limits apply:
+
+- The model with the pending load cannot be saved or reset.
+- `SaveAllAsync()` fails for the whole batch.
+- Automatic saves on the configured interval, on pause, and at exit are skipped.
+
+Other healthy models can still be saved individually with `SaveAsync<T>()`.
+
+When recovery replaces a model, get it again with `Get<T>()` before starting gameplay. If screens or other objects keep a reference to the model, get it again when `SaveState<T>.Reloaded` fires.
+
+With either startup method, treat an exception from initialization itself as a separate problem from `RecoveryPending`. For example, a custom encryption ID mismatch can throw during initialization. Fix the cause, restart the startup flow, and access models or start recovery only after initialization succeeds.
 
 ## When can the player keep playing and saving?
 
-| Startup outcome | Continue playing? | Can future progress be saved? |
+| Startup outcome | Can the player keep playing? | Can future progress be saved? |
 | --- | --- | --- |
-| Main file, backup, or temporary file loads automatically | Yes, from the recovered point. | Yes, if writes succeed. |
-| Local files are absent | Yes, from defaults or from an adopted cloud save. | Yes, if writes succeed. With cloud integration, check for cloud data before the first local save. |
-| Sync startup automatically starts over | Yes, from defaults. | Yes once a write succeeds. If the write is pending, progress is still at risk until Saven can write it. |
-| Async startup leaves a pending load | Keep gameplay that depends on the affected model on hold. | After loading again, starting over, or restoring from the cloud succeeds for that model. Batch and automatic saving resume after every pending load is resolved. |
-| Cloud restore succeeds | Yes, from the uploaded point that was restored. | Yes, if subsequent writes succeed and no other pending load blocks batch saving. |
-| Initialization throws | Wait for successful initialization. | Start saving after initialization succeeds and any required recovery is complete. |
+| The main save file, a backup, or a temporary file loaded automatically | Yes, from the loaded point. | Yes, if writes succeed. |
+| The device has no save files | Yes, from defaults or from an adopted cloud save. | Yes, if writes succeed. With cloud integration, check the cloud before the first save to the device. |
+| Sync startup started over automatically | Yes, from defaults. | Yes, once a write succeeds. While the write is pending, progress can be lost until it reaches the disk. |
+| Async startup left a pending load | Hold gameplay that uses the model with the pending load until recovery finishes. | Each model can be saved once loading again, starting over, or a cloud restore succeeds for it. Batch and automatic saves resume after all pending loads are resolved. |
+| A cloud restore succeeded | Yes, from the restored upload. | Yes, if writes succeed. However, batch saves stay paused while another model has a pending load. |
+| Initialization threw an exception | Wait until initialization succeeds. | Save after initialization succeeds and any required recovery finishes. |
 
-## Save failures in all three setups
+## When a save fails
 
-| What happens | What gets saved and how to proceed |
-| --- | --- |
-| Device storage is full | A failed write leaves the captured progress in memory. Saven does not try `Recovery/` for low storage. Free space without quitting, then return to the app or choose **Save again**. |
-| Another write error at the normal location | For eligible errors, such as permission failures, Saven tries `Recovery/`. If the fallback write and verification succeed, later loads and saves use that file. If the write still fails, retry after fixing storage access. |
-| Preparing the save fails | If a callback such as `BeforeSave` or serialization fails before a snapshot is captured, fix the cause and request a new save. If any model in a batch fails to prepare, the batch writes no models. |
-| Some writes in a prepared batch fail | Successful writes stay on disk. The batch reports failure, and failed storage writes can be retried. |
-| Retry a pending storage write | **Save again** and `RetryPendingStorageSavesAsync()` use the captured data from the failed write. `BeforeSave` does not run again for that retry. |
-| Continue without saving | The standard dialog offers this after a retry fails. Play resumes in memory, and the next regular save captures the latest progress. |
-| Post-save verification fails | With **Verify After Save** enabled, `LatestVerification` can return `false` after the write. Backups are retained. The game can check this result and request a new save. |
-| The app is force-quit before a successful write | Progress still only in memory is lost. The next launch can use whichever saved candidate remains readable. |
+This behavior is the same in every setup.
 
-Save-failure dialogs are configured independently of the initialization method. In **Window → Saven → Settings → Dialogs**, **Recovery Dialog Mode** controls automatic save-failure dialogs (**Saven Default**) or handling by your game (**Game Managed**). **Save Settings → Pause Time On Save Failure** controls the in-game pause. See [save failure dialogs](../dialogs/#when-a-save-fails-during-play) and the [retry flow](../save-recovery/#retrying-the-save).
+| Situation | Where the progress remains | How to resume saving |
+| --- | --- | --- |
+| Not enough storage | The progress being saved stays in memory. No fallback location is used. | Free up space without closing the app, then return to the app or choose **Save again**. |
+| A permission error or similar error occurs at the normal save location | If the write to the fallback location `Recovery/` succeeds and is verified, the save is stored there. | On success, Saven keeps using that file. On failure, restore access and retry. |
+| Preparing the save fails, such as in `BeforeSave` or serialization | This change is not saved. In a batch save, no model is saved. | Fix the cause, then save again. |
+| Only some writes in a batch save fail | The successful writes are on disk. | Check the batch save error and retry the writes that failed. |
+| The player chose **Save again** | Saven writes the content captured when the save failed. Later changes are not included. | Later changes are written by the next regular save. |
+| The player chose **Continue without saving** | Gameplay resumes with the progress in memory. | The next regular save writes the latest progress. |
+| Post-save verification fails | The write finished, but the content check failed. Backups remain. | Check the `LatestVerification` result in your game and save again if needed. |
+| The app was force-closed before the save finished | Progress that existed only in memory is lost. | On the next launch, the game resumes from data that can be loaded. |
+
+In the standard dialog, **Continue without saving** becomes available after a retry fails once. Both **Save again** and `RetryPendingStorageSavesAsync()` write the content captured when the save failed, without running `BeforeSave` again.
+
+Save-failure dialogs are configured separately from the initialization method. In **Window → Saven → Settings → Dialogs**, set **Recovery Dialog Mode** to one of the following:
+
+- **Saven Default**: Saven shows a dialog automatically when a save fails.
+- **Game Managed**: Your game handles the failure.
+
+To choose whether in-game time stops while a save is failing, use **Save Settings → Pause Time On Save Failure**.
+
+For details, see [save failure dialogs](../dialogs/#when-a-save-fails-during-play) and the [retry flow](../save-recovery/#retrying-the-save).
 
 ## What the cloud adds
 
-Your game handles account authentication, uploads and downloads, network errors, and which save to adopt. To restore the Lv. 50 example, the correct account must have an accessible and compatible upload from Lv. 50. If the last usable upload was at Lv. 45, that is the point you can recover from that upload. A network failure leaves the cloud save's availability unknown. Keep it distinct from a confirmed absence of cloud data.
+With cloud integration, your game implements the following:
 
-After `InitializeAsync()`, inspect the cloud save and decide whether to apply it with `RestoreFromCloudBinaryAsync<T>()`. This restore needs a successful local write. If recovery remains pending, use the standard or game-managed recovery flow. On a fresh installation, check the cloud before the first ordinary save to avoid a conflict with newly saved defaults.
+- Account authentication
+- Uploading and downloading
+- Handling network errors
+- Deciding which save to adopt
 
-When both copies have diverged or there is no common sync point, use Saven's `Conflict` result to choose which copy to keep. Compare game progress and show the player both copies if a choice is needed. Counts and timestamps alone can rank a less advanced save higher. After starting over, an existing cloud copy also requires a choice once local defaults have been written. See [cloud integration](../cloud-save/), [restoring before showing recovery](../cloud-save/#restoring-saves-that-failed-to-load), and [resolving conflicts](../cloud-save/#resolving-conflicts).
+To get the Lv. 50 save from the example back, the correct account must be able to download a valid, compatible upload made at Lv. 50. If the last usable upload was made at Lv. 45, the cloud can only bring the player back to Lv. 45.
+
+If a network request fails, you cannot tell whether a cloud save exists. Treat this separately from the case where you confirmed that no cloud save exists.
+
+After `InitializeAsync()`, check the cloud save. To adopt it, call `RestoreFromCloudBinaryAsync<T>()`. The restore also needs a successful write to the device. If a pending load still remains, continue with the standard dialog or your own recovery flow. On a fresh installation, check the cloud before saving defaults to the device. Saving first creates a conflict with the cloud save.
+
+If progress continued both on the device and in the cloud, or there is no common sync point, use the `Conflict` result from Saven to decide in your game which save to adopt. Compare game progress, and if a choice is needed, show both saves to the player and let them choose. Comparing only save counts or timestamps can favor the save with less progress. Even after starting over and writing defaults, you need to choose which save to adopt if a cloud save exists.
+
+For details, see [cloud integration](../cloud-save/), [restoring before the standard dialog](../cloud-save/#restoring-saves-that-failed-to-load), and [resolving conflicts](../cloud-save/#resolving-conflicts).
