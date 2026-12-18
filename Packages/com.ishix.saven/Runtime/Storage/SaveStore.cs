@@ -42,6 +42,7 @@ namespace Saven
         readonly CloudSyncStorage _cloudSync;
         readonly bool _allowWorkerDeserialization;
         readonly SaveStore _recoveryStore;
+        bool _startOverWritePending;
 
         /// <summary>Creates a store for an unencrypted save file.</summary>
         /// <param name="directory">The directory that holds the save file.</param>
@@ -169,6 +170,12 @@ namespace Saven
         {
             lock (SaveFileStorage.SyncRoot)
             {
+                if (_startOverWritePending)
+                {
+                    binary = null;
+                    return false;
+                }
+
                 var file = ActiveStore._file;
                 using var stream = file.OpenCurrentSave();
                 if (stream == null)
@@ -188,9 +195,14 @@ namespace Saven
             (long Count, long SavedUtcTicks)? cloud = cloudBinary == null ? null : _file.Format.ReadCloudIdentity<T>(cloudBinary);
             lock (SaveFileStorage.SyncRoot)
             {
+                if (_startOverWritePending)
+                    return SavenCloudSyncStatus.RecoveryPending;
+
                 var sync = _cloudSync.Read();
                 if (sync.WasReset)
                     return SavenCloudSyncStatus.Reset;
+                if (sync.StartedOver && cloud.HasValue)
+                    return SavenCloudSyncStatus.Conflict;
 
                 var hasLocal = TryGetSaveMetadata(out var count, out var utc);
                 var localMatches = hasLocal && (count, utc.Ticks) == sync.Base;
@@ -216,6 +228,9 @@ namespace Saven
             var identity = _file.Format.ReadCloudIdentity<T>(uploadedBinary);
             lock (SaveFileStorage.SyncRoot)
             {
+                if (_startOverWritePending)
+                    return false;
+
                 var previous = _cloudSync.Read();
                 if (!_cloudSync.CanConfirm(previous, uploadedBinary, identity))
                     return false;
@@ -247,6 +262,7 @@ namespace Saven
                     else
                         active = Publish(active, bytes, count, createOnly: false, readFailure: null, preserveOnFailure: true);
                 });
+                _startOverWritePending = false;
 #if UNITY_EDITOR
                 try
                 {
@@ -316,7 +332,10 @@ namespace Saven
         internal void Reset()
         {
             lock (SaveFileStorage.SyncRoot)
+            {
                 _cloudSync.Reset(RemoveSaveFilesForReset);
+                _startOverWritePending = false;
+            }
         }
 
         void RemoveSaveFilesForReset()
@@ -459,45 +478,64 @@ namespace Saven
             }
         }
 
-        // A synchronous start-over may use Recovery, but must never replace an unarchived file.
-        internal void WriteStartOver<T>(byte[] payload, bool importFailed) where T : class
+        // Both start-over paths protect cloud progress before publishing defaults.
+        internal bool TryWriteStartOver<T>(byte[] payload, bool importFailed, bool allowRecovery) where T : class
         {
             lock (SaveFileStorage.SyncRoot)
             {
                 if (importFailed && HasImportDestination())
-                    throw new IOException("The destination save changed during import.");
+                    return false;
 
                 var active = ActiveStore;
+                // Automatic recovery can expose defaults even when their storage write fails.
+                // Explicit load recovery already blocks cloud operations until it resolves.
+                _startOverWritePending |= allowRecovery;
                 _file.Format.ValidateProtector();
                 _cloudSync.InvalidateForStartOver();
                 long count = 1;
                 try
                 {
-                    count = active.NextStartOverCount();
-                    var bytes = _file.Format.Encode(payload, count);
-                    if (importFailed)
-                        active._file.Write(bytes, count, createOnly: true, validateBeforePublishing: true);
-                    else
-                        active._file.ArchiveAndWrite(bytes, count, preserveOnFailure: true);
+                    try
+                    {
+                        count = active.NextStartOverCount();
+                        var bytes = _file.Format.Encode(payload, count);
+                        if (importFailed)
+                            active._file.Write(bytes, count, createOnly: true, validateBeforePublishing: true);
+                        else
+                            active._file.ArchiveAndWrite(bytes, count, preserveOnFailure: true);
+                    }
+                    catch (Exception error) when (allowRecovery && active == this && _recoveryStore != null &&
+                        IsWriteFailure(error) && error is not SavenStorageFullException &&
+                        !(error is IOException io && SavenStorageFullException.IsDiskFull(io)))
+                    {
+                        if (_recoveryStore.HasSaveFile() || _recoveryStore.HasStagedFile() ||
+                            (importFailed && HasImportDestination()))
+                            throw;
+
+                        active = _recoveryStore;
+                        active._file.Write(_file.Format.Encode(payload, count), count, createOnly: true,
+                            validateBeforePublishing: true, preserveOnFailure: true);
+                        Debug.LogWarning($"Saven: Started over in the recovery directory for '{Path.GetFileName(_file.FilePath)}' ({error.GetType().Name}).");
+                    }
                 }
-                catch (Exception error) when (active == this && _recoveryStore != null &&
-                    IsWriteFailure(error) && error is not SavenStorageFullException &&
-                    !(error is IOException io && SavenStorageFullException.IsDiskFull(io)))
+                catch (IOException) when (importFailed)
                 {
-                    if (_recoveryStore.HasSaveFile() || _recoveryStore.HasStagedFile() ||
-                        (importFailed && HasImportDestination()))
+                    // Check after the writer has cleaned up its own temporary file.
+                    if (!HasImportDestination())
                         throw;
 
-                    active = _recoveryStore;
-                    active._file.Write(_file.Format.Encode(payload, count), count, createOnly: true,
-                        validateBeforePublishing: true, preserveOnFailure: true);
-                    Debug.LogWarning($"Saven: Started over in the recovery directory for '{Path.GetFileName(_file.FilePath)}' ({error.GetType().Name}).");
+                    // Another writer published the destination. Let the caller load it.
+                    _startOverWritePending = false;
+                    return false;
                 }
+
                 _file.LoadFailureBlockingSave = null;
+                _startOverWritePending = false;
 #if UNITY_EDITOR
                 SaveStoreEditor.ObserveWrite<T>(active._file, SavenSaveTrigger.Manual);
                 SaveStoreEditor.ObserveLoadOutcome(active._file, SaveStoreEditor.EditorLoadOutcome.StartedWithDefaults);
 #endif
+                return true;
             }
         }
 
