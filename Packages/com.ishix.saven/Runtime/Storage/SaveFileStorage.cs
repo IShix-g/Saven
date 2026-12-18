@@ -429,18 +429,31 @@ namespace Saven
             primaryError = null;
             recoveryPath = null;
             migrated = false;
-            try
+            byte[] invalidPrimaryHash = null;
+            using (var primary = OpenReadIfPresent(FilePath))
             {
-                var data = Read<T>(FilePath, out migrated, out count);
-                if (data != null)
-                    return data;
-            }
-            catch (InvalidDataException ex)
-            {
-                primaryError = ex;
+                if (primary != null)
+                {
+                    try
+                    {
+                        var data = Format.Read<T>(primary, out migrated, out count);
+                        if (data != null)
+                            return data;
+                    }
+                    catch (InvalidDataException ex)
+                    {
+                        primaryError = ex;
+                        if (File.Exists(TemporaryPath))
+                        {
+                            // Fingerprint the file we actually read, not a later occupant of its path.
+                            primary.Position = 0;
+                            using var hash = SHA256.Create();
+                            invalidPrimaryHash = hash.ComputeHash(primary);
+                        }
+                    }
+                }
             }
 
-            var invalidCandidate = false;
             foreach (var candidate in _backups.GetCandidates())
             {
                 try
@@ -455,7 +468,6 @@ namespace Saven
                 }
                 catch (InvalidDataException error)
                 {
-                    invalidCandidate = true;
                     primaryError ??= error;
                 }
             }
@@ -470,54 +482,20 @@ namespace Saven
                     return backup;
                 }
             }
-            catch (InvalidDataException) when (primaryError != null)
+            catch (InvalidDataException error)
             {
-                invalidCandidate = true;
+                primaryError ??= error;
             }
 
-            if (primaryError != null && invalidCandidate)
+            if (primaryError != null || recoverOrphanedTemporary)
             {
-                var temporary = ReadTemporary<T>(out migrated, out count);
-                if (temporary != null)
-                {
-                    if (File.Exists(FilePath))
-                        File.Replace(TemporaryPath, FilePath, null);
-                    else
-                        File.Move(TemporaryPath, FilePath);
-                    s_pendingWrites.Remove(FilePath);
-                    SaveVerification.Cancel(FilePath);
-                    status = SavenLoadStatus.RecoveredFromTemporary;
-                    recoveryPath = TemporaryPath;
-                    return temporary;
-                }
-            }
-
-            if (primaryError != null)
-                throw primaryError;
-
-            // An interrupted first save can leave only its staged file. Check it before importing older data.
-            if (recoverOrphanedTemporary)
-            {
-                T staged;
-                try
-                {
-                    staged = Read<T>(TemporaryPath, out migrated, out count);
-                }
-                catch (InvalidDataException error) when (error.InnerException is not
-                    (DeviceSaveProtector.MissingKeyException or DeviceSaveProtector.AuthenticationException))
-                {
-                    var archive = Path.Combine(_directory, "CorruptSaves", Guid.NewGuid().ToString("N"));
-                    Directory.CreateDirectory(archive);
-                    File.Move(TemporaryPath, Path.Combine(archive, Path.GetFileName(TemporaryPath)));
-                    Debug.LogWarning($"Saven: Archived incomplete temporary save '{Path.GetFileName(TemporaryPath)}'.");
-                    staged = null;
-                    migrated = false;
-                    count = 0;
-                }
-
+                var staged = ReadTemporary<T>(primaryError == null, out migrated, out count);
                 if (staged != null)
                 {
-                    File.Move(TemporaryPath, FilePath);
+                    if (invalidPrimaryHash != null)
+                        PromoteOverCorruptPrimary(invalidPrimaryHash);
+                    else
+                        File.Move(TemporaryPath, FilePath);
                     s_pendingWrites.Remove(FilePath);
                     SaveVerification.Cancel(FilePath);
                     status = SavenLoadStatus.RecoveredFromTemporary;
@@ -526,19 +504,58 @@ namespace Saven
                 }
             }
 
+            if (primaryError != null)
+                throw primaryError;
+
             status = SavenLoadStatus.NoSave;
             count = 0;
             return null;
         }
 
-        T ReadTemporary<T>(out bool migrated, out long count) where T : class
+        void PromoteOverCorruptPrimary(byte[] expectedHash)
+        {
+            void EnsureUnchanged(string path)
+            {
+                if (!SavedFileVerifier.MatchesHash(File.OpenRead(path), expectedHash, () => false))
+                    throw new IOException("The primary save changed during temporary recovery.");
+            }
+
+            EnsureUnchanged(FilePath);
+            var directory = Path.Combine(_directory, "CorruptSaves", Guid.NewGuid().ToString("N"));
+            var archived = Path.Combine(directory, Path.GetFileName(FilePath));
+            Directory.CreateDirectory(directory);
+            File.Move(FilePath, archived);
+            try
+            {
+                // A writer may have replaced the primary between the check and the move.
+                EnsureUnchanged(archived);
+                File.Move(TemporaryPath, FilePath);
+            }
+            catch
+            {
+                // Never overwrite a save that appeared during promotion or rollback.
+                if (!File.Exists(FilePath))
+                    File.Move(archived, FilePath);
+                throw;
+            }
+        }
+
+        T ReadTemporary<T>(bool orphaned, out bool migrated, out long count) where T : class
         {
             try
             {
                 return Read<T>(TemporaryPath, out migrated, out count);
             }
-            catch (InvalidDataException)
+            catch (InvalidDataException error) when (!orphaned || error.InnerException is SaveFileFormat.IncompleteEnvelopeException)
             {
+                if (orphaned)
+                {
+                    var archive = Path.Combine(_directory, "CorruptSaves", Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(archive);
+                    File.Move(TemporaryPath, Path.Combine(archive, Path.GetFileName(TemporaryPath)));
+                    Debug.LogWarning($"Saven: Archived incomplete temporary save '{Path.GetFileName(TemporaryPath)}'.");
+                }
+
                 migrated = false;
                 count = 0;
                 return null;
@@ -549,10 +566,15 @@ namespace Saven
         {
             migrated = false;
             count = 0;
-            FileStream stream;
+            using var stream = OpenReadIfPresent(path);
+            return stream == null ? null : Format.Read<T>(stream, out migrated, out count);
+        }
+
+        static FileStream OpenReadIfPresent(string path)
+        {
             try
             {
-                stream = File.OpenRead(path);
+                return File.OpenRead(path);
             }
             catch (FileNotFoundException)
             {
@@ -562,9 +584,6 @@ namespace Saven
             {
                 return null;
             }
-
-            using (stream)
-                return Format.Read<T>(stream, out migrated, out count);
         }
     }
 }

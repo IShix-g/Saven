@@ -45,7 +45,8 @@ namespace Saven
                 throw new InvalidOperationException("Assign a Canvas dialog prefab to the Saven dialog presenter.");
 
             var eventSystem = EventSystem.current;
-            if (eventSystem == null || !eventSystem.isActiveAndEnabled)
+            if (eventSystem == null || !eventSystem.isActiveAndEnabled ||
+                !SavenRecoveryDialogFallback.HasActiveInputModule(eventSystem))
                 throw new InvalidOperationException("The Saven Canvas dialog requires an active EventSystem with a UI input module.");
 
             var view = Object.Instantiate(_prefab);

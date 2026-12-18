@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using Object = UnityEngine.Object;
 
 namespace Saven
@@ -46,6 +47,12 @@ namespace Saven
             cancellationToken.ThrowIfCancellationRequested();
             if (_prefab == null)
                 throw new InvalidOperationException("Assign a UI Toolkit dialog prefab to the Saven dialog presenter.");
+
+            // When enabled, the scene EventSystem supplies runtime UI Toolkit input.
+            var eventSystem = EventSystem.current;
+            if (eventSystem != null && eventSystem.isActiveAndEnabled &&
+                !SavenRecoveryDialogFallback.HasActiveInputModule(eventSystem))
+                throw new InvalidOperationException("The active EventSystem has no supported UI input module.");
 
             var view = Object.Instantiate(_prefab);
             try

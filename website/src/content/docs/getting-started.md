@@ -242,7 +242,7 @@ Saven normally archives the originals under `CorruptSaves/<ID>/`. If archiving o
 | `GetState<T>().PendingLoadError` | Why it could not be loaded |
 | `HasPendingLoadRecovery` | `true` if at least one model is waiting for recovery |
 
-If you set a **Dialog Presenter** and call `await SavenManager.RecoverPendingLoadsAsync()`, "Load again" and "Start over" are shown. You can call it with either **Recovery Dialog Mode**. If no presenter is set, `RecoverPendingLoadsAsync()` throws `InvalidOperationException`, and the initialized models and their protection are kept. [Standard dialog settings](../dialogs/#enabling-dialogs) · [Showing your own game screens](../dialogs/#showing-your-own-game-screens)
+If you set a **Dialog Presenter** and call `await SavenManager.RecoverPendingLoadsAsync()`, "Load again" and "Start over" are shown. You can call it with either **Recovery Dialog Mode**. In **Saven Default**, Saven tries its built-in dialog if the configured presenter is unavailable. If both fail, the task faults and the save stays protected. **Game Managed** requires a presenter for this call. [Standard dialog settings](../dialogs/#enabling-dialogs) · [Showing your own game screens](../dialogs/#showing-your-own-game-screens)
 
 When recovery replaces `Model`, `GetState<T>().Reloaded` is called. Screens that hold the model should get it again here.
 

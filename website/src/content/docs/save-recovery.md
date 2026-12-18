@@ -4,6 +4,8 @@ title: "Load and Save Flow"
 
 These diagrams show how saves are loaded at startup and saved during play. You can also see the screens shown when something fails and the actions the player can choose.
 
+For help choosing a startup and recovery setup, see [Save Protection Levels and Recovery](../save-protection/).
+
 [Loading at startup](#loading-at-startup) · [Save failures](#saving-during-play) · [Retrying](#retrying-the-save) · [Low-storage guidance](#low-storage-guidance-at-startup)
 
 To show the same screens as in the diagrams, choose a **Dialog Presenter** in the [standard dialog settings](../dialogs/#enabling-dialogs). Even without one, saves waiting for recovery are protected.
@@ -91,7 +93,7 @@ On Android and iOS, if **Show Startup Storage Warning** is on and a **Dialog Pre
 ### Settings in Unity
 
 - **Recovery Dialog Mode** in **Window → Saven → Settings → Dialogs** decides whether Saven shows the screen automatically when a save fails, or your game handles it.
-- The standard recovery for loading calls `RecoverPendingLoadsAsync()` in either mode. With a **Dialog Presenter** set, it can be shown only for initialized saves that are still unresolved. Even without a presenter, the save stays protected until it is recovered. [Standard recovery screen](../dialogs/#when-a-save-couldnt-be-loaded-at-startup) · [Your own recovery screen](../dialogs/#showing-your-own-game-screens)
+- After async initialization, call `RecoverPendingLoadsAsync()` in either mode to show the standard recovery dialog for unresolved saves. **Saven Default** tries the bundled dialog if the configured one is unavailable. **Game Managed** requires a **Dialog Presenter** to show the standard dialog. Saves stay protected until recovery succeeds. [Standard recovery screen](../dialogs/#when-a-save-couldnt-be-loaded-at-startup) · [Your own recovery screen](../dialogs/#showing-your-own-game-screens)
 - **Save Settings → Pause Time On Save Failure** turns pausing in-game time on or off. The diagrams show the default (on). Even when it is off, the dialogs and retries still work.
 - **Dialogs → Show Startup Storage Warning** turns the guidance at startup on or off. It is on by default and requires a **Dialog Presenter** to be shown. The default for **Save Settings → Startup Space** is 50 MB. Setting it to `0` also disables the guidance. If rewriting existing saves is expected to need more space than the setting, that amount is used as the threshold. In-game time and saving keep running while the guidance is shown.
 

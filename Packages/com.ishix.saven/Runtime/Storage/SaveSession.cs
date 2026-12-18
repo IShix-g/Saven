@@ -216,8 +216,8 @@ namespace Saven
             while (true)
             {
                 var (status, data, error) = useWorker
-                    ? await Task.Run(() => Load(hasImporter))
-                    : Load(hasImporter);
+                    ? await Task.Run(Load)
+                    : Load();
                 if (status != SavenLoadStatus.NoSave || !hasImporter)
                     return (status, data, error, false);
 
@@ -250,7 +250,8 @@ namespace Saven
 
         void WriteStartOver(byte[] payload)
         {
-            _store.WriteStartOver<T>(payload, _failedImport);
+            if (!_store.TryWriteStartOver<T>(payload, _failedImport, allowRecovery: true))
+                throw new IOException("The destination save changed during import.");
             _pendingStartOver = false;
         }
 
@@ -275,13 +276,8 @@ namespace Saven
 
         bool TryStartOver(T model, bool importFailed, Exception error)
         {
-            if (importFailed)
-            {
-                if (!_store.TryCreateImportDestination(model))
-                    return false;
-            }
-            else
-                _store.ArchiveAndSave(model);
+            if (!_store.TryWriteStartOver<T>(_store.PrepareSnapshot(model), importFailed, allowRecovery: false))
+                return false;
 
             _initialLoad = (SavenLoadStatus.DefaultedAfterInvalidData, model);
             PendingLoadError = null;
@@ -372,9 +368,9 @@ namespace Saven
             }
         }
 
-        (SavenLoadStatus? Status, T Data, Exception Error) Load(bool recoverOrphanedTemporary)
+        (SavenLoadStatus? Status, T Data, Exception Error) Load()
         {
-            var status = _store.Load<T>(out var data, out var error, recoverOrphanedTemporary);
+            var status = _store.Load<T>(out var data, out var error, recoverOrphanedTemporary: true);
             return (status, data, error);
         }
 

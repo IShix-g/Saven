@@ -242,7 +242,7 @@ Debug.Log($"リセット後のレベル {resetProgress.Level}");
 | `GetState<T>().PendingLoadError` | 読み込めなかった理由 |
 | `HasPendingLoadRecovery` | 復旧待ちのモデルが 1 つでもあれば `true` |
 
-**Dialog Presenter** を設定して `await SavenManager.RecoverPendingLoadsAsync()` を呼ぶと、「もう一度読み込む」「はじめから遊ぶ」を表示します。両方の **Recovery Dialog Mode** で呼べます。Presenter が未設定の場合、`RecoverPendingLoadsAsync()` は `InvalidOperationException` を投げ、初期化済みのモデルと保護は維持されます。[標準ダイアログの設定](../dialogs/#使えるようにする) · [ゲーム独自の画面を出す](../dialogs/#ゲーム独自の画面を出す)
+**Dialog Presenter** を設定して `await SavenManager.RecoverPendingLoadsAsync()` を呼ぶと、「もう一度読み込む」「はじめから遊ぶ」を表示します。両方の **Recovery Dialog Mode** で呼べます。**Saven Default** では設定済みの画面を表示できないとき、同梱の画面を試します。両方とも表示できない場合は Task が失敗し、復旧待ちのセーブは保護されます。**Game Managed** でこのメソッドを呼ぶ場合は Presenter が必要です。[標準ダイアログの設定](../dialogs/#使えるようにする) · [ゲーム独自の画面を出す](../dialogs/#ゲーム独自の画面を出す)
 
 復旧で `Model` が差し替わると `GetState<T>().Reloaded` が呼ばれます。モデルを保持している画面は、ここで取得し直してください。
 

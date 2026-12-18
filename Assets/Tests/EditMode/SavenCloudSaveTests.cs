@@ -259,11 +259,15 @@ namespace Saven.Tests
             Assert.That(notifications, Is.Zero);
         }
 
-        [TestCase(false, false)]
-        [TestCase(false, true)]
-        [TestCase(true, false)]
-        [TestCase(true, true)]
-        public async Task AutomaticStartOverRequiresACloudChoiceEvenAfterRestart(bool useRecovery, bool confirmedBeforeFailure)
+        [TestCase(false, false, false)]
+        [TestCase(false, false, true)]
+        [TestCase(false, true, false)]
+        [TestCase(false, true, true)]
+        [TestCase(true, false, false)]
+        [TestCase(true, false, true)]
+        [TestCase(true, true, false)]
+        [TestCase(true, true, true)]
+        public async Task StartOverRequiresACloudChoiceEvenAfterRestart(bool manual, bool confirmLocal, bool confirmedBeforeFailure)
         {
             var store = CreateStore("target");
             var source = Open(store);
@@ -273,11 +277,21 @@ namespace Saven.Tests
             if (confirmedBeforeFailure)
                 Assert.That(source.MarkCloudSynced<Progress>(cloud), Is.True);
             File.WriteAllBytes(store.FilePath, new byte[] { 0 });
-            if (useRecovery)
+            if (!manual && confirmLocal)
                 File.WriteAllText(Path.Combine(_root, "target", "CorruptSaves"), "archive blocked");
 
-            LogAssert.Expect(UnityEngine.LogType.Error, new Regex("Starting over automatically"));
-            var fresh = Open(CreateStore("target"));
+            SavenService fresh;
+            if (manual)
+            {
+                fresh = await OpenForRecovery(CreateStore("target"));
+                Assert.That(fresh.GetCloudSyncStatus<Progress>(cloud), Is.EqualTo(SavenCloudSyncStatus.RecoveryPending));
+                Assert.That(await fresh.RecoverLoadAsync<Progress>(SavenLoadRecoveryAction.StartOver), Is.True);
+            }
+            else
+            {
+                LogAssert.Expect(UnityEngine.LogType.Error, new Regex("Starting over automatically"));
+                fresh = Open(CreateStore("target"));
+            }
             Assert.That(fresh.GetCloudSyncStatus<Progress>(cloud), Is.EqualTo(SavenCloudSyncStatus.Conflict));
             Assert.That(fresh.GetCloudSyncStatus<Progress>(null), Is.EqualTo(SavenCloudSyncStatus.LocalOnly));
             Assert.That(source.MarkCloudSynced<Progress>(cloud), Is.False);
@@ -285,7 +299,7 @@ namespace Saven.Tests
 
             var reopened = Open(CreateStore("target"));
             Assert.That(reopened.GetCloudSyncStatus<Progress>(cloud), Is.EqualTo(SavenCloudSyncStatus.Conflict));
-            if (useRecovery)
+            if (confirmLocal)
             {
                 Assert.That(reopened.TryGetCloudSaveBinary<Progress>(out var local), Is.True);
                 Assert.That(reopened.MarkCloudSynced<Progress>(local), Is.True);
@@ -297,6 +311,103 @@ namespace Saven.Tests
                 Assert.That(reopened.Get<Progress>().Coins, Is.EqualTo(100));
                 Assert.That(reopened.GetCloudSyncStatus<Progress>(cloud), Is.EqualTo(SavenCloudSyncStatus.InSync));
             }
+        }
+
+        [TestCase(false, "archive")]
+        [TestCase(false, "sidecar")]
+        [TestCase(true, "archive")]
+        [TestCase(true, "sidecar")]
+        [TestCase(true, "new-save")]
+        public async Task FailedStartOverPreservesCloudProtectionAcrossRetryAndRestart(bool manual, string failure)
+        {
+            var store = CreateStore("target");
+            var source = Open(store);
+            source.Get<Progress>().Coins = 100;
+            await source.SaveAsync<Progress>();
+            Assert.That(source.TryGetCloudSaveBinary<Progress>(out var cloud), Is.True);
+            Assert.That(source.MarkCloudSynced<Progress>(cloud), Is.True);
+
+            var corrupt = new byte[] { 0 };
+            var primary = store.FilePath;
+            var syncPath = SyncRecordPath(store);
+            var archivePath = Path.Combine(Path.GetDirectoryName(primary), "CorruptSaves");
+            var recoveryPath = Path.Combine(Path.GetDirectoryName(primary), "Recovery");
+            var importer = failure == "new-save" ? new ControlledImporter() : null;
+            SavenService fresh = null;
+            if (importer != null)
+            {
+                File.Delete(primary);
+                fresh = await OpenForRecovery(CreateStore("target"), importer);
+                Directory.CreateDirectory(primary); // Block publishing after the importer has already failed.
+            }
+            else
+            {
+                File.WriteAllBytes(primary, corrupt);
+                if (manual)
+                    fresh = await OpenForRecovery(CreateStore("target"));
+            }
+
+            if (failure == "sidecar")
+            {
+                File.Move(syncPath, syncPath + ".blocked");
+                Directory.CreateDirectory(syncPath);
+            }
+            else if (failure == "archive")
+            {
+                File.WriteAllText(archivePath, "archive blocked");
+                File.WriteAllText(recoveryPath, "alternate save blocked");
+            }
+
+            if (manual)
+            {
+                Assert.CatchAsync<IOException>(async () => await fresh.RecoverLoadAsync<Progress>(SavenLoadRecoveryAction.StartOver));
+            }
+            else
+            {
+                LogAssert.Expect(UnityEngine.LogType.Error, new Regex("Starting over automatically"));
+                fresh = Open(CreateStore("target"));
+                Assert.That(fresh.HasPendingStorageSave(), Is.True);
+            }
+
+            Assert.That(fresh.GetCloudSyncStatus<Progress>(cloud), Is.EqualTo(SavenCloudSyncStatus.RecoveryPending));
+            Assert.That(fresh.TryGetCloudSaveBinary<Progress>(out _), Is.False);
+            Assert.That(fresh.MarkCloudSynced<Progress>(cloud), Is.False);
+            if (importer == null)
+                Assert.That(File.ReadAllBytes(primary), Is.EqualTo(corrupt));
+
+            if (failure == "sidecar")
+            {
+                Directory.Delete(syncPath);
+                File.Move(syncPath + ".blocked", syncPath);
+            }
+            else
+            {
+                Assert.That(source.MarkCloudSynced<Progress>(cloud), Is.False);
+                if (importer != null)
+                    Directory.Delete(primary);
+                else
+                {
+                    File.Delete(archivePath);
+                    File.Delete(recoveryPath);
+                }
+            }
+
+            if (manual)
+            {
+                // Recreate the recovery-pending service before retrying.
+                fresh = await OpenForRecovery(CreateStore("target"), importer);
+                Assert.That(fresh.GetCloudSyncStatus<Progress>(cloud), Is.EqualTo(SavenCloudSyncStatus.RecoveryPending));
+                Assert.That(await fresh.RecoverLoadAsync<Progress>(SavenLoadRecoveryAction.StartOver), Is.True);
+            }
+            else
+            {
+                await fresh.RetryPendingStorageSavesAsync();
+                Assert.That(fresh.HasPendingStorageSave(), Is.False);
+            }
+
+            Assert.That(source.MarkCloudSynced<Progress>(cloud), Is.False);
+            await fresh.SaveAsync<Progress>();
+            Assert.That(Open(CreateStore("target")).GetCloudSyncStatus<Progress>(cloud), Is.EqualTo(SavenCloudSyncStatus.Conflict));
         }
 
         [Test]
@@ -1091,6 +1202,15 @@ namespace Saven.Tests
             if (migrate != null)
                 configuration.RegisterMigration(migrate);
             return SavenInitializer.Initialize(configuration, (_, _) => store);
+        }
+
+        static Task<SavenService> OpenForRecovery(SaveStore store, ControlledImporter importer = null)
+        {
+            var configuration = new SavenConfiguration();
+            var registration = configuration.Register<Progress>(FileName);
+            if (importer != null)
+                registration.WithImporter(importer);
+            return SavenInitializer.InitializeAsync(configuration, (_, _) => store);
         }
 
         string[] CaptureFiles() => Directory.GetFiles(_root, "*", SearchOption.AllDirectories)

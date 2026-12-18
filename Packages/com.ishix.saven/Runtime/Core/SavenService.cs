@@ -102,9 +102,13 @@ namespace Saven
         {
             if (configuration?.RequiresAsyncInitialization == true || _entries.Values.Any(entry => entry.HasAsyncImporter))
                 throw new InvalidOperationException("An asynchronous importer is registered. Use ISavenImporter<T> with Initialize() or call InitializeAsync().");
+            if (HasPendingLoadRecovery)
+                throw new InvalidOperationException("Resolve pending load recovery before calling Initialize().");
         }
 
         /// <summary>Loads registered saves. After automatic recovery fails, preserves the original files and starts over with defaults.</summary>
+        /// <exception cref="InvalidOperationException">An asynchronous importer is registered, initialization is in progress,
+        /// or a completed asynchronous initialization is awaiting load recovery.</exception>
         /// <exception cref="SavenEncryptionMismatchException">A save uses a different encryption format.</exception>
         public void Initialize() => InitializeCoreAsync(useAsync: false).GetAwaiter().GetResult();
 
@@ -697,9 +701,10 @@ namespace Saven
                 State = new SaveState<T>(_session);
             }
 
-            public override Task InitializeAsync(bool allowWorker, bool autoStartOver) => State.Model == null
-                ? ReadAsync(allowWorker, autoStartOver)
-                : Task.CompletedTask;
+            public override Task InitializeAsync(bool allowWorker, bool autoStartOver)
+                => State.Model == null || (autoStartOver && PendingLoadError != null)
+                    ? ReadAsync(allowWorker, autoStartOver)
+                    : Task.CompletedTask;
 
             async Task ReadAsync(bool allowWorker, bool autoStartOver = false)
             {

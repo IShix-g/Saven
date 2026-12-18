@@ -875,8 +875,6 @@ namespace Saven.Tests
             return Task.CompletedTask;
         }
 
-        [TestCase(false, SavenRecoveryDialogMode.SavenDefault)]
-        [TestCase(true, SavenRecoveryDialogMode.SavenDefault)]
         [TestCase(false, SavenRecoveryDialogMode.GameManaged)]
         [TestCase(true, SavenRecoveryDialogMode.GameManaged)]
         public async Task RecoverPendingLoadsAsyncRequiresPresenterWithoutChangingTheLoadedState(bool damaged, SavenRecoveryDialogMode mode)

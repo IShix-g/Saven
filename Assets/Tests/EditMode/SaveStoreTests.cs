@@ -1535,7 +1535,7 @@ namespace Saven.Tests
 
         [TestCase(false)]
         [TestCase(true)]
-        public void MissingOrHealthyBackupDoesNotTriggerTemporaryRecovery(bool hasBackup)
+        public void HealthyBackupTakesPriorityOverTemporaryRecovery(bool hasBackup)
         {
             if (hasBackup)
                 Save(8);
@@ -1548,8 +1548,8 @@ namespace Saven.Tests
             if (hasBackup)
                 AssertLoad(_store, 8, recovered: true);
             else
-                Assert.Throws<InvalidDataException>(() => _store.TryLoad<SaveData>(out _, out _));
-            Assert.That(File.Exists(temporary), Is.True);
+                AssertLoad(_store, 7, recovered: false);
+            Assert.That(File.Exists(temporary), Is.EqualTo(hasBackup));
         }
 
         [Test]

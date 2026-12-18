@@ -28,7 +28,7 @@ Package Manager の **In Project** に **VContainer** が表示されたら導�
 
 **Window → Saven → Settings → Dialogs** を開きます。既定の **Dialog Presenter** は **UI Toolkit Prefab** です。**Prefab** と **Dialog Texts** の両方にアセットが入っていれば準備完了です。
 
-**Dialog Presenter** が未設定だと、復旧が不要な場合も `Loading` から先に進めません。Console に `Select a Dialog Presenter` と表示されたら、[ダイアログの設定](../dialogs/#使えるようにする) を確認してください。
+**Saven Default** では設定済みの画面を表示できないとき、同梱の復旧画面を試します。[ダイアログの設定](../dialogs/#使えるようにする)を参照してください。
 
 ### Game と Loading を作る
 
