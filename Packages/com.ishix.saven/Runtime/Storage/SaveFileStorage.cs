@@ -505,7 +505,7 @@ namespace Saven
             {
                 return Read<T>(TemporaryPath, out migrated, out count);
             }
-            catch (InvalidDataException error) when (!orphaned || error.InnerException is EndOfStreamException)
+            catch (InvalidDataException error) when (!orphaned || error.InnerException is SaveFileFormat.IncompleteEnvelopeException)
             {
                 if (orphaned)
                 {

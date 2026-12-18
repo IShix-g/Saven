@@ -248,22 +248,28 @@ namespace Saven
 
         internal T Read<T>(Stream stream, out bool migrated, out long count) where T : class
         {
-            using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
-            if (_editorJson)
-                return ReadEditorJson<T>(ReadRemaining(reader), out migrated, out count);
-
-            ((long Count, DateTime SavedUtc) Metadata, int Schema, byte[] Payload) file;
+            var readingBinaryEnvelope = false;
             try
             {
-                file = ReadBinaryFile<T>(reader, requireSupportedSchema: true);
-            }
-            catch (EndOfStreamException ex)
-            {
-                throw new InvalidDataException("The save file is incomplete.", ex);
-            }
+                using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+                if (_editorJson)
+                    return ReadEditorJson<T>(ReadRemaining(reader), out migrated, out count);
 
-            count = file.Metadata.Count;
-            return DeserializePayload<T>(file.Schema, file.Payload, _serializer, editorJson: false, out migrated);
+                readingBinaryEnvelope = true;
+                var (metadata, schema, payload) = ReadBinaryFile<T>(reader, requireSupportedSchema: true);
+                readingBinaryEnvelope = false;
+                count = metadata.Count;
+                return DeserializePayload<T>(schema, payload, _serializer, editorJson: false, out migrated);
+            }
+            catch (EndOfStreamException error) when (readingBinaryEnvelope)
+            {
+                throw new InvalidDataException("The save file is incomplete.", new IncompleteEnvelopeException(error));
+            }
+            catch (EndOfStreamException error)
+            {
+                // Preserve fallback to committed backups when the serializer rejects the model.
+                throw new InvalidDataException("The save data could not be read to the end.", error);
+            }
         }
 
         ((long Count, DateTime SavedUtc) Metadata, int Schema, byte[] Payload) ReadBinaryFile<T>(
@@ -672,6 +678,11 @@ namespace Saven
         static T Deserialize<T>(ISavenSerializer serializer, byte[] payload) where T : class
             => serializer.Deserialize<T>(payload)
                 ?? throw new InvalidDataException("The serializer returned no save data.");
+
+        internal sealed class IncompleteEnvelopeException : EndOfStreamException
+        {
+            internal IncompleteEnvelopeException(EndOfStreamException inner) : base(inner.Message, inner) { }
+        }
 
         internal sealed class SaveProtectorValidationException : InvalidOperationException
         {

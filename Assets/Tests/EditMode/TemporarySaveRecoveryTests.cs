@@ -96,22 +96,75 @@ namespace Saven.Tests
         }
 
         [Test]
-        public void TruncatedFirstSaveIsArchivedWithoutImporter()
+        public async Task TruncatedFirstSaveIsArchivedBeforeImportOrDefaults([Values] bool hasImporter)
         {
             var store = new SaveStore(_directory, new JsonSavenSerializer());
             var staged = Stage(store);
             var bytes = File.ReadAllBytes(staged);
             Array.Resize(ref bytes, bytes.Length - 1);
             File.WriteAllBytes(staged, bytes);
+            var importer = new CountingImporter(() => Assert.That(File.Exists(staged), Is.False));
+            var service = new SavenService();
+            service.Register<Progress>(store, () => new Progress(), asyncImporter: null,
+                importer: hasImporter ? importer : null);
 
-            var result = new SaveSession<Progress>(store, () => new Progress()).Initialize();
+            await service.InitializeAsync();
 
-            Assert.That(result.Status, Is.EqualTo(SavenLoadStatus.NoSave));
+            Assert.That(service.GetState<Progress>().LoadStatus,
+                Is.EqualTo(hasImporter ? SavenLoadStatus.Imported : SavenLoadStatus.NoSave));
+            Assert.That(importer.Calls, Is.EqualTo(hasImporter ? 1 : 0));
             Assert.That(File.Exists(staged), Is.False);
             var archives = Directory.GetFiles(Path.Combine(_directory, "CorruptSaves"),
                 Path.GetFileName(staged), SearchOption.AllDirectories);
             Assert.That(archives, Has.Length.EqualTo(1));
             Assert.That(File.ReadAllBytes(archives[0]), Is.EqualTo(bytes));
+        }
+
+        [Test]
+        public void DeserializeEndOfStreamFallsBackToBackup([Values] bool editorJson)
+        {
+            var serializer = new TestSerializer();
+            var store = new SaveStore(_directory, serializer, 1, "save.dat", null, editorJson);
+            store.Save(new Progress { Level = 7 });
+            store.Save(new Progress { Level = 11 });
+            serializer.Reading = () =>
+            {
+                serializer.Reading = null;
+                throw new EndOfStreamException("Payload ended inside the serializer.");
+            };
+
+            Assert.That(store.TryLoad<Progress>(out var progress, out var recovered), Is.True);
+            Assert.That(recovered, Is.True);
+            Assert.That(progress.Level, Is.EqualTo(7));
+        }
+
+        [Test]
+        public void DeserializeEndOfStreamKeepsOrphanedTemporary([Values] bool editorJson)
+        {
+            var serializer = new TestSerializer();
+            var store = new SaveStore(_directory, serializer, 1, "save.dat", null, editorJson);
+            var staged = Stage(store);
+            var bytes = File.ReadAllBytes(staged);
+            serializer.Reading = () => throw new EndOfStreamException("Payload ended inside the serializer.");
+            var session = new SaveSession<Progress>(store, () => new Progress());
+
+            var error = Assert.Throws<InvalidDataException>(() => session.Initialize());
+
+            Assert.That(error.InnerException, Is.TypeOf<EndOfStreamException>());
+            Assert.That(File.Exists(store.FilePath), Is.False);
+            Assert.That(File.ReadAllBytes(staged), Is.EqualTo(bytes));
+            Assert.That(Directory.Exists(Path.Combine(_directory, "CorruptSaves")), Is.False);
+        }
+
+        [Test]
+        public void EditorJsonReadShorterThanReportedLengthIsInvalidData()
+        {
+            var format = new SaveFileFormat(new JsonSavenSerializer(), 1, null, editorJson: true, encryptWrites: false);
+            using var stream = new ShortReadStream();
+
+            var error = Assert.Throws<InvalidDataException>(() => format.Read<Progress>(stream));
+
+            Assert.That(error.InnerException, Is.InstanceOf<EndOfStreamException>());
         }
 
         [TestCase("signature")]
@@ -211,17 +264,41 @@ namespace Saven.Tests
             public int Level;
         }
 
+        sealed class CountingImporter : ISavenImporter<Progress>
+        {
+            readonly Action _beforeImport;
+
+            internal CountingImporter(Action beforeImport) => _beforeImport = beforeImport;
+
+            public int Calls { get; private set; }
+
+            public Progress TryImport()
+            {
+                _beforeImport();
+                Calls++;
+                return new Progress { Level = 12 };
+            }
+        }
+
+        sealed class ShortReadStream : MemoryStream
+        {
+            public override long Length => 1;
+        }
+
         sealed class UnexpectedImporter : ISavenImporter<Progress>
         {
             public Progress TryImport() => throw new AssertionException("Ran the importer.");
         }
 
-        sealed class TestSerializer : ISavenSerializer
+        sealed class TestSerializer : ISavenJsonSerializer
         {
             readonly JsonSavenSerializer _json = new();
             internal Action Reading;
             public string FormatId => _json.FormatId;
+            public bool Minify => _json.Minify;
+            public bool EditorJsonSaves => _json.EditorJsonSaves;
             public byte[] Serialize<T>(T value) => _json.Serialize(value);
+            public byte[] SerializeIndented<T>(T value) => _json.SerializeIndented(value);
 
             public T Deserialize<T>(byte[] data)
             {
