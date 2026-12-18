@@ -5,6 +5,8 @@ description: "Saven の3つの起動方式（同期、非同期＋復旧、ク�
 
 どの方式でも、Saven は自動でバックアップを作り、起動時にはセーブの自動復旧を試みます。方式によって違うのは、それでもセーブを読み込めなかったときの動きです。
 
+わからない用語は [用語](../guides/#用語) を参照してください。
+
 ## 3つの実装例
 
 [モデルの登録](../getting-started/)が済んだら、起動時に次のどれか1つの方法で初期化します。②と③は非同期のため、復旧が終わるまで待ってからプレイを始めてください。また、②と③は Unity のメインスレッドで呼び出してください。
@@ -121,8 +123,10 @@ await SavenManager.RecoverPendingLoadsAsync();
 
 `RecoverPendingLoadsAsync()` は Unity のメインスレッドで呼びます。
 
-- **Game Managed** の場合は、呼ぶ前に **Dialog Presenter** を設定してください。設定していないと、復旧待ちがなくても `InvalidOperationException` が発生します。
-- **Saven Default** の場合は、設定したダイアログを表示できなければ、同梱のダイアログを表示しようとします。
+- **Saven Default**（既定）では、設定したダイアログを表示できなければ、同梱のダイアログを表示しようとします。
+- **Game Managed** では、呼ぶ前に **Dialog Presenter** を設定してください。設定していないと、復旧待ちがなくても `InvalidOperationException` が発生します。独自画面で復旧する場合は、このメソッドの代わりに `RecoverLoadAsync<T>()` を使います。
+
+違いの一覧は [Recovery Dialog Mode の違い](../dialogs/#recovery-dialog-mode-の違い) を参照してください。
 
 必要な設定が済んでいれば、復旧待ちがないときはすぐに完了します。
 
@@ -175,10 +179,10 @@ await SavenManager.RecoverPendingLoadsAsync();
 
 標準ダイアログの **セーブせずに続ける** は、再試行に一度失敗した後に選べるようになります。**もう一度セーブ** と `RetryPendingStorageSavesAsync()` は、どちらも `BeforeSave` を実行し直さず、失敗したときに保持した内容をそのまま書き込みます。
 
-保存に失敗したときのダイアログは、初期化方式とは別に設定します。**Window → Saven → Settings → Dialogs** の **Recovery Dialog Mode** で、次のどちらかを選びます。
+プレイ中に保存できなかったときのダイアログは、初期化方式とは別に設定します。**Window → Saven → Settings → Dialogs** の **Recovery Dialog Mode** で、次のどちらかを選びます（[違い](../dialogs/#recovery-dialog-mode-の違い)）。
 
 - **Saven Default**：保存に失敗すると、Saven が自動でダイアログを表示します。
-- **Game Managed**：ゲーム側で対応します。
+- **Game Managed**：Saven は画面を出さず、ゲーム側で対応します。
 
 保存に失敗している間にゲーム内の時間を止めるかどうかは、**Save Settings → Pause Time On Save Failure** で設定します。
 

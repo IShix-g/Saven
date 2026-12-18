@@ -38,14 +38,15 @@ flowchart LR
 
 ## クイックスタート
 
-`PlayerProgressService` でレベルを変更し、Unity 側で保存して、次の起動時に読み込めることを確認します。
+`PlayerProgressService` でレベルを 1 つ上げて保存し、次の起動時に読み込めることを確認します。
 
 1. 概要ページの手順に沿って[設定アセット](../#インストール)と [`PlayerProgress`](../#クイックスタート) を用意します。初期化はこの手順で行うため、`SaveExample` をシーンに追加している場合は外します。
-2. [共通の初期化コード](#共通の初期化コード) を `GameSaves.cs` に、[進行を管理するサービス](#進行を管理するサービス) を `PlayerProgressService.cs` に保存します。
-3. ビルドのシーンリストに `Loading`、`Game` の順に追加し、`Loading` に [起動シーンのコード](#起動シーンで初期化する) を追加します。
-4. [VContainer](#vcontainer) または [Reflex](#reflex) の手順に沿って、コンテナを初期化するコンポーネントを `Game` に追加します。
-5. `Loading` から Play し、注入された `PlayerProgressService` で `SetLevel(5)` を呼びます。
-6. Unity 側でステージクリア時などに `SavenManager.Save<PlayerProgress>()` を呼びます。次の起動時に、レベルを変更する前の `Level` が 5 なら成功です。
+2. [共通の初期化コード](#共通の初期化コード) を `GameSaves.cs` に、[進行を管理するサービス](#進行を管理するサービス) を `PlayerProgressService.cs` に、[サービスを使う画面](#サービスを使う画面) を `LevelView.cs` に保存します。
+3. **File → Build Profiles → Scene List** に `Loading`、`Game` の順に追加し、`Loading` に [起動シーンのコード](#起動シーンで初期化する) を追加します。
+4. `Game` の空の GameObject に `LevelView` をアタッチします。
+5. [VContainer](#vcontainer) または [Reflex](#reflex) の手順に沿って、コンテナを初期化するコンポーネントを `Game` に追加し、**Level View** 欄に手順 4 の GameObject をドラッグします。
+6. `Loading` から Play します。Console に「読み込んだレベル 1」「レベル 2 を保存しました」と表示されたら Play を止めます。
+7. もう一度 `Loading` から Play し、「読み込んだレベル 2」と表示されれば成功です。
 
 ## 共通の初期化コード
 
@@ -92,6 +93,33 @@ public sealed class PlayerProgressService
 }
 ```
 
+## サービスを使う画面
+
+`LevelView` は、コンテナが組み立てられた後に `Initialize()` で `PlayerProgressService` を受け取ります。`MonoBehaviour` に `[Inject]` を書かずに済み、`LevelView` は DI コンテナに依存しません。サービスを渡す処理は [VContainer](#vcontainer) と [Reflex](#reflex) のコードにあります。
+
+```csharp
+using Saven;
+using UnityEngine;
+
+public sealed class LevelView : MonoBehaviour
+{
+    PlayerProgressService _progress;
+
+    public void Initialize(PlayerProgressService progress)
+    {
+        _progress = progress;
+        Debug.Log($"読み込んだレベル {_progress.Level}");
+
+        // 確認のため、受け取った直後にレベルを上げて保存する
+        _progress.SetLevel(_progress.Level + 1);
+        SavenManager.Save<PlayerProgress>();
+        Debug.Log($"レベル {_progress.Level} を保存しました");
+    }
+}
+```
+
+実際のゲームでは、レベルの変更はボタンやステージクリアの処理から呼び、保存はチェックポイントなどの区切りで行います。
+
 ## 起動シーンで初期化する
 
 `Loading` のルートに空の GameObject を作り、次の `LoadObject.cs` をアタッチします。初期化が終わると `Game` を読み込みます。[保存と読み込みの基本](../getting-started/#起動シーンで復旧を待つ) の `LoadObject` と役割は同じで、登録に `GameSaves.Configuration` を使う版です。
@@ -104,7 +132,7 @@ using UnityEngine.SceneManagement;
 
 public sealed class LoadObject : MonoBehaviour
 {
-    async void Start()
+    async void Awake()
     {
         try
         {
@@ -121,7 +149,9 @@ public sealed class LoadObject : MonoBehaviour
 }
 ```
 
-自動復旧できない場合も、初期化は初期データで完了します。`RecoverPendingLoadsAsync()` は、そのようなセーブが残っているときだけ [復旧ダイアログ](../dialogs/) を表示し、すべて解決するまで待ちます。復旧待ちがなければすぐに完了します。**Saven Default** では設定済みの画面を表示できないとき、同梱の復旧画面を試します。**Game Managed** でこのメソッドを呼ぶ場合は **Dialog Presenter** が必要です。ロード画面を表示したまま移る方法は [起動シーンで復旧を待つ](../getting-started/#起動シーンで復旧を待つ) を参照してください。
+`async void Awake()` は最初の `await` で戻り、Unity は完了を待たずにほかのスクリプトの処理へ進みます。`Loading` にはセーブデータを使うスクリプトを置かないので、この書き方で問題ありません。例外は `async void` の呼び出し元へ返らないため、`try` / `catch` で記録します。
+
+自動復旧できない場合も、初期化は初期データで完了します。`RecoverPendingLoadsAsync()` は、そのようなセーブが残っているときだけ [復旧ダイアログ](../dialogs/) を表示し、すべて解決するまで待ちます。復旧待ちがなければすぐに完了します。モードによる違いは [Recovery Dialog Mode の違い](../dialogs/#recovery-dialog-mode-の違い) を参照してください。ロード画面を表示したまま移る方法は [起動シーンで復旧を待つ](../getting-started/#起動シーンで復旧を待つ) を参照してください。
 
 ## VContainer
 
@@ -130,16 +160,25 @@ public sealed class LoadObject : MonoBehaviour
 ```csharp
 using Saven;
 using Saven.Integrations.VContainer;
+using UnityEngine;
 using VContainer;
 using VContainer.Unity;
 
 public sealed class GameLifetimeScope : LifetimeScope
 {
+    [SerializeField] LevelView _levelView;
+
     protected override void Configure(IContainerBuilder builder)
     {
         var saves = SavenManager.GetInitializedService();
         builder.RegisterSaveState<PlayerProgress>(saves);
         builder.Register<PlayerProgressService>(Lifetime.Singleton);
+
+        // コンテナができたら、サービスを画面に渡す
+        builder.RegisterBuildCallback(resolver =>
+        {
+            _levelView.Initialize(resolver.Resolve<PlayerProgressService>());
+        });
     }
 }
 ```
@@ -201,11 +240,19 @@ using UnityEngine;
 [RequireComponent(typeof(ContainerScope))]
 public sealed class GameInstaller : MonoBehaviour, IInstaller
 {
+    [SerializeField] LevelView _levelView;
+
     public void InstallBindings(ContainerBuilder builder)
     {
         var saves = SavenManager.GetInitializedService();
         builder.RegisterSaveState<PlayerProgress>(saves);
-        builder.RegisterType(typeof(PlayerProgressService), Lifetime.Singleton, Reflex.Enums.Resolution.Lazy);
+        builder.RegisterType(typeof(PlayerProgressService), Lifetime.Singleton, Resolution.Lazy);
+
+        // コンテナができたら、サービスを画面に渡す
+        builder.OnContainerBuilt += container =>
+        {
+            _levelView.Initialize(container.Resolve<PlayerProgressService>());
+        };
     }
 }
 ```
@@ -214,31 +261,38 @@ public sealed class GameInstaller : MonoBehaviour, IInstaller
 
 ## Editor でゲームシーンから直接 Play する
 
-毎回 `Loading` を開き直さずに済むように、**Editor で `Loading` 以外から Play したときだけ、同期版の `Initialize()` で読み込みを済ませます**。`LoadObject` クラスの中に次のコードを追加してください。
+毎回 `Loading` を開き直さずに済むように、**Editor で `Loading` を通らずに Play したときだけ、同期版の `Initialize()` で読み込みを済ませます**。読み込みは、コンテナより先に実行される `Awake()` で行います。
+
+次の `SaveInitializer.cs` を作り、`Game` のルートに置いた空の GameObject にアタッチします。ゲームシーンが複数ある場合は Prefab にして、`Loading` 以外の各シーンに置きます。
 
 ```csharp
-#if UNITY_EDITOR
-[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-static void InitializeForDirectPlay()
-{
-    // 起動シーンから Play したときは、通常の起動処理に任せる
-    if (SceneManager.GetActiveScene().name == "Loading")
-        return;
+using Saven;
+using UnityEngine;
 
-    SavenManager.Initialize(GameSaves.Configuration);
-}
+// コンテナ（VContainer は -5000、Reflex は -1,000,000,000）より先に Awake() を実行する
+[DefaultExecutionOrder(-1_000_000_100)]
+public sealed class SaveInitializer : MonoBehaviour
+{
+    void Awake()
+    {
+#if UNITY_EDITOR
+        // Loading を通らずに Play したときだけ、同期で読み込む
+        if (!SavenManager.IsInitialized)
+            SavenManager.Initialize(GameSaves.Configuration);
 #endif
+    }
+}
 ```
 
-[`BeforeSceneLoad`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/RuntimeInitializeLoadType.BeforeSceneLoad.html) は、最初のシーンの `Awake()` より先に実行されます。コンテナを組み立てる前に読み込みが終わるので、VContainer でも Reflex でも同じコードで動きます。`#if UNITY_EDITOR` で囲んだ部分はビルドに含まれません。
+コンテナを組み立てる前に読み込みが終わるので、VContainer でも Reflex でも同じコードで動きます。`Loading` から Play したときは初期化済みなので何もしません。`#if UNITY_EDITOR` の中はビルドに含まれません。置き忘れたシーンを直接 Play すると、コンテナの `GetInitializedService()` が例外を出すので、すぐに気づけます。
 
-直接 Play では、バックアップからも復旧できないとエラーを記録し、元データを保護して初期データで開始します。復旧ダイアログやクラウド復元を試すときは、**最初から `Loading` を開いて** Play してください。
+直接 Play は同期の `Initialize()` なので、セーブを復旧できないと確認なしで初期データから始めます。復旧ダイアログやクラウド復元を試すときは、**最初から `Loading` を開いて** Play してください。
 
 [非同期 Importer](../importer/) を登録している場合は、同期の `Initialize()` が例外を出すため、直接 Play は使えません。非同期 Importer を試すときは `Loading` から Play してください。
 
 ### AppBootstrapper を使う場合
 
-すべてのシーンに置く `AppBootstrapper` で、起動シーンの処理と直接 Play の処理をまとめることもできます。コードと置き方は [すべてのシーンに AppBootstrapper を置く](../getting-started/#editor-でゲームシーンから直接-play-する) を参照してください。DI と組み合わせる場合は、次の 2 点を変更します。
+`LoadObject` と `SaveInitializer` の代わりに、すべてのシーンに置く `AppBootstrapper` 1 つで、起動シーンの処理と直接 Play の処理をまとめることもできます。コードと置き方は [すべてのシーンに AppBootstrapper を置く](../getting-started/#editor-でゲームシーンから直接-play-する) を参照してください。DI と組み合わせる場合は、次の 2 点を変更します。
 
 - **登録と初期化**: `RegisterSaves()` を呼ばず、`InitializeAsync(GameSaves.Configuration)` と `Initialize(GameSaves.Configuration)` を使います。**Game Managed** で独自の復旧処理を用意する場合は、`RecoverPendingLoadsAsync()` の代わりにその処理を呼びます。
 - **実行順**: `AppBootstrapper` の `Awake()` は、コンテナより先に実行する必要があります。`DefaultExecutionOrder` は、使うコンテナの値（VContainer は `-5000`、Reflex は `-1,000,000,000`）より小さくしてください。getting-started のコードの値は、どちらよりも小さくしてあります。

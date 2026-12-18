@@ -68,8 +68,8 @@ public sealed class SessionExample : MonoBehaviour
         Debug.Log($"{status} / Level {progress.Level}");
 
         session = saves;
-        session.BeforeSave += () => Debug.Log($"保存前 Level {progress.Level}");
-        session.SaveCompleted += ok => Debug.Log($"保存結果 {ok}");
+        session.BeforeSave += OnBeforeSave;
+        session.SaveCompleted += OnSaveCompleted;
         session.SaveFailed += OnSaveFailed;
         pauseSave = new SaveOnPause<PlayerProgress>(session) { Enabled = settings.SaveOnPause };
     }
@@ -86,6 +86,10 @@ public sealed class SessionExample : MonoBehaviour
         session?.TickAutoSave(Time.unscaledDeltaTime);
     }
 
+    void OnBeforeSave() => Debug.Log($"保存前 Level {progress.Level}");
+
+    void OnSaveCompleted(bool ok) => Debug.Log($"保存結果 {ok}");
+
     void OnSaveFailed(System.Exception error)
     {
         if (error is SavenStorageFullException)
@@ -94,8 +98,10 @@ public sealed class SessionExample : MonoBehaviour
 
     void OnDestroy()
     {
-        if (session != null)
-            session.SaveFailed -= OnSaveFailed;
+        if (session == null) return;
+        session.BeforeSave -= OnBeforeSave;
+        session.SaveCompleted -= OnSaveCompleted;
+        session.SaveFailed -= OnSaveFailed;
     }
 
     void OnApplicationPause(bool paused)

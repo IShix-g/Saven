@@ -43,7 +43,7 @@ flowchart LR
 
 ## プレイ中の保存
 
-保存できなかったときは、Saven が書き込む予定だった進行を保持します。空き容量不足以外のエラーでは、条件に応じて[別の保存先](../data-safety/#保存先の退避)も試します。保存できない場合は、原因に応じたダイアログを表示します。
+保存できなかったときは、Saven が書き込む予定だった進行を保持します。空き容量不足以外のエラーでは、条件に応じて[別の保存先](../data-safety/#別の保存先への切り替え)も試します。保存できない場合は、原因に応じたダイアログを表示します。
 
 ```mermaid
 flowchart LR
@@ -92,8 +92,8 @@ Android・iOS では、**Show Startup Storage Warning** をオンにして **Dia
 
 ### Unity での設定
 
-- **Window → Saven → Settings → Dialogs** の **Recovery Dialog Mode** は、保存失敗時の画面を Saven が自動表示するか、ゲームが扱うかを決めます。
-- 非同期初期化の後、どちらのモードでも `RecoverPendingLoadsAsync()` を呼ぶと、未解決のセーブに標準の復旧画面を出せます。**Saven Default** では設定した画面を表示できないときに同梱の画面を試します。**Game Managed** で標準画面を出すには **Dialog Presenter** が必要です。復旧が成功するまでセーブの保護は続きます。[標準の復旧画面](../dialogs/#起動時に読み込めなかったとき) · [ゲーム独自の復旧画面](../dialogs/#ゲーム独自の画面を出す)
+- **Window → Saven → Settings → Dialogs** の **Recovery Dialog Mode** は、プレイ中の保存失敗の画面を Saven が自動表示するか、ゲームが扱うかを決めます。
+- 起動時の復旧画面は、どちらのモードでも非同期初期化の後に `RecoverPendingLoadsAsync()` を呼んだときに表示されます。復旧が成功するまでセーブの保護は続きます。モードごとの違いは [Recovery Dialog Mode の違い](../dialogs/#recovery-dialog-mode-の違い) を参照してください。[標準の復旧画面](../dialogs/#起動時に読み込めなかったとき) · [ゲーム独自の復旧画面](../dialogs/#ゲーム独自の画面を出す)
 - **Save Settings → Pause Time On Save Failure** でゲーム内時間の停止をオン・オフできます。図は既定のオンの動作です。オフでもダイアログと再試行は動作します。
 - **Dialogs → Show Startup Storage Warning** で起動時の案内をオン・オフできます。既定はオンで、表示には **Dialog Presenter** が必要です。**Save Settings → Startup Space** の既定値は 50 MB です。`0` でも案内を無効にできます。既存セーブの書き直しに設定値より多くの容量が必要と見込まれる場合は、その容量を基準にします。案内中もゲーム内時間と保存処理は動作します。
 
@@ -105,8 +105,8 @@ Android・iOS では、**Show Startup Storage Warning** をオンにして **Dia
 
 ### 表示と動作を確認する
 
-Dialog Test の **Load recovery** と **Startup storage warning** で、選んだ言語の文言とボタンをプレビューできます。セーブを壊したり端末の空き容量を調整したりする必要はありません。 [Dialog Test の使い方](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/DialogTest/README.md)
+Dialog Test の **Load recovery** と **Startup storage warning** で、選んだ言語の文言とボタンをプレビューできます。セーブを壊したり端末の空き容量を調整したりする必要はありません。[Dialog Test の使い方](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/DialogTest/README.md)
 
 2026 年 12 月 6 日に、Unity 6.3 の Android・iOS 実機で、破損セーブの再試行、元ファイルの退避、新しいセーブの再起動後の読み込みを確認しました。
 
-**Game Managed** では、両端末で標準の復旧ダイアログが出ず、書き込みエラーを解消してアプリに戻るだけで、保持していた進行が保存されることを確認しました。
+**Game Managed** では、プレイ中に保存できなかったときに両端末で標準の保存失敗ダイアログが出ず、書き込みエラーを解消してアプリに戻るだけで、保持していた進行が保存されることを確認しました。

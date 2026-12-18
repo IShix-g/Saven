@@ -6,7 +6,7 @@ title: "保存と読み込みの基本"
 
 ここではゲームの進行と音量を別々に保存します。
 
-[読み込み後の初期化](#モデルに読み込み後の初期化を追加する) · [保存方法](#保存の使い方) · [復旧待ちの確認](#セーブが壊れていたとき) · [同期と非同期の初期化](#同期と非同期の初期化) · [初期化の完了を待つ](#初期化の完了を待つ)
+[読み込み後の初期化](#モデルに読み込み後の初期化を追加する) · [保存方法](#保存の使い方) · [読み込み結果とリセット](#読み込み結果を確認するリセットする) · [同期と非同期の初期化](#同期と非同期の初期化) · [復旧待ちの確認](#セーブが壊れていたとき) · [初期化の完了を待つ](#初期化の完了を待つ)
 
 - [シーンが 1 つのゲームで復旧ダイアログを使いたい場合](#シーンが-1-つのゲームで復旧ダイアログを使いたい場合)
 - [起動シーンで復旧を待つ](#起動シーンで復旧を待つ)
@@ -43,17 +43,17 @@ void Start()
 }
 ```
 
-初回は音量が `0.8`、保存完了後の次の起動では `0.5` になります。`Get<T>()` はメモリ上のモデルを返します。`SaveAll()` は進行と音量をまとめて保存し、完了を待たずに次の処理へ進みます。
+初回は音量が `0.8`、保存完了後の次の起動では `0.5` になります。`Get<T>()` はメモリ上のモデルを返します。`SaveAll()` は進行と音量を一括保存し、完了を待たずに次の処理へ進みます。
 
 - セーブがなければ既定のモデルを作ります。音量のように初期値を指定するには、`Register` に生成関数を渡します。
 - 既定の保存先は `Application.persistentDataPath/Saven/<ファイル名>` です。同じ型は 1 回だけ登録し、型ごとに別のファイル名を使います。シーンを開き直すたびに再登録しないよう、登録処理は起動時の 1 か所にまとめます。
-- 同期の `Initialize()` は、バックアップからも復旧できなかったセーブを退避し、プレイヤーへの確認なしで初期データの保存を試みます。 [復旧ダイアログを使う場合](#セーブが壊れていたとき) は `InitializeAsync()` を選びます。
+- この例の同期 `Initialize()` は、セーブを読み込めないとき確認なしで初期データから始めます。プレイヤーに選ばせたい場合は [同期と非同期の初期化](#同期と非同期の初期化) を参照してください。
 - リセット・復旧・クラウド復元でモデルが差し替わったら、`Get<T>()` で取得し直します。
 
 :::note[セーブデータの分け方]
 まずは、レベル、所持金、アイテムなど、ゲームの進行に関わるデータを 1 つのモデルにまとめることをおすすめします。
 
-ファイルを分けると、`SaveAll()` でまとめて保存しても、一部のファイルだけ保存に失敗することがあります。例えば、アイテムの購入後にゲームを再開すると、所持金は減っているのに、購入したアイテムがないという状況が起こり得ます。
+ファイルを分けると、`SaveAll()` で一括保存しても、一部のファイルだけ保存に失敗することがあります。たとえば、アイテムの購入後にゲームを再開すると、所持金は減っているのに、購入したアイテムがないという状況が起こり得ます。
 
 音量はゲームの進行とは独立して保存・復元できます。そのため、この例では音量を `PlayerProgress` から分けて `GameSettings` に保存しています。
 :::
@@ -111,23 +111,11 @@ public sealed class Inventory : ISavenInitialize
 - Importer で取り込んだモデルなら、取り込み失敗として扱います。同期初期化は初期データでやり直し、非同期初期化は復旧待ちになります。
 - 復旧・クラウドからの復元・リセットの途中なら、その操作が失敗し、モデルは差し替わりません。リセットではセーブファイルを削除せず、クラウドからの復元では受け取ったデータを保存しません。
 
-## まとめて保存する
-
-| API | 動作 |
-| --- | --- |
-| `Save<T>()` | 1 つのモデルを保存（完了を待たない） |
-| `SaveAll()` | 登録済みのモデルをまとめて保存（完了を待たない） |
-| `SaveAsync<T>()` / `SaveAllAsync()` | 上と同じ保存を、`await` で完了まで待てる形で行う |
-| `BeforeSaveAll` | 一括保存の直前に 1 回呼ばれるイベント。ゲーム状態をモデルに書き戻すのに使います |
-| `SaveCompleted` | 保存が終わったときのイベント。成功なら `true` |
-
-一括保存は、すべてのモデルの準備が終わってから書き込みます。準備中にエラーが起きると、その回は何も書き込みません。
-
 ## 保存の使い方
 
 ### 基本は Save で保存する
 
-ふだんの保存は `Save<T>()` を、全モデルをまとめて保存するには `SaveAll()` を使います。DI で受け取った `SavenService` でも同じように呼べます。
+ふだんの保存は `Save<T>()` を、全モデルを一括保存するには `SaveAll()` を使います。DI で受け取った `SavenService` でも同じように呼べます。
 
 ```csharp
 SavenManager.Save<PlayerProgress>(); // 進行だけを保存
@@ -146,6 +134,18 @@ void OnSaved(System.Type type, bool succeeded)
         Debug.LogWarning($"{type.Name} を保存できませんでした");
 }
 ```
+
+### 一括保存する
+
+| API | 動作 |
+| --- | --- |
+| `Save<T>()` | 1 つのモデルを保存（完了を待たない） |
+| `SaveAll()` | 登録済みのモデルを一括保存（完了を待たない） |
+| `SaveAsync<T>()` / `SaveAllAsync()` | 上と同じ保存を、`await` で完了まで待てる形で行う |
+| `BeforeSaveAll` | 一括保存の直前に 1 回呼ばれるイベント。ゲーム状態をモデルに書き戻すのに使います |
+| `SaveCompleted` | 保存が終わったときのイベント。成功なら `true` |
+
+一括保存は、すべてのモデルの準備が終わってから書き込みます。準備中にエラーが起きると、その回は何も書き込みません。
 
 ### SaveAsync で完了を待つ
 
@@ -174,7 +174,7 @@ catch (System.Exception error)
 
 容量不足などで保存に失敗したときに[標準ダイアログ](../dialogs/#使えるようにする)を表示するには、[設定画面](../settings/#設定画面)（**Window → Saven → Settings → Dialogs**）で次の 2 項目を設定します。`Save` と `SaveAsync` の両方に適用されます。
 
-- **Recovery Dialog Mode** で **Saven Default** を選びます。
+- **Recovery Dialog Mode** で **Saven Default** を選びます（[Game Managed との違い](../dialogs/#recovery-dialog-mode-の違い)）。
 - **Dialog Presenter** で **Canvas Prefab** または **UI Toolkit Prefab** を選びます。
 
 ### 保存回数と UTC の保存時刻を取得する
@@ -192,7 +192,7 @@ if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out var saveCount, out var s
 
 ### 前回の保存からの経過時間を調べる
 
-現在の UTC 時刻から `savedUtc` を引くと、前回の保存からの経過時間がわかります。例えば 10 時に起動し、11 時に最後の保存をした場合、12 時に再起動した時点での経過時間は 1 時間です。
+現在の UTC 時刻から `savedUtc` を引くと、前回の保存からの経過時間がわかります。たとえば 11 時に最後の保存をして 12 時に起動すると、経過時間は 1 時間です。
 
 ```csharp
 if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out _, out var savedUtc))
@@ -204,6 +204,12 @@ if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out _, out var savedUtc))
 ```
 
 端末の時計を使うため、時計を変更すると実際の経過時間とずれることがあります。
+
+### 保存の流れ
+
+手動保存では、メインスレッドで保存する値を取り出し、通常はバックグラウンドでファイルに書き込みます。WebGL、再生していない Editor、Pause 時は同期で書き込みます。保存中の追加要求は前の書き込みが終わるまで待ち、待機中の要求を 1 回にまとめます。
+
+ファイルの差し替えや書き込み後の検証については [バックアップと検証の仕組み](../data-safety/) を参照してください。
 
 ## 読み込み結果を確認する・リセットする
 
@@ -226,7 +232,7 @@ if (SavenManager.TryGetSaveMetadata<PlayerProgress>(out _, out var savedUtc))
 SavenManager.Reset<PlayerProgress>();
 ```
 
-新しいモデルは `ResetCompleted` の通知後に取得してください。リセット直後にモデルを使う場合や、失敗を呼び出し側で処理する場合は `ResetAsync<T>()` を使います。
+新しいモデルは、`SavenManager.GetState<PlayerProgress>().ResetCompleted` イベントが呼ばれた後に取得してください。リセット直後にモデルを使う場合や、失敗を呼び出し側で処理する場合は `ResetAsync<T>()` を使います。
 
 ```csharp
 await SavenManager.ResetAsync<PlayerProgress>();
@@ -235,24 +241,6 @@ Debug.Log($"リセット後のレベル {resetProgress.Level}");
 ```
 
 クラウドと連携している場合は、[リセット後の同期](../cloud-save/#同期点とリセット) も確認してください。
-
-## セーブが壊れていたとき
-
-同期の `Initialize()` は、バックアップからも復旧できなかったセーブを退避し、プレイヤーへの確認なしで初期データの保存を試みます。
-
-元ファイルは通常 `CorruptSaves/<ID>/` に残ります。退避や書き込みができない場合は、容量不足を除き、元ファイルを残したまま `Recovery/` への保存を試みます。書き込めない場合は [保存の再試行](../save-recovery/#保存を再試行する) の対象になります。
-
-**プレイヤーの選択やクラウド復元を待つ場合は、最初から `await SavenManager.InitializeAsync()` を使います。** 自動復旧できないモデルは初期データで復旧待ちになり、保存・リセット・一括保存は復旧まで止まります。
-
-| 確認する API | 内容 |
-| --- | --- |
-| `GetState<T>().LoadStatus` | `RecoveryPending` なら復旧待ち |
-| `GetState<T>().PendingLoadError` | 読み込めなかった理由 |
-| `HasPendingLoadRecovery` | 復旧待ちのモデルが 1 つでもあれば `true` |
-
-**Dialog Presenter** を設定して `await SavenManager.RecoverPendingLoadsAsync()` を呼ぶと、「もう一度読み込む」「はじめから遊ぶ」を表示します。両方の **Recovery Dialog Mode** で呼べます。**Saven Default** では設定済みの画面を表示できないとき、同梱の画面を試します。両方とも表示できない場合は Task が失敗し、復旧待ちのセーブは保護されます。**Game Managed** でこのメソッドを呼ぶ場合は Presenter が必要です。[標準ダイアログの設定](../dialogs/#使えるようにする) · [ゲーム独自の画面を出す](../dialogs/#ゲーム独自の画面を出す)
-
-復旧で `Model` が差し替わると `GetState<T>().Reloaded` が呼ばれます。モデルを保持している画面は、ここで取得し直してください。
 
 ## 設定をまとめて登録する
 
@@ -280,10 +268,10 @@ SavenManager.Initialize(configuration);
 
 次の例はどちらか一方を使い、[クイックスタート](../#クイックスタート) の `SaveExample` にある `Start()` を置き換えてください。
 
-**同期版**は、Editor でゲームシーンから直接 Play するときなど、復旧できなければ初期データですぐに始めたい場合に向いています。製品版でも同じ動作です。
+**同期版**は、セーブを復旧できなければ初期データですぐに始めてよい場合に向いています。
 
 ```csharp
-void Awake()
+void Start()
 {
     SavenManager.Register<PlayerProgress>("progress.dat");
     SavenManager.Initialize();
@@ -316,7 +304,7 @@ async void Start()
 :::caution[初期化が完了しても、復旧待ちのままでは保存できません]
 `InitializeAsync()` だけでは復旧ダイアログは表示されません。復旧待ちでも `Get<T>()` は初期データを返すため、そのまま遊べてしまいます。たとえばコインを 30 枚集めても、そのモデルには保存できません。
 
-独自の復旧処理がなければ、**ゲーム開始前に必ず `await SavenManager.RecoverPendingLoadsAsync()` を呼びます。** 復旧待ちがなければ何も表示せずに完了します。「もう一度読み込む」が成功するか、「はじめから遊ぶ」で初期データの保存に成功すると、再び保存できます。
+独自の復旧処理がなければ、**ゲーム開始前に必ず `await SavenManager.RecoverPendingLoadsAsync()` を呼びます。** 復旧待ちがなければ何も表示せずに完了します。ただし **Game Managed** では、**Dialog Presenter** が未設定だと復旧待ちがなくても例外になります（[Recovery Dialog Mode の違い](../dialogs/#recovery-dialog-mode-の違い)）。「もう一度読み込む」が成功するか、「はじめから遊ぶ」で初期データの保存に成功すると、再び保存できます。
 :::
 
 ほかのスクリプトが先に `Get<T>()` を呼ばないように、[同じシーンで復旧を待つ](#シーンが-1-つのゲームで復旧ダイアログを使いたい場合) か、[起動シーンで復旧を待つ](#起動シーンで復旧を待つ) ようにします。
@@ -338,6 +326,20 @@ async void Start()
 非同期の Importer（`ISavenAsyncImporter<T>`）を登録した場合は `InitializeAsync()` が必須です。初期化後も `Initialize()` は例外を投げます。
 
 `InitializeAsync()` でワーカースレッドを使えるのは、JsonUtility または Newtonsoft.Json でスキーマ移行を登録していない場合です。**Settings → Save Settings → Allow Worker Deserialization** で切り替えられます（既定はオン）。ほかの形式や移行処理はメインスレッドで実行します。[実機での読み込み時間の比較](../serializers/#速度とサイズ) · [DI 連携](../di/#初期化の流れ)
+
+## セーブが壊れていたとき
+
+バックアップからも復旧できなかったときの動きは、初期化の方法で変わります（[同期と非同期の初期化](#同期と非同期の初期化)）。ここでは、`InitializeAsync()` で **復旧待ち** になったモデルの確認方法を説明します。復旧待ちのモデルは初期データを返し、保存・リセット・一括保存は復旧まで止まります。
+
+| 確認する API | 内容 |
+| --- | --- |
+| `GetState<T>().LoadStatus` | `RecoveryPending` なら復旧待ち |
+| `GetState<T>().PendingLoadError` | 読み込めなかった理由 |
+| `HasPendingLoadRecovery` | 復旧待ちのモデルが 1 つでもあれば `true` |
+
+`await SavenManager.RecoverPendingLoadsAsync()` を呼ぶと、「もう一度読み込む」「はじめから遊ぶ」を表示します。画面を表示できない場合は Task が失敗し、復旧待ちのセーブは保護されます。[標準ダイアログの設定](../dialogs/#使えるようにする) · [Recovery Dialog Mode の違い](../dialogs/#recovery-dialog-mode-の違い) · [ゲーム独自の画面を出す](../dialogs/#ゲーム独自の画面を出す)
+
+復旧で `Model` が差し替わると `GetState<T>().Reloaded` が呼ばれます。モデルを保持している画面は、ここで取得し直してください。
 
 ## 初期化の完了を待つ
 
@@ -471,9 +473,24 @@ await SavenManager.RecoverPendingLoadsAsync();
 <details>
 <summary>サンプルコードを見る（ロード画面を表示したままゲームシーンに移る）</summary>
 
-1. [クイックスタート](../#クイックスタート)の `PlayerProgress` を用意し、ビルドのシーンリストに `Loading`、`Game` の順に追加します。`Game` からは `SaveExample` や、先ほどの例の `SaveStartup` と `LevelDisplay` を外します。
-2. `Loading` シーンのルートに空の GameObject を作り、次の `LoadObject.cs` をアタッチします。子にロード画面用の Canvas を置き、**Render Mode** を **Screen Space - Overlay** にします。
-3. [標準の復旧ダイアログ](../dialogs/#使えるようにする)の手順で **Dialog Presenter** を設定します。この例では `RecoverPendingLoadsAsync()` ですべての復旧が終わるまで待ってから、ゲームシーンに進みます。ロード画面がダイアログの表示や操作を妨げないようにしてください。
+1. [クイックスタート](../#クイックスタート)の `PlayerProgress` を用意し、**File → Build Profiles → Scene List** に `Loading`、`Game` の順に追加します。`Game` からは `SaveExample` や、先ほどの例の `SaveStartup` と `LevelDisplay` を外します。
+2. 保存する型の登録を 1 か所にまとめるため、次の `GameSaves.cs` を作ります。後で説明する [直接 Play](#editor-でゲームシーンから直接-play-する) でも同じ登録を使います。
+
+```csharp
+using Saven;
+
+public static class GameSaves
+{
+    // 保存する型はここにまとめて登録する
+    public static void Register()
+    {
+        SavenManager.Register<PlayerProgress>("progress.dat");
+    }
+}
+```
+
+3. `Loading` シーンのルートに空の GameObject を作り、次の `LoadObject.cs` をアタッチします。子にロード画面用の Canvas を置き、**Render Mode** を **Screen Space - Overlay** にします。
+4. [標準の復旧ダイアログ](../dialogs/#使えるようにする)の手順で **Dialog Presenter** を設定します。この例では `RecoverPendingLoadsAsync()` ですべての復旧が終わるまで待ってから、ゲームシーンに進みます。ロード画面がダイアログの表示や操作を妨げないようにしてください。
 
 ```csharp
 using Saven;
@@ -483,11 +500,6 @@ using UnityEngine.SceneManagement;
 public sealed class LoadObject : MonoBehaviour
 {
     [SerializeField] bool unloadUnusedAssets = false;
-
-    static void RegisterSaves()
-    {
-        SavenManager.Register<PlayerProgress>("progress.dat");
-    }
 
     void Awake()
     {
@@ -499,7 +511,7 @@ public sealed class LoadObject : MonoBehaviour
         // 最初にロード画面を表示する
         await Awaitable.NextFrameAsync();
 
-        RegisterSaves();
+        GameSaves.Register();
         await SavenManager.InitializeAsync();
         await SavenManager.RecoverPendingLoadsAsync();
 
@@ -539,44 +551,56 @@ public sealed class GameLevelDisplay : MonoBehaviour
 
 起動シーンを用意すると、ゲーム側のコードはシンプルになります。ただし、このまま `Game` を開いて Play すると、`Loading` で行うはずの初期化が抜けてしまいます。
 
-毎回 `Loading` を開き直さずに済むように、**Editor で `Loading` 以外から Play したときだけ、同期版の `Initialize()` で読み込みを済ませます**。同期版は読み込みが終わるまで次に進まないので、先ほどの `GameLevelDisplay` をそのまま使えます。
+毎回 `Loading` を開き直さずに済むように、**Editor で `Loading` を通らずに Play したときだけ、同期版の `Initialize()` で読み込みを済ませます**。読み込みは、ゲームシーンのどのスクリプトよりも先に実行される `Awake()` で行います。同期版は読み込みが終わるまで次に進まないので、先ほどの `GameLevelDisplay` をそのまま使えます。
 
-1. 上の「サンプルコードを見る」を開き、`LoadObject.cs` を用意します。
-2. `LoadObject` クラスの中に、次のコードを追加します。`RegisterSaves()` の下、`Awake()` の前に貼り付けてください。`Game` に `LoadObject` を追加する必要はありません。
+1. 上の「サンプルコードを見る」を開き、`GameSaves.cs` を用意します。
+2. 次の `SaveInitializer.cs` を作ります。
+3. `Game` のルートに空の GameObject を作り、`SaveInitializer` をアタッチします。ゲームシーンが複数ある場合は Prefab にして、`Loading` 以外の各シーンに置きます。
 
 ```csharp
-#if UNITY_EDITOR
-[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-static void InitializeForDirectPlay()
-{
-    // 起動シーンから Play したときは、通常の起動処理に任せる
-    if (SceneManager.GetActiveScene().name == "Loading")
-        return;
+using Saven;
+using UnityEngine;
 
-    RegisterSaves();
-    SavenManager.Initialize();
-}
+// ほかのスクリプトより先に Awake() を実行する（DI のコンテナより先にも実行される値）
+[DefaultExecutionOrder(-1_000_000_100)]
+public sealed class SaveInitializer : MonoBehaviour
+{
+    void Awake()
+    {
+#if UNITY_EDITOR
+        // Loading を通らずに Play したときだけ、同期で読み込む
+        if (!SavenManager.IsInitialized)
+        {
+            GameSaves.Register();
+            SavenManager.Initialize();
+        }
 #endif
+    }
+}
 ```
 
-3. `Game` だけを開いて Play し、Console に保存済みのレベル（初回は 1）が表示されることを確認します。シーン名を変えた場合は、上の `"Loading"` と `LoadSceneAsync("Game", ...)` を合わせて変更してください。ゲームシーンが複数あっても、`Loading` 以外から Play すればこのコードが動きます。
+4. `Game` だけを開いて Play し、Console に保存済みのレベル（初回は 1）が表示されることを確認します。
 
-`#if UNITY_EDITOR` で囲んだ部分はビルドに含まれません。[`BeforeSceneLoad`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/RuntimeInitializeLoadType.BeforeSceneLoad.html) で Play 開始時に一度だけ、最初のシーンの `Awake()` より先に実行します。どちらの経路でも同じ `RegisterSaves()` を使うので、保存する型を追加するときは 1 か所だけ変更します。
+- **実行順**: `DefaultExecutionOrder` で、`Game` にあるほかのスクリプトの `Awake()` より先に実行します。そのため、`Awake()` からセーブデータを使えます。
+- **`Loading` から Play したとき**: 初期化は済んでいる（`IsInitialized` が `true`）ので、何もしません。
+- **ビルド**: `#if UNITY_EDITOR` の中はビルドに含まれないため、何もしません。ビルドは常に `Loading` から始まります。
+- **置き忘れ**: `SaveInitializer` を置き忘れたシーンを直接 Play すると、セーブデータを使う箇所で例外が出るので、すぐに気づけます。
+- **登録**: どちらの経路でも同じ `GameSaves.Register()` を使うので、保存する型を追加するときは 1 か所だけ変更します。
 
 | 確認したいこと | Play を始めるシーン |
 | --- | --- |
 | レベル表示やキャラクターの動き | `Game` から直接 Play |
 | 復旧ダイアログ、クラウドからの復元、シーン遷移 | `Loading` から Play |
 
-直接 Play では、バックアップからも復旧できないとエラーを記録し、元データを保護して初期データで開始します。復旧ダイアログやクラウド復元を試すときは、**最初から `Loading` を開いて** Play してください。 [非同期の Importer](../importer/) を使う場合も `Loading` から再生します。
+直接 Play は同期の `Initialize()` なので、セーブを復旧できないと確認なしで初期データから始めます。復旧ダイアログやクラウド復元を試すときは、**最初から `Loading` を開いて** Play してください。[非同期の Importer](../importer/) を使う場合も `Loading` から再生します。
 
 <details>
 <summary>オプション: すべてのシーンに AppBootstrapper を置く</summary>
 
-ゲーム全体で一度だけ必要な初期化（Saven や共有プラグインなど）を、各シーンに置く `AppBootstrapper` にまとめる方法です。起動シーンの処理と直接 Play の処理を 1 つのコンポーネントで扱えます。この方法を使う場合、`LoadObject` と上の `InitializeForDirectPlay()` は不要です。
+ゲーム全体で一度だけ必要な初期化（Saven や共有プラグインなど）を、各シーンに置く `AppBootstrapper` にまとめる方法です。起動シーンの処理と直接 Play の処理を 1 つのコンポーネントで扱えます。この方法を使う場合、`LoadObject` と `SaveInitializer` は不要です。
 
 1. 空の GameObject に次の `AppBootstrapper.cs` をアタッチして Prefab にします。ほかのコンポーネントは同じ GameObject に置かないでください。
-2. ビルドのシーンリストにあるすべてのシーンのルートに Prefab を置き、`Loading` のインスタンスだけ **Is Boot Scene** をオンにします。
+2. **File → Build Profiles → Scene List** にあるすべてのシーンのルートに Prefab を置き、`Loading` のインスタンスだけ **Is Boot Scene** をオンにします。
 
 - **`Loading`**: セーブを非同期で読み込み、復旧を待ってから `Game` を読み込みます。
 - **それ以外のシーン**: `Loading` を通っていれば、何もせずに削除されます。Editor で直接 Play したときだけ、同期で読み込みます。
@@ -647,19 +671,13 @@ public sealed class AppBootstrapper : MonoBehaviour
 }
 ```
 
-- **実行順**: `Game` のスクリプトが `Awake()` でセーブデータを使うため、`AppBootstrapper` の `Awake()` はそれより先に実行する必要があります。`BeforeSceneLoad` を使う上の方法と違い、`DefaultExecutionOrder` で順番を保証します。
+- **実行順**: `Game` のスクリプトが `Awake()` でセーブデータを使うため、`AppBootstrapper` の `Awake()` はそれより先に実行する必要があります。`SaveInitializer` と同じく、`DefaultExecutionOrder` で順番を保証します。
 - **置き忘れ**: `AppBootstrapper` を置き忘れたシーンを Editor から直接 Play すると、セーブデータを使う箇所で例外が出るので、すぐに気づけます。ビルドは常に `Loading` から始まるため、置き忘れても動作は変わりません。
 - **シーン名**: 起動シーンかどうかをシーン名ではなく **Is Boot Scene** で判定するので、シーンを増やしてもコードを変更する必要はありません。
 
 DI と組み合わせる場合は [DI 連携](../di/#appbootstrapper-を使う場合) を参照してください。
 
 </details>
-
-## 保存の流れ
-
-手動保存では、メインスレッドで保存する値を取り出し、通常はバックグラウンドでファイルに書き込みます。WebGL、再生していない Editor、Pause 時は同期で書き込みます。保存中の追加要求は前の書き込みが終わるまで待ち、待機中の要求を 1 回にまとめます。
-
-ファイルの差し替えや書き込み後の検証については [バックアップと検証の仕組み](../data-safety/) を参照してください。
 
 ## シリアライザの選び方
 

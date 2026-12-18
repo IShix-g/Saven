@@ -42,7 +42,7 @@ title: "設定と Release モード"
 | --- | --- | --- | --- |
 | Settings Mode | Development | Release にすると重要な設定をロック | [下記](#release-モード) |
 | Save Folder Name | `Saven` | `Application.persistentDataPath` 配下の保存フォルダー | |
-| Serializer | JSON | セーブの保存形式 | [シリアライザ](../serializers/) |
+| Serializer | JsonUtility | セーブの保存形式。追加パッケージなしで使えるため既定ですが、推奨ではありません | [シリアライザ](../serializers/) |
 | Editor Serializer Override | None | Editor だけ別の形式で保存 | [シリアライザ](../serializers/#editor-だけ別の形式で保存する) |
 | Encrypt Local Saves | オフ | iOS・Android でセーブを暗号化 | [暗号化](../encryption/) |
 | Verify After Save | オン | 保存後にファイルを検証 | [セーブを壊さない仕組み](../data-safety/) |
@@ -52,7 +52,7 @@ title: "設定と Release モード"
 | Pause Time On Save Failure | オン | 保存できないときにゲーム内時間を止める | [ダイアログ](../dialogs/#設定) |
 | Startup Space | 50 MB | 起動時に空き容量を案内する基準 | [ダイアログ](../dialogs/#設定) |
 | Show Startup Storage Warning | オン | 起動時に空き容量の不足を案内する | [表示条件](../save-recovery/#起動時の空き容量案内) |
-| Recovery Dialog Mode | Saven Default | 保存失敗時の画面を Saven が自動表示するか、ゲームが扱うか | [ダイアログ](../dialogs/) |
+| Recovery Dialog Mode | Saven Default | プレイ中の保存失敗の画面を Saven が自動表示するか、ゲームが扱うか | [ダイアログ](../dialogs/#recovery-dialog-mode-の違い) |
 | Dialog Presenter | UI Toolkit Prefab | ダイアログの表示方法 | [ダイアログ](../dialogs/) |
 
 コードから設定を読む場合は `SavenSettings.LoadFromResources()` を使います。アセットがなければ `null` を返します。
