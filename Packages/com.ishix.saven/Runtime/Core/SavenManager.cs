@@ -55,6 +55,11 @@ namespace Saven
         /// <summary>Raised once after a pause save attempt, with true if all models were saved.</summary>
         public static event Action<bool> PauseSaveCompleted;
 
+        /// <summary>Raised on the Unity main thread when neither save recovery dialog can be displayed in standard mode.</summary>
+        /// <remarks>Saven has restored any game time it paused. Pending progress and its write error remain available.
+        /// Call <see cref="RetryPendingStorageSavesAsync"/> to try writing the same data again.</remarks>
+        public static event Action<Exception> SaveRecoveryDialogFailed;
+
         /// <summary>True after initialization completes successfully. False before and during initialization,
         /// and after a failed initialization until a retry succeeds.</summary>
         /// <remarks>Does not wait for load recovery choices. Use <see cref="WhenInitializedAsync"/> to wait.</remarks>
@@ -99,6 +104,7 @@ namespace Saven
             s_saveOnPauseOverride = null;
             BeforePauseSave = null;
             PauseSaveCompleted = null;
+            SaveRecoveryDialogFailed = null;
         }
 
         static SavenService CreateRuntimeService() => new(() => IsStorageSaveBlocked
@@ -165,10 +171,11 @@ namespace Saven
         public static Task InitializeAsync() => InitializeCoreAsync(useAsync: true);
 
         /// <summary>Shows standard load recovery for the remaining saves and waits until they are all resolved.</summary>
-        /// <remarks>Call on the Unity main thread after initialization, in either recovery mode. A configured
-        /// Dialog Presenter is required, including when there are no pending saves. Concurrent calls share the
-        /// recovery task. Destroying the Saven lifecycle cancels the task.</remarks>
-        /// <exception cref="InvalidOperationException">Initialization or the Dialog Presenter is unavailable.</exception>
+        /// <remarks>Call on the Unity main thread after initialization. Standard mode tries a built-in dialog if
+        /// the configured dialog is unavailable. If both fail, the task faults and the pending data can still
+        /// be recovered by calling again. Game Managed mode requires a configured Dialog Presenter for this API.
+        /// Concurrent calls share the recovery task. Destroying the Saven lifecycle cancels the task.</remarks>
+        /// <exception cref="InvalidOperationException">Initialization is unavailable, or Game Managed mode has no Dialog Presenter.</exception>
         public static Task RecoverPendingLoadsAsync()
         {
             if (!s_initialization.Task.IsCompletedSuccessfully || s_lifecycle == null)
@@ -178,7 +185,7 @@ namespace Saven
         }
 
         /// <summary>Obsolete. Use <see cref="RecoverPendingLoadsAsync"/>, which behaves the same.</summary>
-        /// <exception cref="InvalidOperationException">Initialization or the Dialog Presenter is unavailable.</exception>
+        /// <exception cref="InvalidOperationException">Initialization is unavailable, or Game Managed mode has no Dialog Presenter.</exception>
         [Obsolete("Use SavenManager.RecoverPendingLoadsAsync() instead.")]
         public static Task RecoverAsync() => RecoverPendingLoadsAsync();
 
@@ -309,7 +316,14 @@ namespace Saven
                 if (Application.isPlaying && s_lifecycle == null)
                 {
                     s_lifecycle = SavenLifecycle.Create(saves, s_settings, () => SaveOnPause,
-                        () => BeforePauseSave?.Invoke(), succeeded => PauseSaveCompleted?.Invoke(succeeded));
+                        () => BeforePauseSave?.Invoke(), succeeded => PauseSaveCompleted?.Invoke(succeeded),
+                        error =>
+                        {
+                            if (SaveRecoveryDialogFailed is { } notify)
+                                notify(error);
+                            else
+                                Debug.LogException(error);
+                        });
                 }
             }
             catch (Exception error)

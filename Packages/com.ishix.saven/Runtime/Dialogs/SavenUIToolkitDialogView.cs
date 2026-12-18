@@ -25,8 +25,10 @@ namespace Saven
             var confirmButton = root?.Q<Button>("dialog-confirm");
             var cancelButton = root?.Q<Button>("dialog-cancel");
 
+            var showCancel = !string.IsNullOrEmpty(cancelButtonText);
             if (!isActiveAndEnabled || !document.isActiveAndEnabled || document.panelSettings == null ||
-                titleLabel == null || messageLabel == null || confirmButton == null || cancelButton == null)
+                root?.panel == null || titleLabel == null || messageLabel == null || confirmButton == null ||
+                cancelButton == null || !confirmButton.enabledInHierarchy || (showCancel && !cancelButton.enabledInHierarchy))
                 throw new InvalidOperationException("The Saven UI Toolkit dialog prefab must be active and have Panel Settings and all required UXML elements.");
 
             if (rightToLeft)
@@ -42,7 +44,6 @@ namespace Saven
             messageLabel.text = message;
             confirmButton.text = confirmButtonText;
             cancelButton.text = cancelButtonText;
-            var showCancel = !string.IsNullOrEmpty(cancelButtonText);
             cancelButton.style.display = showCancel ? DisplayStyle.Flex : DisplayStyle.None;
 
             var completion = _completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

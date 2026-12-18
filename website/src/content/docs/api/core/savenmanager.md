@@ -399,7 +399,7 @@ public static Task RecoverAsync()
 
  [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception)
 
-Initialization or the Dialog Presenter is unavailable.
+Initialization is unavailable, or Game Managed mode has no Dialog Presenter.
 
 ### <a id="Saven_SavenManager_RecoverLoadAsync__1_Saven_SavenLoadRecoveryAction_"></a> RecoverLoadAsync<T\>\(SavenLoadRecoveryAction\)
 
@@ -437,15 +437,16 @@ public static Task RecoverPendingLoadsAsync()
 
 #### Remarks
 
-Call on the Unity main thread after initialization, in either recovery mode. A configured
-    Dialog Presenter is required, including when there are no pending saves. Concurrent calls share the
-    recovery task. Destroying the Saven lifecycle cancels the task.
+Call on the Unity main thread after initialization. Standard mode tries a built-in dialog if
+    the configured dialog is unavailable. If both fail, the task faults and the pending data can still
+    be recovered by calling again. Game Managed mode requires a configured Dialog Presenter for this API.
+    Concurrent calls share the recovery task. Destroying the Saven lifecycle cancels the task.
 
 #### Exceptions
 
  [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception)
 
-Initialization or the Dialog Presenter is unavailable.
+Initialization is unavailable, or Game Managed mode has no Dialog Presenter.
 
 ### <a id="Saven_SavenManager_Register__1_System_String_System_Int32_"></a> Register<T\>\(string, int\)
 
@@ -928,4 +929,21 @@ public static event Action<Type, bool> SaveCompleted
 #### Event Type
 
  [Action](https://learn.microsoft.com/dotnet/api/system.action\-2)<[Type](https://learn.microsoft.com/dotnet/api/system.type), [bool](https://learn.microsoft.com/dotnet/api/system.boolean)\>
+
+### <a id="Saven_SavenManager_SaveRecoveryDialogFailed"></a> SaveRecoveryDialogFailed
+
+Raised on the Unity main thread when neither save recovery dialog can be displayed in standard mode.
+
+```csharp
+public static event Action<Exception> SaveRecoveryDialogFailed
+```
+
+#### Event Type
+
+ [Action](https://learn.microsoft.com/dotnet/api/system.action\-1)<[Exception](https://learn.microsoft.com/dotnet/api/system.exception)\>
+
+#### Remarks
+
+Saven has restored any game time it paused. Pending progress and its write error remain available.
+    Call [`SavenManager.RetryPendingStorageSavesAsync`](../../core/savenmanager/#Saven_SavenManager_RetryPendingStorageSavesAsync) to try writing the same data again.
 

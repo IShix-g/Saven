@@ -28,7 +28,7 @@ Check that **VContainer** appears under **In Project** in Package Manager. Saven
 
 Open **Window → Saven → Settings → Dialogs**. The default **Dialog Presenter** is **UI Toolkit Prefab**. Check that both **Prefab** and **Dialog Texts** have assets assigned.
 
-Without a **Dialog Presenter**, the game stays in `Loading` even when there’s nothing to recover. If the Console shows `Select a Dialog Presenter`, check the [dialog settings](../dialogs/#enabling-dialogs).
+In **Saven Default**, the built-in recovery dialog is available if the configured dialog cannot be shown. See the [dialog settings](../dialogs/#enabling-dialogs).
 
 ### Create Game and Loading
 
