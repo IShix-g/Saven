@@ -15,7 +15,7 @@ If you created settings with **Create Settings**, **UI Toolkit Prefab** is alrea
 
 If backup recovery fails, synchronous `Initialize()` preserves the unreadable save and tries to save fresh defaults without prompting the player.
 
-For the standard recovery dialog, call `await SavenManager.InitializeAsync()` followed by `await SavenManager.RecoverPendingLoadsAsync()`. Both **Saven Default** and **Game Managed** require a Dialog Presenter for this call.
+For the standard recovery dialog, call `await SavenManager.InitializeAsync()` followed by `await SavenManager.RecoverPendingLoadsAsync()`. **Saven Default** tries the built-in recovery dialog if the configured one cannot be shown. **Game Managed** requires a Dialog Presenter for this call.
 
 In the [example settings window](../settings/#settings-window), **UI Toolkit Prefab** is selected under **Dialogs** at the bottom. To just try the display, use [Dialog Test](#checking-the-display).
 
@@ -39,7 +39,7 @@ In the [example settings window](../settings/#settings-window), **UI Toolkit Pre
 
 With `InitializeAsync()`, unresolved models expose defaults with `RecoveryPending` status. Saving, resetting, and batch saves remain blocked until recovery completes.
 
-Call `await SavenManager.RecoverPendingLoadsAsync()` on the main thread after initialization. It completes immediately if nothing is waiting for recovery; otherwise it waits until everything is resolved. Calling it more than once waits for the same operation in progress. If no presenter is set, it throws `InvalidOperationException` whether or not anything is waiting for recovery. `RecoverAsync()` from 1.0.0 is the obsolete name for the same method. [Restoring from the cloud first](../cloud-save/#restoring-saves-that-failed-to-load)
+Call `await SavenManager.RecoverPendingLoadsAsync()` on the main thread after initialization. It completes immediately if nothing is waiting for recovery; otherwise it waits until everything is resolved. Calling it more than once waits for the same operation in progress. In **Saven Default**, if both dialogs fail, the task faults and the save stays protected. Resolve the display problem and call the method again. In **Game Managed**, calling this method without a presenter throws `InvalidOperationException`. `RecoverAsync()` from 1.0.0 is the obsolete name for the same method. [Restoring from the cloud first](../cloud-save/#restoring-saves-that-failed-to-load)
 
 - **Load again** — Retries loading on the spot. While it fails and recovery is still pending, it waits for the next choice.
 - **Start over** — Moves the original files to `CorruptSaves/<ID>/` and then creates a new save with initial data. As a result, `GetState<T>().LoadStatus` becomes `DefaultedAfterInvalidData`.
@@ -58,7 +58,7 @@ Progress that couldn't be saved is kept in memory, and by default in-game time s
 - **When storage is full**: Freeing up storage without closing the app and returning to it retries automatically.
 - **Continue without saving**: Available after one failed retry. Play resumes, and the next save writes the latest progress.
 
-While `SavenManager.IsStorageSaveBlocked` is `true`, stop input and processing that aren't affected by time in your game. If the app quits before a save succeeds, the unsaved progress is lost.
+While displaying a storage recovery screen, stop gameplay input and processing that aren't affected by time. If neither recovery dialog can be shown in **Saven Default**, Saven restores the game time it paused and raises `SavenManager.SaveRecoveryDialogFailed`. The pending write and `PendingStorageSaveError` are retained. Use `RetryPendingStorageSavesAsync()` to retry from your game. If the app quits before a save succeeds, the unsaved progress is lost.
 
 When the normal save location can't be written for reasons other than low storage, such as file permission errors, Saven first tries to fall back to `Recovery/`. If the fallback succeeds, no dialog is shown. [How Saven protects saves](../data-safety/)
 

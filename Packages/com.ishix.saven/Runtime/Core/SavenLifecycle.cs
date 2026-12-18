@@ -14,6 +14,9 @@ namespace Saven
         Func<bool> _getSaveOnPause;
         Action _beforePauseSave;
         Action<bool> _pauseSaveCompleted;
+        Action<Exception> _saveRecoveryDialogFailed;
+
+        internal Func<SavenRecoveryDialogFallback> LoadRecoveryDialogFallback { get; set; } = SavenRecoveryDialogFallback.Load;
 
         readonly CancellationTokenSource _loadRecoveryCancellation = new();
         LoadRecovery _loadRecovery;
@@ -29,7 +32,7 @@ namespace Saven
 
         internal Task RecoverPendingLoadsAsync(SavenSettings settings)
         {
-            if (settings.DialogPresenter is not { } presenter)
+            if (settings != null && settings.UsesGameManagedRecovery && settings.DialogPresenter == null)
                 throw new InvalidOperationException("Select a Dialog Presenter in Saven Settings before calling SavenManager.RecoverPendingLoadsAsync().");
             if (_saves == null)
                 throw new InvalidOperationException("Initialize SavenManager before starting standard load recovery.");
@@ -41,7 +44,7 @@ namespace Saven
 
             // Publish the shared task before calling the presenter, which may call back into Saven.
             var recovery = _loadRecovery = new LoadRecovery();
-            _ = ShowLoadRecoveryAsync(settings, presenter, recovery);
+            _ = ShowLoadRecoveryAsync(settings, recovery);
             return recovery.Completion.Task;
         }
 
@@ -103,7 +106,7 @@ namespace Saven
         }
 
         internal static SavenLifecycle Create(SavenService saves, SavenSettings settings, Func<bool> getSaveOnPause,
-            Action beforePauseSave, Action<bool> pauseSaveCompleted)
+            Action beforePauseSave, Action<bool> pauseSaveCompleted, Action<Exception> saveRecoveryDialogFailed)
         {
             var host = new GameObject(nameof(SavenLifecycle));
             // Supply the runtime dependencies before Unity calls Awake.
@@ -115,6 +118,7 @@ namespace Saven
             lifecycle._getSaveOnPause = getSaveOnPause;
             lifecycle._beforePauseSave = beforePauseSave;
             lifecycle._pauseSaveCompleted = pauseSaveCompleted;
+            lifecycle._saveRecoveryDialogFailed = saveRecoveryDialogFailed;
             host.SetActive(true);
             return lifecycle;
         }
@@ -219,8 +223,7 @@ namespace Saven
                 SaveFromLifecycle(SavenSaveTrigger.AutoSave);
         }
 
-        async Task ShowLoadRecoveryAsync(SavenSettings settings, ISavenDialogPresenter presenter,
-            LoadRecovery recovery)
+        async Task ShowLoadRecoveryAsync(SavenSettings settings, LoadRecovery recovery)
         {
             var token = recovery.DialogCancellation.Token;
             try
@@ -245,13 +248,56 @@ namespace Saven
             {
                 try
                 {
-                    return await settings.ResolveDialogTexts(Application.systemLanguage).ConfirmRecoveryAsync(presenter, token);
+                    if (settings != null && settings.UsesGameManagedRecovery)
+                        return await settings.ResolveDialogTexts(Application.systemLanguage)
+                            .ConfirmRecoveryAsync(settings.DialogPresenter, token);
+
+                    return await ConfirmWithFallbackAsync(settings, ShowAsync, token);
                 }
                 catch
                 {
                     // The presenter can fail after an external recovery, before the next Update observes it.
                     CompleteResolvedLoadRecovery(recovery);
                     throw;
+                }
+            }
+
+            Task<bool> ShowAsync(SavenDialogTexts.Translation texts, ISavenDialogPresenter presenter)
+            {
+                CompleteResolvedLoadRecovery(recovery);
+                token.ThrowIfCancellationRequested();
+                return texts.ConfirmRecoveryAsync(presenter, token);
+            }
+        }
+
+        async Task<bool> ConfirmWithFallbackAsync(SavenSettings settings,
+            Func<SavenDialogTexts.Translation, ISavenDialogPresenter, Task<bool>> confirm, CancellationToken token)
+        {
+            var language = Application.systemLanguage;
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                if (settings == null || settings.DialogPresenter is not { } presenter)
+                    throw new InvalidOperationException("Select a Dialog Presenter in Saven Settings before showing recovery.");
+
+                return await confirm(settings.ResolveDialogTexts(language), presenter);
+            }
+            catch (Exception primaryError)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    var fallback = LoadRecoveryDialogFallback();
+                    if (fallback == null)
+                        throw new InvalidOperationException("Saven's built-in recovery dialog asset is missing.");
+
+                    var presenter = fallback.CreatePresenter();
+                    return await confirm(fallback.ResolveTexts(language, presenter), presenter);
+                }
+                catch (Exception fallbackError)
+                {
+                    token.ThrowIfCancellationRequested();
+                    throw new AggregateException("Saven could not show either recovery dialog.", primaryError, fallbackError);
                 }
             }
         }
@@ -282,7 +328,7 @@ namespace Saven
             }
         }
 
-        void OnApplicationPause(bool paused)
+        internal void OnApplicationPause(bool paused)
         {
             if (_paused == paused || _saves == null)
                 return;
@@ -450,6 +496,11 @@ namespace Saven
             _showStoragePrompt = false;
             _retryFailed = false;
             _elapsed = 0;
+            RestoreTimeScale();
+        }
+
+        void RestoreTimeScale()
+        {
             if (_previousTimeScale is { } previousTimeScale)
             {
                 Time.timeScale = previousTimeScale;
@@ -473,40 +524,55 @@ namespace Saven
                 StartStorageRetry();
             }
             else if (_storagePrompt is not { IsCompleted: false } && _showStoragePrompt &&
-                _settings != null && !_settings.UsesGameManagedRecovery && _settings.DialogPresenter is { } presenter)
+                (_settings == null || !_settings.UsesGameManagedRecovery))
             {
                 _showStoragePrompt = false;
-                _storagePrompt = ShowStoragePromptAsync(presenter);
+                _storagePrompt = ShowStoragePromptAsync();
             }
         }
 
-        async Task ShowStoragePromptAsync(ISavenDialogPresenter presenter)
+        async Task ShowStoragePromptAsync()
         {
             using var cancellation = new CancellationTokenSource();
             _storageDialogCancellation = cancellation;
-            var answered = false;
             var confirmed = false;
             var offerContinuation = _retryFailed;
+            var needsFreeSpace = _saves.GetPendingStorageSaveError() is SavenStorageFullException;
+            Exception displayError = null;
             try
             {
-                confirmed = await _settings.ResolveDialogTexts(Application.systemLanguage).ConfirmSaveFailureAsync(presenter,
-                    _saves.GetPendingStorageSaveError() is SavenStorageFullException, offerContinuation, cancellation.Token);
-                answered = true;
+                confirmed = await ConfirmWithFallbackAsync(_settings, (texts, presenter) =>
+                    texts.ConfirmSaveFailureAsync(presenter, needsFreeSpace, offerContinuation, cancellation.Token),
+                    cancellation.Token);
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             {
             }
             catch (Exception error)
             {
-                Debug.LogException(error, this);
+                displayError = error;
             }
             finally
             {
                 _storageDialogCancellation = null;
             }
 
-            if (!answered || cancellation.IsCancellationRequested || _paused || !_storageBlocked)
+            if (cancellation.IsCancellationRequested || _paused || !_storageBlocked || !_saves.HasPendingStorageSave())
                 return;
+
+            if (displayError != null)
+            {
+                RestoreTimeScale();
+                try
+                {
+                    _saveRecoveryDialogFailed(displayError);
+                }
+                catch (Exception subscriberError)
+                {
+                    Debug.LogException(subscriberError, this);
+                }
+                return;
+            }
 
             _showStoragePrompt = true;
             if (offerContinuation && confirmed)

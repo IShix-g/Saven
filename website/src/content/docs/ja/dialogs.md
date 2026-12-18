@@ -15,7 +15,7 @@ title: "保存できないときのダイアログ"
 
 同期の `Initialize()` は、バックアップからも復旧できなかったセーブを退避し、プレイヤーへの確認なしで初期データの保存を試みます。
 
-標準の復旧ダイアログを使う場合は、`await SavenManager.InitializeAsync()` の後に `await SavenManager.RecoverPendingLoadsAsync()` を呼びます。**Saven Default** と **Game Managed** のどちらでも Dialog Presenter が必要です。
+標準の復旧ダイアログを使う場合は、`await SavenManager.InitializeAsync()` の後に `await SavenManager.RecoverPendingLoadsAsync()` を呼びます。**Saven Default** では設定済みの画面を表示できないとき、同梱の復旧画面を試します。**Game Managed** でこのメソッドを呼ぶ場合は Dialog Presenter が必要です。
 
 [設定画面の例](../settings/#設定画面) では下部の **Dialogs** に **UI Toolkit Prefab** を選んでいます。表示だけを試すには [Dialog Test](#表示を確認する) を使います。
 
@@ -39,7 +39,7 @@ title: "保存できないときのダイアログ"
 
 非同期の `InitializeAsync()` で復旧できなかったモデルは、初期データで `RecoveryPending` になります。解決するまで保存・リセット・一括保存は止まります。
 
-初期化後のメインスレッドで `await SavenManager.RecoverPendingLoadsAsync()` を呼んでください。復旧待ちがなければ即時に完了し、残っていればすべて解決するまで待ちます。複数回呼ぶと進行中の同じ処理を待ちます。Presenter が未設定なら、復旧待ちの有無にかかわらず `InvalidOperationException` が発生します。1.0.0 の `RecoverAsync()` は同じ動作の旧名で、非推奨です。[先にクラウドから復元する方法](../cloud-save/#読み込みに失敗したセーブを復元する)
+初期化後のメインスレッドで `await SavenManager.RecoverPendingLoadsAsync()` を呼んでください。復旧待ちがなければ即時に完了し、残っていればすべて解決するまで待ちます。複数回呼ぶと進行中の同じ処理を待ちます。**Saven Default** で両方の画面を表示できない場合は、Task が失敗し、復旧待ちのセーブは保護されます。表示の問題を解消して再度呼び出せます。**Game Managed** で Presenter が未設定の場合は `InvalidOperationException` が発生します。1.0.0 の `RecoverAsync()` は同じ動作の旧名で、非推奨です。[先にクラウドから復元する方法](../cloud-save/#読み込みに失敗したセーブを復元する)
 
 - **もう一度読み込む** — その場で読み込みをやり直します。失敗して復旧待ちが続く間は、次の選択を待ちます。
 - **はじめから遊ぶ** — 元のファイルを `CorruptSaves/<ID>/` に移してから、初期データで新しいセーブを作ります。結果は `GetState<T>().LoadStatus` が `DefaultedAfterInvalidData` になります。
@@ -50,6 +50,8 @@ title: "保存できないときのダイアログ"
 
 保存できなかった進行はメモリに保持され、既定ではゲーム内時間が止まります（`Time.timeScale = 0`）。
 
+**Saven Default** で両方の復旧画面を表示できない場合は、Saven が停止したゲーム内時間を元に戻し、`SavenManager.SaveRecoveryDialogFailed` を通知します。未保存データと `PendingStorageSaveError` は保持されます。ゲーム側から `RetryPendingStorageSavesAsync()` で再試行できます。
+
 ![容量不足のダイアログ](../../../assets/images/dialog-storage-full.webp)
 
 *画像は再試行にも失敗した後の画面です。最初は「Save again」だけが表示され、再試行に失敗すると「Continue without saving」が加わります。*
@@ -58,7 +60,7 @@ title: "保存できないときのダイアログ"
 - **容量不足の場合**：アプリを閉じずに容量を空けて戻るだけで、自動で再試行します。
 - **セーブせずに続ける**：再試行に一度失敗すると選べます。プレイを再開し、次の保存で最新の進行を書き込みます。
 
-時間の影響を受けない入力や処理は、`SavenManager.IsStorageSaveBlocked` が `true` の間、ゲーム側で止めてください。保存に成功する前にアプリが終了すると、未保存の進行は失われます。
+復旧画面を表示している間は、時間の影響を受けないゲーム操作や処理をゲーム側で止めてください。保存に成功する前にアプリが終了すると、未保存の進行は失われます。
 
 ファイルのアクセス権限のエラーなど、空き容量不足以外の理由で通常の保存先に書けなかった場合、Saven はまず `Recovery/` への退避を試みます。退避に成功した場合、ダイアログは出ません。[セーブを壊さない仕組み](../data-safety/)
 
