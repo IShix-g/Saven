@@ -11,6 +11,7 @@ Find the page to read from what you want to do or the problem you have.
 | --- | --- |
 | Save progress and settings separately | [Register multiple models](../getting-started/) · [Save all and completion callbacks](../getting-started/#saving-everything-at-once) |
 | Wait for initialization on a loading screen | [Sync or async](../getting-started/#sync-and-async-initialization) · [Wait from another script](../getting-started/#waiting-for-initialization-to-finish) |
+| Choose a startup setup for corrupted saves | [Compare the three setups](../save-protection/) · [Which progress can be recovered](../save-protection/#which-progress-can-be-recovered) |
 | Use the recovery dialog | [Single-scene games](../getting-started/#using-the-recovery-dialog-in-a-single-scene-game) · [With a startup scene](../getting-started/#waiting-for-recovery-in-a-startup-scene) · [Testing in the Editor](../getting-started/#playing-directly-from-a-game-scene-in-the-editor) |
 | Save at intervals or when the app pauses | [Auto-save settings and the before-save event](../auto-save/) |
 | Show the save count or time, or start over | [Save count and UTC time](../getting-started/#getting-the-save-count-and-save-time-in-utc) · [Reset](../getting-started/#checking-the-load-result-and-resetting) |
@@ -24,6 +25,7 @@ Find the page to read from what you want to do or the problem you have.
 | The game starts with initial values and can't save | Models waiting for recovery are not overwritten. [Checking load errors](../getting-started/#when-a-save-is-corrupted) |
 | Tell players about low storage or load failures | [Standard dialog settings](../dialogs/) · [Messages in 32 languages](../dialogs/#text-and-supported-languages) · [Your own game screens](../dialogs/#showing-your-own-game-screens) |
 | What happens if the app crashes while saving? | [Load and save flow diagrams](../save-recovery/) · [How verification and backups work](../data-safety/) |
+| Can lost or corrupted saves be recovered? | [Comparison by setup](../save-protection/#which-progress-can-be-recovered) · [What the cloud adds](../save-protection/#what-the-cloud-adds) |
 
 ## Setup, migration, and release details
 
