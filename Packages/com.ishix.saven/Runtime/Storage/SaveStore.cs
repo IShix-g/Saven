@@ -715,8 +715,18 @@ namespace Saven
                     {
                         if (alternateError != null)
                             ExceptionDispatchInfo.Capture(alternateError).Throw();
-                        if (recoverOrphanedTemporary && _recoveryStore?.HasStagedFile() == true)
-                            return _recoveryStore.Load(out data, out loadError, recoverOrphanedTemporary: true);
+                        if (recoverOrphanedTemporary && active == this && _recoveryStore != null)
+                        {
+                            var alternateStatus = _recoveryStore.Load(out data, out alternateError, recoverOrphanedTemporary: true);
+                            if (alternateError != null)
+                                ExceptionDispatchInfo.Capture(alternateError).Throw();
+                            if (data != null)
+                            {
+                                _file.LoadFailureBlockingSave = null;
+                                loadError = null;
+                                return alternateStatus;
+                            }
+                        }
                     }
 
                     var recoveredFromBackup = status == SavenLoadStatus.RecoveredFromBackup;

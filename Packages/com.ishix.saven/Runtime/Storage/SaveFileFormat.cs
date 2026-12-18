@@ -248,20 +248,22 @@ namespace Saven
 
         internal T Read<T>(Stream stream, out bool migrated, out long count) where T : class
         {
+            using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+            if (_editorJson)
+                return ReadEditorJson<T>(ReadRemaining(reader), out migrated, out count);
+
+            ((long Count, DateTime SavedUtc) Metadata, int Schema, byte[] Payload) file;
             try
             {
-                using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
-                if (_editorJson)
-                    return ReadEditorJson<T>(ReadRemaining(reader), out migrated, out count);
-
-                var (metadata, schema, payload) = ReadBinaryFile<T>(reader, requireSupportedSchema: true);
-                count = metadata.Count;
-                return DeserializePayload<T>(schema, payload, _serializer, editorJson: false, out migrated);
+                file = ReadBinaryFile<T>(reader, requireSupportedSchema: true);
             }
             catch (EndOfStreamException ex)
             {
                 throw new InvalidDataException("The save file is incomplete.", ex);
             }
+
+            count = file.Metadata.Count;
+            return DeserializePayload<T>(file.Schema, file.Payload, _serializer, editorJson: false, out migrated);
         }
 
         ((long Count, DateTime SavedUtc) Metadata, int Schema, byte[] Payload) ReadBinaryFile<T>(
@@ -653,8 +655,12 @@ namespace Saven
 
             var length = reader.ReadInt32();
             var stream = reader.BaseStream;
-            if (length <= 0 || stream.Length - stream.Position != _hashLength + (long)length)
+            var remaining = stream.Length - stream.Position;
+            var expectedLength = _hashLength + (long)length;
+            if (length <= 0 || remaining > expectedLength)
                 throw new InvalidDataException("Invalid save payload length.");
+            if (remaining < expectedLength)
+                throw new EndOfStreamException();
             var hash = reader.ReadBytes(_hashLength);
             var payload = reader.ReadBytes(length);
             if (payload.Length != length || !ComputeHash(payload).AsSpan().SequenceEqual(hash))
