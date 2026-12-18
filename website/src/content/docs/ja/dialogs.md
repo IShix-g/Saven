@@ -4,20 +4,31 @@ title: "保存できないときのダイアログ"
 
 セーブを読めない・書けないときに、Saven がプレイヤーへ案内を表示し、選んだ操作で復旧します。流れは [読み込み・保存フロー（図解）](../save-recovery/) にまとめています。
 
-起動方式の選び方と保存失敗時の動作は、[セーブデータの保護レベルと復旧方法](../save-protection/)を参照してください。
+起動方式の選び方と保存失敗時の動作は、[セーブデータの保護レベルと復旧方法](../save-protection/)を参照してください。わからない用語は [用語](../guides/#用語) を参照してください。
 
 ## 使えるようにする
 
 **Create Settings** で新規作成した場合は **UI Toolkit Prefab** が設定済みです。既存プロジェクトで表示されない場合は、次の項目を確認してください。
 
 1. **Window → Saven → Settings → Dialogs** を開きます。
-2. 保存に失敗したときも Saven の画面を自動表示する場合は、**Recovery Dialog Mode** を **Saven Default**（既定）にします。
+2. プレイ中に保存できなかったとき Saven の画面を自動表示する場合は、**Recovery Dialog Mode** を **Saven Default**（既定）にします。違いは [Recovery Dialog Mode の違い](#recovery-dialog-mode-の違い) を参照してください。
 3. **Dialog Presenter** で **Canvas Prefab** か **UI Toolkit Prefab** を選びます。
 4. **Prefab** と **Dialog Texts** にアセットが入っていることを確認します。標準の文言は **DefaultDialogTexts** です。
 
-同期の `Initialize()` は、バックアップからも復旧できなかったセーブを退避し、プレイヤーへの確認なしで初期データの保存を試みます。
+起動時の復旧ダイアログは、設定だけでは表示されません。`await SavenManager.InitializeAsync()` の後に `await SavenManager.RecoverPendingLoadsAsync()` を呼んだときに表示されます。同期の `Initialize()` ではダイアログを出さずに初期データで始めます（[同期と非同期の初期化](../getting-started/#同期と非同期の初期化)）。
 
-標準の復旧ダイアログを使う場合は、`await SavenManager.InitializeAsync()` の後に `await SavenManager.RecoverPendingLoadsAsync()` を呼びます。**Saven Default** では設定済みの画面を表示できないとき、同梱の復旧画面を試します。**Game Managed** でこのメソッドを呼ぶ場合は Dialog Presenter が必要です。
+### Recovery Dialog Mode の違い
+
+**Recovery Dialog Mode** が決めるのは、主に **プレイ中に保存できなかったとき** の画面を誰が出すかです。起動時に読み込めなかったときの復旧画面は、どちらのモードでもゲームが `RecoverPendingLoadsAsync()` を呼んだときだけ表示されます。
+
+| 場面 | Saven Default（既定） | Game Managed |
+| --- | --- | --- |
+| プレイ中に保存できなかった | Saven が **Dialog Presenter** の画面を自動表示 | Saven は画面を出しません。ゲームが [独自の画面](#ゲーム独自の画面を出す) を出します |
+| 起動時に読み込めず `RecoverPendingLoadsAsync()` を呼んだ | **Dialog Presenter** の画面を表示。表示できなければ同梱の画面を試します | **Dialog Presenter** の画面を表示。未設定だと、復旧待ちがなくても `InvalidOperationException` |
+| 起動時の復旧を独自画面で行う | `RecoverLoadAsync<T>()` を使えます | `RecoverLoadAsync<T>()` または `InitializeAsyncWithRecovery()` を使えます |
+| 起動時の空き容量案内 | **Show Startup Storage Warning** で別に設定します | 同左 |
+
+**Game Managed** で起動時の復旧も独自画面で行う場合は、`RecoverPendingLoadsAsync()` を呼ばず、[ゲーム独自の画面](#ゲーム独自の画面を出す) の手順で選択を渡してください。
 
 [設定画面の例](../settings/#設定画面) では下部の **Dialogs** に **UI Toolkit Prefab** を選んでいます。表示だけを試すには [Dialog Test](#表示を確認する) を使います。
 
@@ -41,7 +52,7 @@ title: "保存できないときのダイアログ"
 
 非同期の `InitializeAsync()` で復旧できなかったモデルは、初期データで `RecoveryPending` になります。解決するまで保存・リセット・一括保存は止まります。
 
-初期化後のメインスレッドで `await SavenManager.RecoverPendingLoadsAsync()` を呼んでください。復旧待ちがなければ即時に完了し、残っていればすべて解決するまで待ちます。複数回呼ぶと進行中の同じ処理を待ちます。**Saven Default** で両方の画面を表示できない場合は、Task が失敗し、復旧待ちのセーブは保護されます。表示の問題を解消して再度呼び出せます。**Game Managed** で Presenter が未設定の場合は `InvalidOperationException` が発生します。1.0.0 の `RecoverAsync()` は同じ動作の旧名で、非推奨です。[先にクラウドから復元する方法](../cloud-save/#読み込みに失敗したセーブを復元する)
+初期化後のメインスレッドで `await SavenManager.RecoverPendingLoadsAsync()` を呼んでください。復旧待ちがなければ即時に完了し、残っていればすべて解決するまで待ちます。複数回呼ぶと進行中の同じ処理を待ちます。画面を表示できない場合は Task が失敗し、復旧待ちのセーブは保護されます（**Saven Default** では同梱の画面も試した後）。表示の問題を解消して再度呼び出せます。モードごとの違いは [Recovery Dialog Mode の違い](#recovery-dialog-mode-の違い) を参照してください。1.0.0 の `RecoverAsync()` は同じ動作の旧名で、非推奨です。[先にクラウドから復元する方法](../cloud-save/#読み込みに失敗したセーブを復元する)
 
 - **もう一度読み込む** — その場で読み込みをやり直します。失敗して復旧待ちが続く間は、次の選択を待ちます。
 - **はじめから遊ぶ** — 元のファイルを `CorruptSaves/<ID>/` に移してから、初期データで新しいセーブを作ります。結果は `GetState<T>().LoadStatus` が `DefaultedAfterInvalidData` になります。
@@ -70,7 +81,7 @@ title: "保存できないときのダイアログ"
 
 | 設定 | 初期値 | 内容 |
 | --- | --- | --- |
-| Dialogs → Recovery Dialog Mode | Saven Default | 保存失敗時の画面を Saven が自動表示するか、ゲームが扱うか |
+| Dialogs → Recovery Dialog Mode | Saven Default | プレイ中の保存失敗の画面を Saven が自動表示するか、ゲームが扱うか。[違い](#recovery-dialog-mode-の違い) |
 | Dialogs → Dialog Presenter | UI Toolkit Prefab | Canvas Prefab / UI Toolkit Prefab |
 | Dialogs → Show Startup Storage Warning | オン | 起動時の空き容量の案内 |
 | Save Settings → Startup Space | 50 MB | 案内を出す空き容量の基準。`0` で無効 |
@@ -78,7 +89,7 @@ title: "保存できないときのダイアログ"
 
 ## ゲーム独自の画面を出す
 
-保存失敗時の復旧画面をゲーム側で表示するには **Recovery Dialog Mode** を **Game Managed** にします。読み込みの選択を渡す `RecoverLoadAsync<T>()` も使えます。[起動時の空き容量案内](../save-recovery/#起動時の空き容量案内) は別設定です。案内もゲーム側で行う場合は **Show Startup Storage Warning** をオフにします。
+プレイ中の保存失敗をゲーム側の画面で扱うには、**Recovery Dialog Mode** を **Game Managed** にします。起動時の読み込み失敗は、どちらのモードでも `RecoverLoadAsync<T>()` で選択を渡せば独自画面で扱えます。[起動時の空き容量案内](../save-recovery/#起動時の空き容量案内) は別設定です。案内もゲーム側で行う場合は **Show Startup Storage Warning** をオフにします。
 
 **起動時**は、初期化の後にモデルごとの状態を調べ、プレイヤーの選択を渡します。
 
@@ -105,7 +116,7 @@ while (state.PendingLoadError is { } error)
 
 `StartOver` で退避や書き込みに失敗すると例外が返ります。保護は続くので、もう一度選択を渡せます。
 
-従来の `InitializeAsyncWithRecovery(callback)` も使えます。初期化を終えてから、復旧待ちのモデルごとにコールバックを呼びます。
+**Game Managed** では、従来の `InitializeAsyncWithRecovery(callback)` も使えます。初期化を終えてから、復旧待ちのモデルごとにコールバックを呼びます。
 
 **プレイ中**は、メインスレッドで次の状態と API を使います。
 
@@ -117,7 +128,7 @@ while (state.PendingLoadError is { } error)
 | `CanContinueWithoutSaving` | `true` なら「セーブせずに続ける」を表示できる |
 | `TryContinueWithoutSaving()` | 保存せずに続ける |
 
-例えば、次のメソッドをゲーム側の「もう一度セーブ」ボタンに接続します。ボタンの無効化はゲーム側で行い、結果は `IsStorageSaveBlocked` で確認します。
+たとえば、次のメソッドをゲーム側の「もう一度セーブ」ボタンに接続します。ボタンの無効化はゲーム側で行い、結果は `IsStorageSaveBlocked` で確認します。
 
 ```csharp
 public async void RetrySave()

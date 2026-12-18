@@ -9,7 +9,7 @@ description: やりたいことや困っていることから、読むページ�
 
 | やりたいこと | 読むページ |
 | --- | --- |
-| 進行と設定を分けて保存する | [複数のモデルを登録する](../getting-started/) · [一括保存と完了通知](../getting-started/#まとめて保存する) |
+| 進行と設定を分けて保存する | [複数のモデルを登録する](../getting-started/) · [一括保存と完了通知](../getting-started/#一括保存する) |
 | ロード画面で初期化を待つ | [同期と非同期の選択](../getting-started/#同期と非同期の初期化) · [別のスクリプトで待つ](../getting-started/#初期化の完了を待つ) |
 | セーブが壊れたときの起動方式を選ぶ | [3つの方式の比較](../save-protection/) · [取り戻せる進行](../save-protection/#以前の進行をどこまで取り戻せるか) |
 | 復旧ダイアログを使いたい | [シーンが 1 つの場合](../getting-started/#シーンが-1-つのゲームで復旧ダイアログを使いたい場合) · [起動シーンを用意する場合](../getting-started/#起動シーンで復旧を待つ) · [Editor での動作確認](../getting-started/#editor-でゲームシーンから直接-play-する) |
@@ -40,3 +40,23 @@ description: やりたいことや困っていることから、読むページ�
 | DI でセーブを受け取る | [VContainer](../di/#vcontainer) · [Reflex](../di/#reflex) |
 | ファイルの読み書きと復旧を自分で管理する | [低レベル API](../advanced-api/) |
 | 公開前に保存先や形式を固定する | [設定一覧](../settings/) · [Release モード](../settings/#release-モード) |
+
+## 用語
+
+ドキュメントでよく使う言葉です。
+
+| 用語 | 意味 | 詳しく |
+| --- | --- | --- |
+| モデル | `Register<T>()` で登録した、保存するデータのクラス。`Get<T>()` で取得します | [保存と読み込みの基本](../getting-started/#流れ) |
+| 一括保存 | 登録済みのすべてのモデルを 1 回でまとめて保存すること。`SaveAll()`・`SaveAllAsync()` と自動保存がこれにあたります | [一括保存](../getting-started/#一括保存する) |
+| 同期初期化・非同期初期化 | `Initialize()` と `InitializeAsync()`。セーブを復旧できないときの動きが違います | [同期と非同期の初期化](../getting-started/#同期と非同期の初期化) |
+| 自動復旧 | 本体が壊れていたとき、バックアップや一時ファイルから自動で読み込み直すこと | [読み込みの自動復旧](../data-safety/#読み込みの自動復旧) |
+| 復旧待ち | `InitializeAsync()` で自動復旧できなかったモデルの状態（`RecoveryPending`）。初期データを返し、保存は止まります | [セーブが壊れていたとき](../getting-started/#セーブが壊れていたとき) |
+| 退避 | 読めなかった元ファイルを消さずに `CorruptSaves/<ID>/` へ移すこと | [起動時に読み込めなかったとき](../dialogs/#起動時に読み込めなかったとき) |
+| 代替の保存先 | 通常の保存先に書き込めないとき使う、保存フォルダー内の `Recovery/` | [別の保存先への切り替え](../data-safety/#別の保存先への切り替え) |
+| Dialog Presenter | 標準ダイアログを表示する方法（Canvas Prefab / UI Toolkit Prefab） | [使えるようにする](../dialogs/#使えるようにする) |
+| Recovery Dialog Mode | プレイ中の保存失敗の画面を Saven が出すか（Saven Default）、ゲームが出すか（Game Managed） | [違い](../dialogs/#recovery-dialog-mode-の違い) |
+| 同期点 | 端末とクラウドのセーブが最後に一致したときの記録。どちらが進んだかの判定に使います | [同期状態の見方](../cloud-save/#同期状態の見方) |
+| 競合（`Conflict`） | 同期点の後に端末とクラウドの両方が進んだ、または同期点がない状態。どちらを使うかはゲームが決めます | [競合を解決する](../cloud-save/#競合を解決する) |
+| スキーマ移行 | アップデートで保存するフィールドを変えたとき、古いセーブを新しいモデルに変換すること | [スキーマ移行](../schema-migration/) |
+| Importer | Saven のセーブがないときだけ、PlayerPrefs などの旧データを取り込む仕組み | [PlayerPrefs や独自形式からの移行](../importer/) |
