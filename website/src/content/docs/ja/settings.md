@@ -49,6 +49,7 @@ title: "設定と Release モード"
 | Allow Worker Deserialization | オン | 対応する形式で非同期初期化時にワーカースレッドを使う | [基本](../getting-started/#同期と非同期の初期化) |
 | Save Interval | Off | プレイ中の定期保存 | [自動保存](../auto-save/) |
 | Save On Pause | オン | バックグラウンド移行時の保存 | [自動保存](../auto-save/) |
+| Save On Quit | オン | アプリの終了時や Editor で Play Mode を止めたときの保存 | [自動保存](../auto-save/) |
 | Pause Time On Save Failure | オン | 保存できないときにゲーム内時間を止める | [ダイアログ](../dialogs/#設定) |
 | Startup Space | 50 MB | 起動時に空き容量を案内する基準 | [ダイアログ](../dialogs/#設定) |
 | Show Startup Storage Warning | オン | 起動時に空き容量の不足を案内する | [表示条件](../save-recovery/#起動時の空き容量案内) |
@@ -56,6 +57,8 @@ title: "設定と Release モード"
 | Dialog Presenter | UI Toolkit Prefab | ダイアログの表示方法 | [ダイアログ](../dialogs/) |
 
 コードから設定を読む場合は `SavenSettings.LoadFromResources()` を使います。アセットがなければ `null` を返します。
+
+**Save On Quit** の項目がない既存の設定アセットでは、オンが初期値です。
 
 アプリで独自の暗号化を使う場合は、**Encrypt Local Saves** をオフにして `SavenConfiguration.SetSaveProtectorFactory` で設定します。Editor のテキスト JSON 保存を有効にすると、Editor 専用ファイルが平文で保存されます。[独自の暗号化](../encryption/#独自の暗号化)
 

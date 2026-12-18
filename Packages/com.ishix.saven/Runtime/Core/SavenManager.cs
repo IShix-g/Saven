@@ -22,6 +22,7 @@ namespace Saven
         static SavenLifecycle s_lifecycle;
 
         static bool? s_saveOnPauseOverride;
+        static bool? s_saveOnQuitOverride;
         static bool s_initializing;
         static TaskCompletionSource<bool> s_initialization = new(TaskCreationOptions.RunContinuationsAsynchronously);
         static Action s_initializedCallbacks;
@@ -32,6 +33,15 @@ namespace Saven
         {
             get => s_saveOnPauseOverride ?? (s_settings == null || s_settings.SaveOnPause);
             set => s_saveOnPauseOverride = value;
+        }
+
+        /// <summary>Whether all registered models are saved when the application quits or Play Mode stops in the Unity Editor.</summary>
+        /// <remarks>Defaults to Save On Quit in Saven Settings, or true before settings are loaded.
+        /// A value set here overrides the setting for the current run.</remarks>
+        public static bool SaveOnQuit
+        {
+            get => s_saveOnQuitOverride ?? (s_settings == null || s_settings.SaveOnQuit);
+            set => s_saveOnQuitOverride = value;
         }
 
         /// <inheritdoc cref="SavenService.SaveCompleted"/>
@@ -102,6 +112,7 @@ namespace Saven
             s_initialization = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             s_initializedCallbacks = null;
             s_saveOnPauseOverride = null;
+            s_saveOnQuitOverride = null;
             BeforePauseSave = null;
             PauseSaveCompleted = null;
             SaveRecoveryDialogFailed = null;
@@ -315,7 +326,7 @@ namespace Saven
 
                 if (Application.isPlaying && s_lifecycle == null)
                 {
-                    s_lifecycle = SavenLifecycle.Create(saves, s_settings, () => SaveOnPause,
+                    s_lifecycle = SavenLifecycle.Create(saves, s_settings, () => SaveOnPause, () => SaveOnQuit,
                         () => BeforePauseSave?.Invoke(), succeeded => PauseSaveCompleted?.Invoke(succeeded),
                         error =>
                         {

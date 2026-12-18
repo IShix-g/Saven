@@ -463,6 +463,73 @@ namespace Saven.Tests
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void QuitSaveUsesSettingsAndLiveOverrides(bool enabledInSettings)
+        {
+            const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+            var settings = Object.Instantiate(SavenSettings.LoadFromResources());
+            try
+            {
+                typeof(SavenSettings).GetField("_saveOnQuit", fields).SetValue(settings, enabledInSettings);
+                typeof(SavenManager).GetField("s_settings", BindingFlags.Static | BindingFlags.NonPublic)
+                    .SetValue(null, settings);
+                RegisterTwoModels();
+                var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+                lifecycle.SendMessage("OnApplicationPause", false);
+
+                var batches = 0;
+                SavenManager.BeforeSaveAll += () => batches++;
+                SavenManager.Get<Model>().Level = 1;
+                Assert.That(SavenManager.SaveOnQuit, Is.EqualTo(enabledInSettings));
+                lifecycle.SendMessage("OnApplicationQuit");
+                Assert.That(batches, Is.EqualTo(enabledInSettings ? 1 : 0));
+                Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.EqualTo(enabledInSettings));
+                if (enabledInSettings)
+                    Assert.That(saved.Level, Is.EqualTo(1));
+
+                SavenManager.SaveOnQuit = !enabledInSettings;
+                SavenManager.Get<Model>().Level = 2;
+                lifecycle.SendMessage("OnApplicationQuit");
+                Assert.That(batches, Is.EqualTo(1));
+                Assert.That(_store.TryLoad<Model>(out saved, out _), Is.True);
+                Assert.That(saved.Level, Is.EqualTo(enabledInSettings ? 1 : 2));
+
+                SavenManager.SaveOnQuit = enabledInSettings;
+                SavenManager.Get<Model>().Level = 3;
+                lifecycle.SendMessage("OnApplicationQuit");
+                Assert.That(batches, Is.EqualTo(enabledInSettings ? 2 : 1));
+                Assert.That(settings.SaveOnQuit, Is.EqualTo(enabledInSettings));
+
+                // Exercise the same reset used when entering Play Mode without a domain reload.
+                SavenManager.SaveOnQuit = false;
+                ResetManager();
+                Assert.That(SavenManager.SaveOnQuit, Is.True);
+            }
+            finally
+            {
+                ResetManager();
+                Object.Destroy(settings);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void QuitSaveWhilePausedRunsOnlyWhenPauseSaveIsDisabled(bool saveOnPause)
+        {
+            RegisterTwoModels();
+            var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+            lifecycle.SendMessage("OnApplicationPause", false);
+            SavenManager.SaveOnPause = saveOnPause;
+            var batches = 0;
+            SavenManager.BeforeSaveAll += () => batches++;
+
+            lifecycle.SendMessage("OnApplicationPause", true);
+            Assert.That(batches, Is.EqualTo(saveOnPause ? 1 : 0));
+            lifecycle.SendMessage("OnApplicationQuit");
+            Assert.That(batches, Is.EqualTo(1));
+        }
+
         [Test]
         public void QuitSaveCompletesAfterABatchRequestedFromSaveCompleted()
         {

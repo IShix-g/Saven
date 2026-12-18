@@ -2,27 +2,27 @@
 title: "自動保存"
 ---
 
-Saven は次の 3 つのタイミングで自動保存します。どれも登録済みのモデルを一括保存します。
+登録済みのモデルを一括保存するタイミングは、次の 3 つから個別に設定できます。
 
 | タイミング | 設定（**Window → Saven → Settings → Auto Save**） | 初期値 | 動作 |
 | --- | --- | --- | --- |
 | 一定間隔 | Save Interval | Off | プレイ中、30 秒・1 分・2 分ごとに保存 |
 | バックグラウンド移行時 | Save On Pause | オン | アプリがバックグラウンドに移ったときに保存 |
-| アプリ終了時 | なし（常に有効） | — | Unity がアプリを終了するときに保存 |
+| アプリ終了時 | Save On Quit | オン | Unity がアプリを終了するときに保存 |
 
-たとえば 1 分ごとに保存するには、**Save Interval** を **1 min** に変更します。[モデルの登録と初期化](../getting-started/) が済んでいれば、タイマーを自分で用意する必要はありません。バックグラウンド移行時の保存は、一定間隔の保存とは別にオン・オフできます。
+たとえば 1 分ごとに保存するには、**Save Interval** を **1 min** に変更します。[モデルの登録と初期化](../getting-started/) が済んでいれば、タイマーを自分で用意する必要はありません。
 
 ### アプリ終了時の保存
 
-Unity がアプリを終了するとき（`OnApplicationQuit`）に、同期で一括保存します。設定はなく、常に有効です。
+**Save On Quit** がオンのとき、アプリの終了時（`OnApplicationQuit`）に同期で一括保存します。
 
 - Editor では **Play を止めたとき** にも実行されます。
-- 直前にバックグラウンド移行時の保存が済んでいる場合は、重複して保存しません。
+- **Save On Pause** がオンで、アプリがバックグラウンドにあるまま終了した場合は、重複を防ぐため終了時の保存を省略します。
 - モバイルでは、アプリをタスク一覧から閉じたり OS に終了されたりすると、終了時の処理が呼ばれないことがよくあります。モバイルでは **Save On Pause** が主な保険になります。
 
 ## 保存されたことを確認する
 
-[設定画面](../settings/#設定画面) で **Save Interval** を **30 sec** にします。次のコードを初期化後に実行し、手動で保存せずに Play を続けます。約 30 秒後に Console に `True` と表示されれば書き込みは成功です。Play を止めると [終了時の保存](#アプリ終了時の保存) が実行されるので、一定間隔の保存を確かめるときは Play を止める前に Console を確認してください。
+[設定画面](../settings/#設定画面) で **Save Interval** を **30 sec** にします。次のコードを初期化後に実行し、手動で保存せずに Play を続けます。約 30 秒後に Console に `True` と表示されれば書き込みは成功です。**Save On Quit** がオンの場合は Play を止めると [終了時の保存](#アプリ終了時の保存) が実行されるので、一定間隔の保存を確かめるときは Play を止める前に Console を確認してください。
 
 ```csharp
 SavenManager.SaveCompleted += LogSave;
@@ -79,14 +79,13 @@ public sealed class PlayTimeCounter : MonoBehaviour
 | `BeforeSaveAll` | 一括保存（手動・一定間隔・バックグラウンド移行時・終了時）の直前 |
 | `PauseSaveCompleted` | バックグラウンド移行時の保存が終わったとき |
 
-## コードから一時的に止める
+## 実行中にコードから切り替える
 
-ここで止めるのはバックグラウンド移行時の保存です。定期保存の間隔は **Save Interval** で設定します。
-
-`SavenManager.SaveOnPause` に代入すると、実行中だけ設定を上書きできます。
+`SavenManager.SaveOnPause` または `SavenManager.SaveOnQuit` に代入すると、対応する設定を実行中だけ上書きできます。それぞれの保存を有効に戻すには `true` を代入します。一定間隔の保存は **Save Interval** で設定します。
 
 ```csharp
-SavenManager.SaveOnPause = false; // 再開するときは true
+SavenManager.SaveOnPause = false;
+SavenManager.SaveOnQuit = false;
 ```
 
 ## 注意

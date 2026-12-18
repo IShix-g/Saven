@@ -114,6 +114,23 @@ public static bool SaveOnPause { get; set; }
 
 Defaults to Save On Pause in Saven Settings. A value set here overrides it for the current run.
 
+### <a id="Saven_SavenManager_SaveOnQuit"></a> SaveOnQuit
+
+Whether all registered models are saved when the application quits or Play Mode stops in the Unity Editor.
+
+```csharp
+public static bool SaveOnQuit { get; set; }
+```
+
+#### Property Value
+
+ [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+#### Remarks
+
+Defaults to Save On Quit in Saven Settings, or true before settings are loaded.
+    A value set here overrides the setting for the current run.
+
 ## Methods
 
 ### <a id="Saven_SavenManager_Get__1"></a> Get<T\>\(\)

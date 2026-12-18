@@ -12,6 +12,7 @@ namespace Saven
         SavenService _saves;
         SavenSettings _settings;
         Func<bool> _getSaveOnPause;
+        Func<bool> _getSaveOnQuit;
         Action _beforePauseSave;
         Action<bool> _pauseSaveCompleted;
         Action<Exception> _saveRecoveryDialogFailed;
@@ -106,7 +107,8 @@ namespace Saven
         }
 
         internal static SavenLifecycle Create(SavenService saves, SavenSettings settings, Func<bool> getSaveOnPause,
-            Action beforePauseSave, Action<bool> pauseSaveCompleted, Action<Exception> saveRecoveryDialogFailed)
+            Func<bool> getSaveOnQuit, Action beforePauseSave, Action<bool> pauseSaveCompleted,
+            Action<Exception> saveRecoveryDialogFailed)
         {
             var host = new GameObject(nameof(SavenLifecycle));
             // Supply the runtime dependencies before Unity calls Awake.
@@ -116,6 +118,7 @@ namespace Saven
             lifecycle._loadRecoveryPending = saves.HasPendingLoadRecovery;
             lifecycle._settings = settings;
             lifecycle._getSaveOnPause = getSaveOnPause;
+            lifecycle._getSaveOnQuit = getSaveOnQuit;
             lifecycle._beforePauseSave = beforePauseSave;
             lifecycle._pauseSaveCompleted = pauseSaveCompleted;
             lifecycle._saveRecoveryDialogFailed = saveRecoveryDialogFailed;
@@ -361,7 +364,7 @@ namespace Saven
 
         void OnApplicationQuit()
         {
-            if (_saves != null && (!_paused || !_getSaveOnPause()))
+            if (_saves != null && _getSaveOnQuit() && (!_paused || !_getSaveOnPause()))
                 SaveFromLifecycle(SavenSaveTrigger.Quit);
         }
 

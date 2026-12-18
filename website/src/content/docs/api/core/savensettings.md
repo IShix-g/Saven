@@ -164,6 +164,22 @@ public bool SaveOnPause { get; }
 
 [`SavenManager.SaveOnPause`](../../core/savenmanager/#Saven_SavenManager_SaveOnPause) can override this at runtime.
 
+### <a id="Saven_SavenSettings_SaveOnQuit"></a> SaveOnQuit
+
+Whether [`SavenManager`](../../core/savenmanager/) saves registered models when the application quits.
+
+```csharp
+public bool SaveOnQuit { get; }
+```
+
+#### Property Value
+
+ [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+#### Remarks
+
+On by default. [`SavenManager.SaveOnQuit`](../../core/savenmanager/#Saven_SavenManager_SaveOnQuit) can override this at runtime.
+
 ### <a id="Saven_SavenSettings_ShowStartupStorageWarning"></a> ShowStartupStorageWarning
 
 Whether to warn once at startup when free space is low.
