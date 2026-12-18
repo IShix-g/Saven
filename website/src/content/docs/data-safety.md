@@ -4,6 +4,8 @@ title: "How Saven Protects Saves"
 
 Saven is designed so that saves are not lost even if the app crashes while saving or the storage has a problem. For diagrams, see the [load and save flow](../save-recovery/).
 
+See [Save Protection Levels and Recovery](../save-protection/) to compare what you can recover with each setup.
+
 However, Saven alone can't protect saves 100%. It can't prevent device failure or loss, or the app being deleted, so if you can, combine it with [cloud save](../cloud-save/) ([what local saving can't protect](#what-local-saving-cant-protect)).
 
 [Normal saving](../getting-started/#how-to-save) alone enables backups and recovery on load. Verification after saving is also on by default. To let the player choose how to recover, set up the [Dialog Presenter](../dialogs/#enabling-dialogs) and call `RecoverPendingLoadsAsync()` after `InitializeAsync()`.

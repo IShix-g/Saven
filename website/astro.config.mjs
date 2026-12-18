@@ -67,7 +67,7 @@ export default defineConfig({
 				{
 					label: 'Data Safety',
 					translations: { ja: 'データの保護' },
-					items: ['data-safety', 'save-recovery', 'dialogs', 'encryption'],
+					items: ['save-protection', 'data-safety', 'save-recovery', 'dialogs', 'encryption'],
 				},
 				{
 					label: 'Integration & Migration',

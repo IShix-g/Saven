@@ -4,6 +4,8 @@ title: "Cloud Save Integration"
 
 Saven can compare saves on the device and in the cloud, create data to send, and restore received data.
 
+See [Save Protection Levels and Recovery](../save-protection/) for what cloud storage adds to local recovery.
+
 :::caution
 Saven itself does not send or receive data to or from the cloud. Implement downloads, uploads, and retries after network failures with your cloud SDK or similar.
 :::

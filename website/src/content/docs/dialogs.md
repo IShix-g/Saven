@@ -4,6 +4,8 @@ title: "Dialogs When Saving Fails"
 
 When a save can't be read or written, Saven shows guidance to the player and recovers with the action they choose. The flow is summarized in the [load and save flow (diagrams)](../save-recovery/).
 
+See [Save Protection Levels and Recovery](../save-protection/) to choose a startup setup and compare save failures.
+
 ## Enabling dialogs
 
 If you created settings with **Create Settings**, **UI Toolkit Prefab** is already set. If dialogs don't appear in an existing project, check the following.
