@@ -164,6 +164,14 @@ Once Saven writes the defaults, you can collect coins and click **Save** as usua
 To let players retry loading or start over, use `InitializeAsync()`. See [Using the recovery dialog in a single-scene game](../getting-started/#using-the-recovery-dialog-in-a-single-scene-game).
 :::
 
+:::note[When to use separate save models]
+We recommend keeping related data such as the player’s level, coins, and inventory in a single model.
+
+If you split this data across files, `SaveAll()` can succeed for some files and fail for others. For example, after buying an item, a player could reload the game to find that the coins are gone but the item is missing.
+
+Use a separate model for settings such as volume or screen resolution if you want to save and restore them independently of game progress.
+:::
+
 - Try startup recovery in the same coin game with the [VContainer tutorial](../tutorial-vcontainer/). You can also start directly in the game scene in the Editor.
 - Save volume settings separately from progress with [Basics of Saving and Loading](../getting-started/).
 - Set up [Auto-Save](../auto-save/) to save at intervals or when the app goes into the background.

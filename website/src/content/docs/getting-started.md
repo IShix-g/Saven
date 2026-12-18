@@ -50,6 +50,14 @@ The first time, the volume is `0.8`; on the next launch after the save completes
 - If backup recovery fails, synchronous `Initialize()` preserves the unreadable save and tries to save fresh defaults without prompting the player. Use `InitializeAsync()` to [offer recovery options](#when-a-save-is-corrupted).
 - When a model is replaced by a reset, recovery, or cloud restore, get it again with `Get<T>()`.
 
+:::note[When to use separate save models]
+We recommend keeping related data such as the player’s level, coins, and inventory in a single model.
+
+If you split this data across files, `SaveAll()` can succeed for some files and fail for others. For example, after buying an item, a player could reload the game to find that the coins are gone but the item is missing.
+
+This example stores volume in `GameSettings`, separate from `PlayerProgress`, because you can save and restore volume independently of game progress.
+:::
+
 ## Adding post-load initialization to models
 
 To tidy up a loaded model before it is used, implement `ISavenInitialize` on the model. `OnSavenInitialize()` is called after Saven loads or creates the model, and before it becomes available through `Get<T>()` and similar APIs.

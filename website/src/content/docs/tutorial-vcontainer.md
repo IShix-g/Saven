@@ -284,4 +284,12 @@ Save both scenes and open only `Loading`.
 Saven’s default serializer, `JsonUtility`, lets you try the example without installing or configuring another serializer. JSON isn’t a recommendation for every game. [Choose a serializer](../serializers/) based on the types you need to save, loading speed, and file size.
 :::
 
+:::note[When to use separate save models]
+We recommend keeping related data such as the player’s level, coins, and inventory in a single model.
+
+If you split this data across files, `SaveAll()` can succeed for some files and fail for others. For example, after buying an item, a player could reload the game to find that the coins are gone but the item is missing.
+
+Use a separate model for settings such as volume or screen resolution if you want to save and restore them independently of game progress.
+:::
+
 [Working with snapshots](../save-file-viewer/#snapshots) · [Recovery dialog at startup](../dialogs/#when-a-save-couldnt-be-loaded-at-startup) · [VContainer registration](../di/#vcontainer)
