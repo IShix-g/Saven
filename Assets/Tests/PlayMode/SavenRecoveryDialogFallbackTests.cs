@@ -53,6 +53,56 @@ namespace Saven.Tests
             Directory.Delete(_directory, recursive: true);
         }
 
+#if UNITY_EDITOR
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task NonInteractableCanvasActionUsesFallback(bool loadRecovery)
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<SavenCanvasDialogView>(
+                "Packages/com.ishix.saven/Dialogs/Prefabs/SavenCanvasDialog.prefab");
+            var template = Object.Instantiate(prefab);
+            var input = new GameObject("Recovery test input", typeof(UnityEngine.EventSystems.EventSystem),
+                Type.GetType("UnityEngine.InputSystem.UI.InputSystemUIInputModule, Unity.InputSystem", true));
+            try
+            {
+                var eventSystem = input.GetComponent<UnityEngine.EventSystems.EventSystem>();
+                Assert.That(UnityEngine.EventSystems.EventSystem.current, Is.SameAs(eventSystem));
+                Assert.That(SavenRecoveryDialogFallback.HasActiveInputModule(eventSystem), Is.True);
+                var field = loadRecovery ? "_cancelButton" : "_confirmButton";
+                var button = (SavenCanvasDialogButton)typeof(SavenCanvasDialogView)
+                    .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(template);
+                button.interactable = false;
+                Configure("_dialogPresenter", new SavenCanvasDialogPresenter(template));
+
+                if (loadRecovery)
+                {
+                    File.WriteAllBytes(_store.FilePath, s_corruptSave);
+                    await SavenManager.InitializeAsync();
+                    var recovery = SavenManager.RecoverPendingLoadsAsync();
+                    await WaitFor(() => FindFallback() != null, "No fallback for disabled cancel.");
+                    Assert.That(File.ReadAllBytes(_store.FilePath), Is.EqualTo(s_corruptSave));
+                    await SavenManager.RestoreFromCloudAsync(new Model { Level = 17 });
+                    await recovery;
+                }
+                else
+                {
+                    InitializeWithBlockedStorage();
+                    await WaitFor(() => FindFallback() != null, "No fallback for disabled retry.");
+                    Assert.That(Time.timeScale, Is.Zero);
+                    File.Delete(Path.Combine(_directory, SaveStore.RecoveryDirectoryName));
+                    Submit(FindFallback().GetComponent<UIDocument>().rootVisualElement.Q<Button>("dialog-confirm"));
+                    await WaitFor(() => !SavenManager.IsStorageSaveBlocked, "Retry did not resolve the failure.");
+                    Assert.That(Time.timeScale, Is.EqualTo(_gameTimeScale));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(template.gameObject);
+                Object.DestroyImmediate(input);
+            }
+        }
+#endif
+
         [TestCase("missing-presenter", true)]
         [TestCase("unconfigured-prefab", true)]
         [TestCase("missing-texts", true)]

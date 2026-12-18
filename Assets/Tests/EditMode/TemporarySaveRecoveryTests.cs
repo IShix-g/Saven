@@ -231,7 +231,7 @@ namespace Saven.Tests
         }
 
         [Test]
-        public async Task FailedPromotionDoesNotOverwriteANewPrimaryOrRemoveStagedData()
+        public async Task FailedPromotionDoesNotOverwriteANewPrimaryOrRemoveStagedData([Values] bool corruptPrimary)
         {
             var serializer = new TestSerializer();
             var store = new SaveStore(_directory, serializer);
@@ -240,15 +240,55 @@ namespace Saven.Tests
             var otherStore = new SaveStore(_directory, serializer, fileName: "other.dat");
             otherStore.Save(new Progress { Level = 12 });
             var primaryBytes = File.ReadAllBytes(otherStore.FilePath);
-            serializer.Reading = () => File.Move(otherStore.FilePath, store.FilePath);
+            if (corruptPrimary)
+                File.WriteAllBytes(store.FilePath, new byte[] { 0 });
+            serializer.Reading = () =>
+            {
+                if (corruptPrimary)
+                    File.Replace(otherStore.FilePath, store.FilePath, null);
+                else
+                    File.Move(otherStore.FilePath, store.FilePath);
+            };
+            var service = new SavenService();
+            service.Register<Progress>(store);
+
+            await service.InitializeAsync();
+
+            Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(primaryBytes));
+            Assert.That(Directory.Exists(Path.Combine(_directory, "CorruptSaves")), Is.False);
+            Assert.That(File.ReadAllBytes(staged), Is.EqualTo(stagedBytes));
+            Assert.That(service.HasPendingLoadRecovery, Is.True);
+        }
+
+        [Test]
+        public async Task CorruptPrimaryMustBeArchivedBeforeTemporaryPromotion()
+        {
+            var store = new SaveStore(_directory, new JsonSavenSerializer());
+            var staged = Stage(store);
+            var stagedBytes = File.ReadAllBytes(staged);
+            var corrupt = new byte[] { 0 };
+            File.WriteAllBytes(store.FilePath, corrupt);
+            var archive = Path.Combine(_directory, "CorruptSaves");
+            File.WriteAllText(archive, "blocked");
             var service = new SavenService();
             service.Register<Progress>(store);
 
             await service.InitializeAsync();
 
             Assert.That(service.HasPendingLoadRecovery, Is.True);
+            Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(corrupt));
             Assert.That(File.ReadAllBytes(staged), Is.EqualTo(stagedBytes));
-            Assert.That(File.ReadAllBytes(store.FilePath), Is.EqualTo(primaryBytes));
+
+            File.Delete(archive);
+            var retry = new SavenService();
+            retry.Register<Progress>(new SaveStore(_directory, new JsonSavenSerializer()));
+            await retry.InitializeAsync();
+
+            Assert.That(retry.Get<Progress>().Level, Is.EqualTo(7));
+            Assert.That(File.Exists(staged), Is.False);
+            var archived = Directory.GetFiles(archive, Path.GetFileName(store.FilePath), SearchOption.AllDirectories);
+            Assert.That(archived, Has.Length.EqualTo(1));
+            Assert.That(File.ReadAllBytes(archived[0]), Is.EqualTo(corrupt));
         }
 
         static string Stage(SaveStore store)

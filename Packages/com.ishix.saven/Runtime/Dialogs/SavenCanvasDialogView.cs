@@ -46,9 +46,10 @@ namespace Saven
             cancelObject.SetActive(showCancel);
 
             var canvas = GetComponent<Canvas>();
-            if (!canvas.isActiveAndEnabled || !_confirmButton.isActiveAndEnabled ||
-                (showCancel && !_cancelButton.isActiveAndEnabled) || !GetComponent<GraphicRaycaster>().isActiveAndEnabled)
-                throw new InvalidOperationException("The Saven Canvas dialog needs an enabled Canvas, raycaster and visible actions.");
+            if (!canvas.isActiveAndEnabled || !GetComponent<GraphicRaycaster>().isActiveAndEnabled ||
+                !_confirmButton.isActiveAndEnabled || !_confirmButton.IsInteractable() ||
+                (showCancel && (!_cancelButton.isActiveAndEnabled || !_cancelButton.IsInteractable())))
+                throw new InvalidOperationException("The Saven Canvas dialog needs an enabled Canvas, raycaster and interactable actions.");
 
             var completion = _completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             _confirmButton.Activated += Confirm;
