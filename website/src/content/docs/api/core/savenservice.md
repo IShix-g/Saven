@@ -136,6 +136,11 @@ public void Initialize()
 
 #### Exceptions
 
+ [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception)
+
+An asynchronous importer is registered, initialization is in progress,
+    or a completed asynchronous initialization is awaiting load recovery.
+
  [SavenEncryptionMismatchException](../../encryption/savenencryptionmismatchexception/)
 
 A save uses a different encryption format.
