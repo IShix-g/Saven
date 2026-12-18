@@ -49,6 +49,7 @@ The defaults are those of settings newly created with **Create Settings**.
 | Allow Worker Deserialization | On | Uses a worker thread during async initialization for supported formats | [Basics](../getting-started/#sync-and-async-initialization) |
 | Save Interval | Off | Periodic saves during play | [Auto-save](../auto-save/) |
 | Save On Pause | On | Saves when the app moves to the background | [Auto-save](../auto-save/) |
+| Save On Quit | On | Saves when the app quits or you stop Play Mode in the Editor | [Auto-save](../auto-save/) |
 | Pause Time On Save Failure | On | Stops in-game time when saving is not possible | [Dialogs](../dialogs/#settings) |
 | Startup Space | 50 MB | Threshold for low-storage guidance at startup | [Dialogs](../dialogs/#settings) |
 | Show Startup Storage Warning | On | Shows guidance about low storage at startup | [When it is shown](../save-recovery/#low-storage-guidance-at-startup) |
@@ -56,6 +57,8 @@ The defaults are those of settings newly created with **Create Settings**.
 | Dialog Presenter | UI Toolkit Prefab | How dialogs are shown | [Dialogs](../dialogs/) |
 
 To read the settings from code, use `SavenSettings.LoadFromResources()`. It returns `null` if the asset does not exist.
+
+Existing settings assets without **Save On Quit** start with it on.
 
 To use your app's own encryption, turn off **Encrypt Local Saves** and set it with `SavenConfiguration.SetSaveProtectorFactory`. If you enable text JSON saves in the Editor, the Editor-only files are saved in plain text. [Custom encryption](../encryption/#custom-encryption)
 

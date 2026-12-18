@@ -2,14 +2,15 @@
 title: "自動保存"
 ---
 
-**Window → Saven → Settings → Auto Save** で、2 種類の自動保存を設定できます。どちらも登録済みのモデルをまとめて保存します。
+**Window → Saven → Settings → Auto Save** で、登録済みのモデルをまとめて保存するタイミングを設定できます。
 
 | 設定 | 初期値 | 動作 |
 | --- | --- | --- |
 | Save Interval | Off | プレイ中、30 秒・1 分・2 分ごとに保存 |
 | Save On Pause | オン | アプリがバックグラウンドに移ったときに保存 |
+| Save On Quit | オン | アプリの終了時や Editor で Play Mode を止めたときに保存 |
 
-例えば 1 分ごとに保存するには、**Save Interval** を **1 min** に変更します。[モデルの登録と初期化](../getting-started/) が済んでいれば、タイマーを自分で用意する必要はありません。休止時の保存は独立して設定できます。
+例えば 1 分ごとに保存するには、**Save Interval** を **1 min** に変更します。[モデルの登録と初期化](../getting-started/) が済んでいれば、タイマーを自分で用意する必要はありません。保存のタイミングはそれぞれ個別に設定できます。**Save On Pause** がオンの状態で休止中にアプリが終了すると、重複を防ぐため終了時の保存を省略します。
 
 ## 保存されたことを確認する
 
@@ -70,14 +71,13 @@ public sealed class PlayTimeCounter : MonoBehaviour
 | `BeforeSaveAll` | 一括保存（手動・定期・休止時・終了時）の直前 |
 | `PauseSaveCompleted` | バックグラウンド移行時の保存が終わったとき |
 
-## コードから一時的に止める
+## 実行中にコードから切り替える
 
-ここで止めるのは休止時の保存です。定期保存の間隔は **Save Interval** で設定します。
-
-`SavenManager.SaveOnPause` に代入すると、実行中だけ設定を上書きできます。
+`SavenManager.SaveOnPause` または `SavenManager.SaveOnQuit` に代入すると、対応する設定を実行中だけ上書きできます。それぞれの保存を有効に戻すには `true` を代入します。
 
 ```csharp
-SavenManager.SaveOnPause = false; // 再開するときは true
+SavenManager.SaveOnPause = false;
+SavenManager.SaveOnQuit = false;
 ```
 
 ## 注意

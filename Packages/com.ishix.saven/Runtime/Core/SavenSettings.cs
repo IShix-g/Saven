@@ -55,6 +55,10 @@ namespace Saven
         bool _saveOnPause = true;
 
         [SerializeField]
+        [Tooltip("Save registered data when the application quits, including when Play Mode stops in the Editor.")]
+        bool _saveOnQuit = true;
+
+        [SerializeField]
         [Tooltip("Verify the latest save in the background before pruning older backup candidates.")]
         bool _verifyAfterSave = true;
 
@@ -110,6 +114,10 @@ namespace Saven
         /// <summary>Whether <see cref="SavenManager"/> saves registered models when the application moves to the background.</summary>
         /// <remarks><see cref="SavenManager.SaveOnPause"/> can override this at runtime.</remarks>
         public bool SaveOnPause => _saveOnPause;
+
+        /// <summary>Whether <see cref="SavenManager"/> saves registered models when the application quits.</summary>
+        /// <remarks>On by default. <see cref="SavenManager.SaveOnQuit"/> can override this at runtime.</remarks>
+        public bool SaveOnQuit => _saveOnQuit;
 
         /// <summary>Whether asynchronous initialization may deserialize supported saves on a worker thread.</summary>
         /// <remarks>Applies to serializers that opt in through <see cref="ISavenWorkerDeserialization"/>. Saves read through a

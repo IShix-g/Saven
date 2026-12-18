@@ -2,14 +2,15 @@
 title: "Auto-Save"
 ---
 
-In **Window → Saven → Settings → Auto Save**, you can configure two kinds of auto-save. Both save all registered models together.
+In **Window → Saven → Settings → Auto Save**, you can configure when Saven saves all registered models together.
 
 | Setting | Default | Behavior |
 | --- | --- | --- |
 | Save Interval | Off | Saves every 30 seconds, 1 minute, or 2 minutes during play |
 | Save On Pause | On | Saves when the app moves to the background |
+| Save On Quit | On | Saves when the app quits or you stop Play Mode in the Editor |
 
-For example, to save every minute, change **Save Interval** to **1 min**. Once [models are registered and initialized](../getting-started/), you don't need to set up a timer yourself. Saving on pause can be configured independently.
+For example, to save every minute, change **Save Interval** to **1 min**. Once [models are registered and initialized](../getting-started/), you don't need to set up a timer yourself. You can configure each trigger independently. If the app quits while paused with **Save On Pause** enabled, Saven skips the quit save to avoid a duplicate save.
 
 ## Checking that a save happened
 
@@ -70,14 +71,13 @@ To also apply it when saving a single model, as with `Save<PlayerProgress>()`, r
 | `BeforeSaveAll` | Right before saving everything (manual, interval, on pause, or on quit) |
 | `PauseSaveCompleted` | When the save on moving to the background finishes |
 
-## Pausing it temporarily from code
+## Changing auto-save during play
 
-What you stop here is the save on pause. The interval for periodic saves is set with **Save Interval**.
-
-Assigning to `SavenManager.SaveOnPause` overrides the setting only while the app is running.
+Assign to `SavenManager.SaveOnPause` or `SavenManager.SaveOnQuit` to override the corresponding setting for the current run. Set either property to `true` to enable that trigger again.
 
 ```csharp
-SavenManager.SaveOnPause = false; // Set to true to resume
+SavenManager.SaveOnPause = false;
+SavenManager.SaveOnQuit = false;
 ```
 
 ## Notes

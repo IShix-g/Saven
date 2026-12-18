@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using Object = UnityEngine.Object;
 using UnityEditor;
@@ -22,6 +23,50 @@ namespace Saven.Tests
         public void TearDown()
         {
             Object.DestroyImmediate(_settings);
+        }
+
+        [Test]
+        public void SaveOnQuitDefaultsOnAndCanBeDisabled()
+        {
+            Assert.That(_settings.SaveOnQuit, Is.True);
+
+            using var serialized = new SerializedObject(_settings);
+            var saveOnQuit = serialized.FindProperty("_saveOnQuit");
+            Assert.That(saveOnQuit.displayName, Is.EqualTo("Save On Quit"));
+            saveOnQuit.boolValue = false;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            Assert.That(_settings.SaveOnQuit, Is.False);
+        }
+
+        [Test]
+        public void SaveOnQuitDefaultsOnWhenMissingFromSettingsAsset()
+        {
+            var assetPath = $"Assets/SavenSettingsLegacy-{Guid.NewGuid():N}.asset";
+            try
+            {
+                using var serialized = new SerializedObject(_settings);
+                serialized.FindProperty("_saveOnPause").boolValue = false;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                UnityEditorInternal.InternalEditorUtility.SaveToSerializedFileAndForget(
+                    new Object[] { _settings }, assetPath, true);
+
+                var yaml = File.ReadAllText(assetPath);
+                var legacyYaml = Regex.Replace(yaml, @"(?m)^  _saveOnQuit: 1\r?\n", "");
+                Assert.That(legacyYaml, Is.Not.EqualTo(yaml));
+                File.WriteAllText(assetPath, legacyYaml);
+                AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
+
+                var restored = AssetDatabase.LoadAssetAtPath<SavenSettings>(assetPath);
+                Assert.That(restored != null, Is.True);
+                Assert.That(restored.SaveOnQuit, Is.True);
+                Assert.That(restored.SaveOnPause, Is.False);
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(assetPath);
+                File.Delete(assetPath);
+            }
         }
 
         [TestCase(true)]

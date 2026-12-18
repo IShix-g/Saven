@@ -46,6 +46,7 @@ namespace Saven.Editor
         SerializedProperty _encryptLocalSaves;
         SerializedProperty _autoSaveInterval;
         SerializedProperty _saveOnPause;
+        SerializedProperty _saveOnQuit;
         SerializedProperty _pauseTimeOnSaveFailure;
         SerializedProperty _serializer;
         SerializedProperty _editorSerializerOverride;
@@ -80,6 +81,7 @@ namespace Saven.Editor
             _encryptLocalSaves = settings.FindProperty(_encryptLocalSavesPath);
             _autoSaveInterval = settings.FindProperty("_autoSaveInterval");
             _saveOnPause = settings.FindProperty("_saveOnPause");
+            _saveOnQuit = settings.FindProperty("_saveOnQuit");
             _pauseTimeOnSaveFailure = settings.FindProperty("_pauseTimeOnSaveFailure");
             _serializer = settings.FindProperty(_serializerPath);
             _editorSerializerOverride = settings.FindProperty("_editorSerializerOverride");
@@ -100,6 +102,7 @@ namespace Saven.Editor
             _encryptLocalSaves?.Dispose();
             _autoSaveInterval?.Dispose();
             _saveOnPause?.Dispose();
+            _saveOnQuit?.Dispose();
             _pauseTimeOnSaveFailure?.Dispose();
             _serializer?.Dispose();
             _editorSerializerOverride?.Dispose();
@@ -149,6 +152,7 @@ namespace Saven.Editor
                 DrawSectionHeading("Auto Save");
                 EditorGUILayout.PropertyField(_autoSaveInterval, _saveIntervalLabel);
                 EditorGUILayout.PropertyField(_saveOnPause);
+                EditorGUILayout.PropertyField(_saveOnQuit);
             }
 
             GUILayout.Space(_sectionSpacing);

@@ -140,6 +140,7 @@ namespace Saven.Tests
         [TestCase("_editorSerializerOverride._minify", false)]
         [TestCase("_autoSaveInterval", false)]
         [TestCase("_saveOnPause", false)]
+        [TestCase("_saveOnQuit", false)]
         [TestCase("_verifyAfterSave", false)]
         [TestCase("_allowWorkerDeserialization", false)]
         [TestCase("_pauseTimeOnSaveFailure", false)]
