@@ -134,9 +134,10 @@ namespace Saven.Editor
                         EditorGUILayout.HelpBox("Another asset occupies the settings path.", MessageType.Error);
                     else if (GUILayout.Button("Create Settings", s_createSettingsOptions))
                         CreateSettings();
+                    return;
                 }
-                else
-                    _settingsEditor.OnInspectorGUI();
+
+                _settingsEditor.OnInspectorGUI();
 
                 GUILayout.Space(_sectionSpacing);
                 DrawAndroidWritePermission();
