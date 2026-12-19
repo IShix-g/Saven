@@ -12,14 +12,6 @@ This page saves game progress and volume separately.
 - [Waiting for recovery in a startup scene](#waiting-for-recovery-in-a-startup-scene)
   - [Playing directly from a game scene in the Editor](#playing-directly-from-a-game-scene-in-the-editor)
 
-## AI coding skill
-
-Saven includes a skill that Unity AI Assistant can discover automatically. For Claude Code and other external coding agents, select **Window > Saven > Copy AI Skill** in the Unity Editor.
-
-The folder picker starts at the Unity project root (the parent of `Assets/`) on first use and remembers the folder you choose. When Saven finds a parent Git repository, you can also open the picker at its root. You can choose any destination in the picker. The menu copies the skill to `.claude/skills/saven/` and `.agents/skills/saven/` under the chosen folder and reports the result in the Console.
-
-Running the menu again replaces both `saven/` folders, including files removed from the new version. Put project-specific instructions in a separate skill or file. If the copied skill is older than the installed Saven package, the Editor warns at startup. Run the menu again to update the copies.
-
 ## Flow
 
 In addition to `PlayerProgress` from the [Quick start](../#quick-start), prepare a class for settings.
@@ -673,6 +665,17 @@ The default is JsonUtility. To save a `Dictionary` as JSON, consider Newtonsoft.
 ## Installing a fixed version
 
 Append `#` and the release tag or commit hash you want to use to the end of the [Git URL for installation](../#installation).
+
+## AI coding skill
+
+Saven includes a skill for AI coding agents. With the skill loaded, an agent writes code for registering models, initializing, saving, recovery, auto-save, schema migration, and DI integration the way Saven expects.
+
+Unity AI Assistant discovers the skill in the package automatically, so no setup is needed. For Claude Code and other external coding agents, select **Window > Saven > Copy AI Skill** in the Unity Editor and choose a destination folder.
+
+- The skill is copied to `.claude/skills/saven/` and `.agents/skills/saven/` under the chosen folder, and the result is reported in the Console. Usually you choose the Unity project root (the parent of `Assets/`). When Saven finds a parent Git repository, select **Open Git Root** in the first dialog to start the folder picker at its root. The folder you choose is remembered for next time.
+- Commit the copied folders to your repository so that everyone on the team uses the same skill.
+- After updating Saven, run the menu again. If the copied skill is older than the installed Saven package, the Editor warns in the Console at startup.
+- Running the menu again replaces both `saven/` folders, including files removed from the new version. Put project-specific instructions in a separate skill or file.
 
 ## Related
 
