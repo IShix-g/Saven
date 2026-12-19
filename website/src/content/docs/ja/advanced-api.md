@@ -56,7 +56,7 @@ public sealed class SessionExample : MonoBehaviour
     SaveSession<PlayerProgress> session;
     SaveOnPause<PlayerProgress> pauseSave;
 
-    void Start()
+    void Awake()
     {
         var settings = SavenSettings.LoadFromResources();
         var store = settings.CreateSaveStore("session-example.dat");
@@ -128,7 +128,7 @@ public sealed class SessionExample : MonoBehaviour
 
 `InitializeWithRecoveryAsync(createDefault, startOver)` で、プレイヤーの選択を渡せます。`startOver` は「はじめから遊ぶ」なら `true`、「もう一度読み込む」なら `false` を返します。
 
-上の例の `Start` を `async void Start()` に変更し、`saves.Initialize()` の行を次のコードに置き換えます。`myDialog` は [ゲーム側の選択画面](../dialogs/#ゲーム独自の画面を出す) です。
+上の例の `Awake` を `async void Awake()` に変更し、`saves.Initialize()` の行を次のコードに置き換えます。`myDialog` は [ゲーム側の選択画面](../dialogs/#ゲーム独自の画面を出す) です。
 
 ```csharp
 var (status, loaded) = await saves.InitializeWithRecoveryAsync(

@@ -93,7 +93,7 @@ title: "保存できないときのダイアログ"
 
 **起動時**は、初期化の後にモデルごとの状態を調べ、プレイヤーの選択を渡します。
 
-[クイックスタート](../#クイックスタート) の `void Start()` を `async void Start()` に変え、登録と初期化の 2 行を次のコードに置き換えます。`myDialog.AskStartOverAsync(Exception)` はゲーム側で用意する画面です。明示的に「はじめから遊ぶ」を選んだ場合だけ `true`、再読み込みなら `false` を返す `Task<bool>` とします。
+[クイックスタート](../#クイックスタート) の `void Awake()` を `async void Awake()` に変え、登録と初期化の 2 行を次のコードに置き換えます。`myDialog.AskStartOverAsync(Exception)` はゲーム側で用意する画面です。明示的に「はじめから遊ぶ」を選んだ場合だけ `true`、再読み込みなら `false` を返す `Task<bool>` とします。
 
 ```csharp
 SavenManager.Register<PlayerProgress>("progress.dat");

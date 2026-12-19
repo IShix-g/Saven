@@ -24,10 +24,10 @@ public sealed class GameSettings
 }
 ```
 
-起動時に Unity のメインスレッドで、すべての型を登録してから一度だけ初期化します。クイックスタートの `Start()` を、次のメソッドに丸ごと置き換えてください。
+起動時に Unity のメインスレッドで、すべての型を登録してから一度だけ初期化します。クイックスタートの `Awake()` を、次のメソッドに丸ごと置き換えてください。
 
 ```csharp
-void Start()
+void Awake()
 {
     SavenManager.Register<PlayerProgress>("progress.dat");
     SavenManager.Register<GameSettings>("settings.dat", () => new GameSettings { Volume = 0.8f });
@@ -266,12 +266,12 @@ SavenManager.Initialize(configuration);
 
 ### どちらを使うか
 
-次の例はどちらか一方を使い、[クイックスタート](../#クイックスタート) の `SaveExample` にある `Start()` を置き換えてください。
+次の例はどちらか一方を使い、[クイックスタート](../#クイックスタート) の `SaveExample` にある `Awake()` を置き換えてください。
 
 **同期版**は、セーブを復旧できなければ初期データですぐに始めてよい場合に向いています。
 
 ```csharp
-void Start()
+void Awake()
 {
     SavenManager.Register<PlayerProgress>("progress.dat");
     SavenManager.Initialize();
@@ -284,7 +284,7 @@ void Start()
 **非同期版**は、プレイヤーの選択、クラウドからの復元、アプリの更新などで以前の進行を取り戻せる可能性がある場合に選びます。次の例では、[Dialog Presenter を設定](../dialogs/#使えるようにする) してから、復旧が終わるまでゲームの開始を待ちます。
 
 ```csharp
-async void Start()
+async void Awake()
 {
     try
     {
@@ -501,13 +501,10 @@ public sealed class LoadObject : MonoBehaviour
 {
     [SerializeField] bool unloadUnusedAssets = false;
 
-    void Awake()
+    async void Awake()
     {
         DontDestroyOnLoad(gameObject);
-    }
 
-    async void Start()
-    {
         // 最初にロード画面を表示する
         await Awaitable.NextFrameAsync();
 

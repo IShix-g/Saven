@@ -80,7 +80,7 @@ To show the recovery screen for save failures in your game, set **Recovery Dialo
 
 **At startup**, check the state of each model after initialization and pass the player's choice.
 
-Change `void Start()` in the [Quick start](../#quick-start) to `async void Start()`, and replace the two registration and initialization lines with the following code. `myDialog.AskStartOverAsync(Exception)` is a screen your game provides. Make it a `Task<bool>` that returns `true` only when the player explicitly chooses "Start over", and `false` to reload.
+Change `void Awake()` in the [Quick start](../#quick-start) to `async void Awake()`, and replace the two registration and initialization lines with the following code. `myDialog.AskStartOverAsync(Exception)` is a screen your game provides. Make it a `Task<bool>` that returns `true` only when the player explicitly chooses "Start over", and `false` to reload.
 
 ```csharp
 SavenManager.Register<PlayerProgress>("progress.dat");

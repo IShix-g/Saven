@@ -18,7 +18,7 @@ Saven 自体には、クラウドとのデータ送受信機能はありませ�
 
 [起動時の登録と初期化](../getting-started/) を済ませてから、Unity のメインスレッドで次の処理を行います。[クイックスタート](../#クイックスタート) で試す場合は、初期化後のレベル変更と保存を次の処理に置き換えてください。
 
-次の例は `await` を使うので、クイックスタートの `void Start()` を `async void Start()` に変えてください。読み込めなかったセーブをクラウドから復元したい場合は、初期化も `SavenManager.Initialize();` から `await SavenManager.InitializeAsync();` に変更します（[読み込みに失敗したセーブを復元する](#読み込みに失敗したセーブを復元する)）。
+次の例は `await` を使うので、クイックスタートの `void Awake()` を `async void Awake()` に変えてください。読み込めなかったセーブをクラウドから復元したい場合は、初期化も `SavenManager.Initialize();` から `await SavenManager.InitializeAsync();` に変更します（[読み込みに失敗したセーブを復元する](#読み込みに失敗したセーブを復元する)）。
 
 `cloud` は、ご利用のクラウド SDK を呼び出すために用意するオブジェクトです。`DownloadAsync()` は `Task<byte[]>`、`UploadAsync(byte[] data)` は `Task` を返し、通信が失敗した場合は例外を投げる想定です。
 

@@ -95,7 +95,7 @@ public sealed class PlayerProgress
 
 public sealed class SaveExample : MonoBehaviour
 {
-    void Start()
+    void Awake()
     {
         // Register the type and file name once at startup, then load
         SavenManager.Register<PlayerProgress>("progress.dat");

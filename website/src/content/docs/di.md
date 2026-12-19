@@ -104,7 +104,7 @@ using UnityEngine.SceneManagement;
 
 public sealed class LoadObject : MonoBehaviour
 {
-    async void Start()
+    async void Awake()
     {
         try
         {
@@ -120,6 +120,8 @@ public sealed class LoadObject : MonoBehaviour
     }
 }
 ```
+
+`async void Awake()` returns at the first `await`, and Unity moves on to other scripts without waiting for it to finish. This is fine because `Loading` has no scripts that use save data. Exceptions don’t reach the caller of an `async void` method, so `try` / `catch` logs them.
 
 Even when automatic recovery isn't possible, initialization completes with initial data. `RecoverPendingLoadsAsync()` shows the [recovery dialog](../dialogs/) only when such saves remain, and waits until all of them are resolved. If nothing is waiting for recovery, it completes immediately. In **Saven Default**, Saven tries its built-in dialog if the configured one is unavailable. **Game Managed** requires a **Dialog Presenter** for this call. For moving to the next scene while keeping the loading screen shown, see [Waiting for recovery in a startup scene](../getting-started/#waiting-for-recovery-in-a-startup-scene).
 

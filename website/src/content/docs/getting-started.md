@@ -24,10 +24,10 @@ public sealed class GameSettings
 }
 ```
 
-At startup, on Unity's main thread, register all types and then initialize once. Replace the whole `Start()` from the Quick start with the following method.
+At startup, on Unity's main thread, register all types and then initialize once. Replace the whole `Awake()` from the Quick start with the following method.
 
 ```csharp
-void Start()
+void Awake()
 {
     SavenManager.Register<PlayerProgress>("progress.dat");
     SavenManager.Register<GameSettings>("settings.dat", () => new GameSettings { Volume = 0.8f });
@@ -278,7 +278,7 @@ The main question is **whether the game should start over automatically if a sav
 
 ### Which one to use
 
-Choose one of the following examples to replace `Start()` in the [quick start](../#quick-start) script `SaveExample`.
+Choose one of the following examples to replace `Awake()` in the [quick start](../#quick-start) script `SaveExample`.
 
 **Choose sync initialization** if you want to start with defaults whenever recovery fails, for example when playing directly from a game scene in the Editor. Player builds behave the same way.
 
@@ -296,7 +296,7 @@ When starting over, Saven archives the originals in `CorruptSaves/<ID>/` and wri
 **Choose async initialization** if the player might recover their progress by retrying, restoring a cloud save, or updating the game. [Configure a Dialog Presenter](../dialogs/#enabling-dialogs) before using this example. It waits for recovery before showing the player’s level.
 
 ```csharp
-async void Start()
+async void Awake()
 {
     try
     {
@@ -489,13 +489,10 @@ public sealed class LoadObject : MonoBehaviour
         SavenManager.Register<PlayerProgress>("progress.dat");
     }
 
-    void Awake()
+    async void Awake()
     {
         DontDestroyOnLoad(gameObject);
-    }
 
-    async void Start()
-    {
         // Show the loading screen first
         await Awaitable.NextFrameAsync();
 

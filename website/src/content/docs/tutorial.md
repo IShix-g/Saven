@@ -33,7 +33,7 @@ public sealed class CoinGame : MonoBehaviour
 
     CoinProgress _progress;
 
-    void Start()
+    void Awake()
     {
         SavenManager.Register<CoinProgress>("coin-tutorial.dat");
         SavenManager.Initialize();
@@ -103,13 +103,13 @@ Right-click the Canvas to create each of these four objects as a direct child. I
 
 1. Drag `CoinGame.cs` onto the **Canvas** in the Hierarchy.
 2. Select the Canvas. In the Inspector, under **Coin Game**, drag `ProgressText` into **Progress Text** and `StatusText` into **Status Text**.
-3. Drag `AddButton` into **Add Button** and `SaveButton` into **Save Button**. Leave **On Click ()** empty on both buttons. `Start()` registers the click handlers.
+3. Drag `AddButton` into **Add Button** and `SaveButton` into **Save Button**. Leave **On Click ()** empty on both buttons. `Awake()` registers the click handlers.
 4. Choose **File → Save As** and save the scene as `CoinGame` in Assets. You can reuse it in the [VContainer tutorial](../tutorial-vcontainer/).
 5. Click **Play**. The first time you play, you should see **Level 1** and **Coins 0** above the buttons in the Game view.
 
 If you see your previous balance, Saven has loaded an existing save. To start at zero, stop Play mode and change the filename in `Register` in `CoinGame.cs` to an unused name such as `coin-tutorial-2.dat`. Save the script and click Play again. Use the new filename in step 5 as well.
 
-The first three lines of `Start()` prepare the data for the screen.
+The first three lines of `Awake()` prepare the data for the screen.
 
 | Call | What it does |
 | --- | --- |

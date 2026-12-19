@@ -77,7 +77,7 @@ using UnityEngine.SceneManagement;
 
 public sealed class CoinStartup : MonoBehaviour
 {
-    async void Start()
+    async void Awake()
     {
         try
         {
