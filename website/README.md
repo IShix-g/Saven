@@ -28,6 +28,12 @@ UI strings for our own components live in `src/content/i18n/en.json` (default) a
 
 The notice above every page comes from `siteNotice` in those files (`src/components/Banner.astro`). Set it to `""` in both files to hide it.
 
+## Markdown exports
+
+Astro builds `index.md` alongside each HTML page. Each language has a Markdown index (`/llms.txt`, `/ja/llms.txt`) and a complete copy (`/llms-full.txt`, `/ja/llms-full.txt`). The Japanese exports include the English API reference, just like the site.
+
+Edit the source pages under `src/content/docs/`. When adding MDX components, update the conversion in `src/markdown.ts` and check the output in `dist/` after `npm run build`. The crawler rules and sitemap URL live in `public/robots.txt`.
+
 ## API reference
 
 The pages under `src/content/docs/api/` are generated from the XML documentation comments in `Packages/com.ishix.saven/Runtime`. The Japanese site displays the same English API reference through Starlight's locale fallback. Do not edit the generated pages by hand. After changing the public API or its comments, regenerate them from the repository root and commit the result:

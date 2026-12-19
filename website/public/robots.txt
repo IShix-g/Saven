@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://saven.ishix-jp.com/sitemap-index.xml
