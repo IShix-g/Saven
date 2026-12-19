@@ -7,9 +7,11 @@ export async function documents() {
 	const entries = await getCollection('docs', ({ data }) => !data.draft);
 	// Starlight's root index has ID "index", while ja/index and api/index use "ja" and "api".
 	const bySlug = new Map(entries.map(entry => [entry.id === 'index' ? '' : entry.id, entry]));
-	const paths = [...bySlug.keys()].filter(path => path !== 'ja' && !path.startsWith('ja/')).sort();
+	const slugs = [...bySlug.keys()];
+	const english = slugs.filter(path => path !== 'ja' && !path.startsWith('ja/')).sort();
+	const japanese = [...new Set(slugs.map(path => path.replace(/^ja(?:\/|$)/, '')))].sort();
 
-	return ['', 'ja'].map(locale => paths.map(path => {
+	return ['', 'ja'].map(locale => (locale ? japanese : english).map(path => {
 		// Starlight serves the English API reference in both locales.
 		const slug = [locale, path].filter(Boolean).join('/');
 		const source = bySlug.get(slug) ?? bySlug.get(path)!;

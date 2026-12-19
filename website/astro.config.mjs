@@ -45,6 +45,7 @@ export default defineConfig({
 			routeMiddleware: './src/routeData.ts',
 			components: {
 				Banner: './src/components/Banner.astro',
+				LanguageSelect: './src/components/LanguageSelect.astro',
 				MarkdownContent: './src/components/MarkdownContent.astro',
 				PageTitle: './src/components/PageTitle.astro',
 			},
