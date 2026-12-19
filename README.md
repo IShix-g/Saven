@@ -88,6 +88,14 @@ public sealed class SaveExample : MonoBehaviour
 
 How to add it to your game, when to save, and how to use the recovery dialog are explained [after the quick start in the documentation](https://saven.ishix-jp.com/#adding-it-to-your-game).
 
+## AI coding skill
+
+Saven includes a skill that Unity AI Assistant can discover automatically. For Claude Code and other external coding agents, select **Window > Saven > Copy AI Skill** in the Unity Editor.
+
+The folder picker starts at the Unity project root (the parent of `Assets/`) on first use and remembers the folder you choose. When Saven finds a parent Git repository, you can also open the picker at its root. You can choose any destination in the picker. The menu copies the skill to `.claude/skills/saven/` and `.agents/skills/saven/` under the chosen folder and reports the result in the Console.
+
+Running the menu again replaces both `saven/` folders, including files removed from the new version. Put project-specific instructions in a separate skill or file. If the copied skill is older than the installed Saven package, the Editor warns at startup. Run the menu again to update the copies.
+
 ## Documentation
 
 Usage details, settings, device benchmarks, and sample descriptions are on the documentation site.

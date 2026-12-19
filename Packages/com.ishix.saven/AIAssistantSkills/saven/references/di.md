@@ -1,0 +1,127 @@
+# DI integration (VContainer / Reflex)
+
+Docs: https://saven.ishix-jp.com/di/ · Tutorial: https://saven.ishix-jp.com/tutorial-vcontainer/
+
+| Container | Version | Namespace |
+| --- | --- | --- |
+| VContainer | 1.19.0+ | `Saven.Integrations.VContainer` |
+| Reflex | 14.5.0+ | `Saven.Integrations.Reflex` |
+
+The integration compiles automatically when the container package is present. With your own asmdef, reference `Saven` and `VContainer` / `Reflex`.
+
+## Flow
+
+Containers are built in `Awake()` right after a scene loads and cannot wait for Saven. So:
+
+1. `Loading` scene: `await SavenManager.InitializeAsync(GameSaves.Configuration)` → `await SavenManager.RecoverPendingLoadsAsync()` → load `Game`.
+2. `Game` scene: register `SaveState<T>` from `SavenManager.GetInitializedService()`.
+
+`GetInitializedService()` throws if Saven is not initialized (for example Play pressed directly in `Game` without the Editor direct-play hook from `setup.md`).
+
+Share registrations:
+
+```csharp
+public static class GameSaves
+{
+    public static readonly SavenConfiguration Configuration = CreateConfiguration();
+
+    static SavenConfiguration CreateConfiguration()
+    {
+        var configuration = new SavenConfiguration();
+        configuration.Register<PlayerProgress>("progress.dat");
+        return configuration;
+    }
+}
+```
+
+## VContainer
+
+```csharp
+using Saven;
+using Saven.Integrations.VContainer;
+using VContainer;
+using VContainer.Unity;
+
+public sealed class GameLifetimeScope : LifetimeScope
+{
+    protected override void Configure(IContainerBuilder builder)
+    {
+        var saves = SavenManager.GetInitializedService();
+        builder.RegisterSaveState<PlayerProgress>(saves);
+        builder.Register<PlayerProgressService>(Lifetime.Singleton);
+    }
+}
+```
+
+To also use a container in `Loading`: override `protected override async void Awake()`, await `InitializeAsync(...)`, then call `base.Awake()`. In that case `LoadObject` should await `WhenInitializedAsync()` instead of initializing again.
+
+## Reflex
+
+```csharp
+using Reflex.Core;
+using Reflex.Enums;
+using Saven;
+using Saven.Integrations.Reflex;
+using UnityEngine;
+
+[RequireComponent(typeof(ContainerScope))]
+public sealed class GameInstaller : MonoBehaviour, IInstaller
+{
+    public void InstallBindings(ContainerBuilder builder)
+    {
+        var saves = SavenManager.GetInitializedService();
+        builder.RegisterSaveState<PlayerProgress>(saves);
+        builder.RegisterType(typeof(PlayerProgressService), Lifetime.Singleton, Resolution.Lazy);
+    }
+}
+```
+
+Reflex cannot wait in the startup scene; always initialize before the scene with the container.
+
+## Services
+
+```csharp
+public sealed class PlayerProgressService
+{
+    readonly SaveState<PlayerProgress> _state;
+
+    public PlayerProgressService(SaveState<PlayerProgress> state) => _state = state;
+
+    public int Level => _state.Model.Level;          // read state.Model every time
+    public void SetLevel(int level) => _state.Model.Level = level; // memory only; save elsewhere or rely on auto-save
+}
+```
+
+- `RegisterSaveState<T>(saves)` per type, or `builder.RegisterAllSaveStates(saves)` for all registered types.
+- The injected `SaveState<T>` is the same instance as `SavenManager.GetState<T>()`.
+- `Model` is replaced by reset, recovery, and cloud restore. Never store `state.Model` in a field. `Reloaded` fires on recovery / cloud restore, `ResetCompleted` on reset.
+- While `LoadStatus == RecoveryPending`, the model holds defaults and saving is blocked.
+- With an `AppBootstrapper`, use `InitializeAsync(GameSaves.Configuration)` / `Initialize(GameSaves.Configuration)`, and keep its `DefaultExecutionOrder` smaller than the container's (VContainer `-5000`, Reflex `-1,000,000,000`).
+
+## Edit Mode tests
+
+Use an independent `SavenService` per test, with a temporary folder you delete afterwards:
+
+```csharp
+var configuration = new SavenConfiguration(saveDirectoryRoot: testDirectory);
+configuration.Register<PlayerProgress>("progress.dat");
+var saves = SavenInitializer.Initialize(configuration);
+builder.RegisterSaveState<PlayerProgress>(saves);
+```
+
+To avoid depending on Saven Settings, build the store yourself:
+
+```csharp
+var store = new SaveStore(
+    directory: testDirectory,
+    serializer: new JsonSavenSerializer(),
+    schemaVersion: 1,
+    fileName: "progress.dat",
+    protector: null);
+
+var saves = new SavenService();
+saves.Register<PlayerProgress>(store, () => new PlayerProgress { Level = 1 });
+saves.Initialize();
+```
+
+To test persistence: `await saves.SaveAsync<PlayerProgress>()`, then initialize a new `SavenService` on the same directory and check the value.
