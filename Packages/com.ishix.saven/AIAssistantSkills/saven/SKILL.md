@@ -72,7 +72,7 @@ public sealed class SaveExample : MonoBehaviour
 | --- | --- | --- |
 | Backup recovery fails | Archives the bad file, logs an error, starts over with defaults | Protects the file, finishes with `LoadStatus == RecoveryPending`, saving for that model is blocked |
 | Async importer (`ISavenAsyncImporter<T>`) | Throws | Supported |
-| Worker-thread loading | No | JSON formats, when no migration is registered |
+| Worker-thread deserialization | No | JsonUtility and Newtonsoft.Json can use a worker when **Allow Worker Deserialization** is enabled, the model has no migrations and the store has no protector. See [platform limits](references/serializers.md). |
 
 With `InitializeAsync()`, **always** follow it with recovery before gameplay:
 
@@ -96,7 +96,8 @@ await SavenManager.RecoverPendingLoadsAsync(); // shows "Load again" / "Start ov
 - **Never throw from `OnSavenInitialize()`.** Fix invalid values instead (for example `Items ??= new List<string>();`). A throw makes initialization fail on every launch.
 - **Fields with initializers can still be `null` after loading.** Normalize them in `OnSavenInitialize()`.
 - **The serializer decides what is saved.** The default JsonUtility saves `public` fields and `[SerializeField]` fields only — not properties, `Dictionary`, or multidimensional arrays — and nested classes need `[Serializable]`. Missing members fail silently.
-- **Don't change the save format, save folder, or encryption after release.** Existing saves become unreadable. Release mode in Settings locks them.
+- **Release mode locks Save Folder Name, Serializer and Encrypt Local Saves.** Changing the folder or serializer can prevent Saven from finding or reading existing saves.
+- **On iOS and Android, Saven reads the file header to detect encryption.** Turning device encryption on or off changes how Saven writes the next save. Reading an encrypted save still requires the original device key.
 - **Changing a saved model's shape after release needs a schema migration**: keep the same file name and serializer, raise `schemaVersion`, register `RegisterMigration<TOld, TNew>`. Migrations are not chained; register one per old version with `fromSchemaVersion`.
 - **Moving from PlayerPrefs or a custom format** is an Importer, not a migration.
 - **No auto-save runs while any model is `RecoveryPending`.**

@@ -27,7 +27,8 @@ public sealed partial class PlayerProgress
 ```
 
 - **Editor Serializer Override** saves a different format and file in the Editor only (JSON → readable `<file>.editor.json`). Set it to **None** to test the build's format.
-- JsonUtility and Newtonsoft.Json can deserialize on a worker thread during `InitializeAsync()` (Allow Worker Deserialization), except for models with migrations.
+- During `InitializeAsync()`, JsonUtility and Newtonsoft.Json can deserialize on a worker thread when **Allow Worker Deserialization** is enabled, the model has no registered migrations and the store has no `ISaveProtector`. This also requires a current synchronization context and worker thread support (unavailable in WebGL builds).
+- On iOS and Android players, Saven supplies a device protector even when **Encrypt Local Saves** is off so it can read previously encrypted saves. JSON deserialization stays on the calling thread. A custom protector has the same effect on any platform.
 - Custom format: a `[Serializable]` concrete class with a public parameterless constructor implementing `ISavenSerializer` (`FormatId`, `Serialize<T>`, `Deserialize<T>`) in a runtime assembly. `FormatId` is 1–255 UTF-8 bytes and must never change.
 
 ## Importers: first-time migration from PlayerPrefs or a custom format
