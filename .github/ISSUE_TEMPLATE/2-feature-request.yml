@@ -1,0 +1,58 @@
+name: Feature request
+description: Suggest a new feature or an improvement for Saven.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for your idea. Before you submit, please check the [documentation](https://saven.ishix-jp.com/) and the existing issues.
+        Japanese is also welcome. / 日本語でも書いていただけます。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem do you want to solve?
+      description: Describe the situation and what is hard to do with Saven today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Your idea
+      description: How would you like Saven to work? An API example is welcome.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround or alternatives
+      description: How do you handle it now? Other ideas you thought about are also welcome.
+
+  - type: dropdown
+    id: features
+    attributes:
+      label: Related features
+      multiple: true
+      options:
+        - Initialize / Save / Load
+        - Auto-save
+        - Recovery / Backups
+        - Encryption
+        - Cloud save
+        - Serializers
+        - DI (VContainer / Reflex)
+        - Save File Viewer
+        - Dialogs
+        - Schema migration
+        - Other / Not sure
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I checked the documentation and the existing issues.
+          required: true

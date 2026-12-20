@@ -1,0 +1,85 @@
+name: Question
+description: Ask how to use Saven or consult about your setup.
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before you ask, please check the [documentation](https://saven.ishix-jp.com/). Your answer may already be there.
+        Japanese is also welcome. / 日本語でも書いていただけます。
+
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to ask?
+    validations:
+      required: true
+
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+      description: Tell us what you tried and which documentation pages you read.
+
+  - type: input
+    id: saven-version
+    attributes:
+      label: Saven version
+      placeholder: e.g. 1.6.0
+    validations:
+      required: true
+
+  - type: input
+    id: unity-version
+    attributes:
+      label: Unity version
+      placeholder: e.g. 6000.0.40f1
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - Unity Editor
+        - iOS
+        - Android
+        - Other
+
+  - type: dropdown
+    id: features
+    attributes:
+      label: Related features
+      multiple: true
+      options:
+        - Initialize / Save / Load
+        - Auto-save
+        - Recovery / Backups
+        - Encryption
+        - Cloud save
+        - Serializers
+        - DI (VContainer / Reflex)
+        - Save File Viewer
+        - Dialogs
+        - Schema migration
+        - Other / Not sure
+
+  - type: textarea
+    id: code
+    attributes:
+      label: Code and logs
+      description: Paste the related code or console logs, if any.
+      render: csharp
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I checked the documentation and the existing issues.
+          required: true
+        - label: I did not include encryption keys, save data of real users, or other personal or secret information.
+          required: true

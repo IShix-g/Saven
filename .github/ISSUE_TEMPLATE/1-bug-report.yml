@@ -1,0 +1,111 @@
+name: Bug report
+description: Report something in Saven that does not work as expected.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug. Before you submit, please check the [documentation](https://saven.ishix-jp.com/) and the existing issues.
+        Japanese is also welcome. / 日本語でも書いていただけます。
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the problem in a few sentences.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Tell us the steps that cause the problem. A small project or sample scene helps a lot.
+      placeholder: |
+        1. Call `Initialize()` at startup
+        2. Call `Save<T>()` after ...
+        3. Restart the app
+        4. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: input
+    id: saven-version
+    attributes:
+      label: Saven version
+      placeholder: e.g. 1.6.0
+    validations:
+      required: true
+
+  - type: input
+    id: unity-version
+    attributes:
+      label: Unity version
+      placeholder: e.g. 6000.0.40f1
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: Where does the problem happen?
+      multiple: true
+      options:
+        - Unity Editor
+        - iOS
+        - Android
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Device and OS version
+      description: For iOS or Android, tell us the device model and OS version.
+      placeholder: e.g. iPhone 15, iOS 18.2 / Pixel 8, Android 15
+
+  - type: dropdown
+    id: features
+    attributes:
+      label: Related features
+      multiple: true
+      options:
+        - Initialize / Save / Load
+        - Auto-save
+        - Recovery / Backups
+        - Encryption
+        - Cloud save
+        - Serializers
+        - DI (VContainer / Reflex)
+        - Save File Viewer
+        - Dialogs
+        - Schema migration
+        - Other / Not sure
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Code and logs
+      description: Paste the related code and console logs or stack traces.
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I checked the documentation and the existing issues.
+          required: true
+        - label: I did not include encryption keys, save data of real users, or other personal or secret information.
+          required: true
