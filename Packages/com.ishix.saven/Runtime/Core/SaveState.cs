@@ -5,12 +5,23 @@ namespace Saven
 {
     /// <summary>A registered model with its load status and save events.</summary>
     /// <remarks>Get it from <see cref="SavenManager.GetState{T}"/> or <see cref="SavenService.GetState{T}"/>.</remarks>
-    public sealed class SaveState<T> where T : class
+    public sealed class SaveState<T> : ISaveStatePartParent where T : class
     {
         /// <summary>The current model.</summary>
         /// <remarks>Reset, load recovery, and cloud restoration replace the instance, so read it again after
         /// <see cref="ResetCompleted"/> or <see cref="Reloaded"/>. While the save awaits load recovery, this holds a default model.</remarks>
         public T Model { get; internal set; }
+        /// <summary>Creates a handle to a child model of this save state.</summary>
+        /// <param name="selector">Selects a child reference from the current parent model on every read.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="selector"/> is null.</exception>
+        public SaveStatePart<TPart> GetPart<TPart>(Func<T, TPart> selector) where TPart : class
+        {
+            if (selector == null)
+                throw new ArgumentNullException(nameof(selector));
+
+            return new SaveStatePart<TPart>(this, () => selector(Model));
+        }
+
         /// <summary>How the current model was obtained.</summary>
         public SavenLoadStatus LoadStatus { get; internal set; }
 

@@ -106,6 +106,34 @@ public Exception PendingLoadError { get; }
 
 ## Methods
 
+### <a id="Saven_SaveState_1_GetPart__1_System_Func__0___0__"></a> GetPart<TPart\>\(Func<T, TPart\>\)
+
+Creates a handle to a child model of this save state.
+
+```csharp
+public SaveStatePart<TPart> GetPart<TPart>(Func<T, TPart> selector) where TPart : class
+```
+
+#### Parameters
+
+`selector` [Func](https://learn.microsoft.com/dotnet/api/system.func\-2)<T, TPart\>
+
+Selects a child reference from the current parent model on every read.
+
+#### Returns
+
+ [SaveStatePart](../../core/savestatepart-1/)<TPart\>
+
+#### Type Parameters
+
+`TPart`
+
+#### Exceptions
+
+ [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception)
+
+<code class="paramref">selector</code> is null.
+
 ### <a id="Saven_SaveState_1_HasSave"></a> HasSave\(\)
 
 Use [`SaveState<T>.HasSaveFile`](../../core/savestate-1/#Saven_SaveState_1_HasSaveFile) instead. This method is planned for removal in the next major version.

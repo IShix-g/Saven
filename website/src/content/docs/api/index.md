@@ -27,6 +27,7 @@ Public API of the Saven Runtime assembly, generated from the XML documentation c
 | [SavenService](./core/savenservice/) | Class | Owns registered saves. Call from the game thread. |
 | [SavenSettings](./core/savensettings/) | Class | Project settings for Saven, stored in an asset loaded from Resources. |
 | [SaveState&lt;T&gt;](./core/savestate-1/) | Class | A registered model with its load status and save events. |
+| [SaveStatePart&lt;T&gt;](./core/savestatepart-1/) | Class | A handle to a child model within a registered save state. |
 
 ## Storage
 

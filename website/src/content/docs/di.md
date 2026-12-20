@@ -257,6 +257,43 @@ From `SaveState<T>`, you can get the loaded data from `Model` and the load resul
 - When it is replaced by recovery or a cloud restore, `state.Reloaded` is called; for a reset, `state.ResetCompleted` is called.
 - While `state.LoadStatus` is `RecoveryPending`, initial data is in use and saving is stopped.
 
+## Injecting a child model
+
+If `ProgressData` is a registered save model and its `Items` member holds an `ItemDatas` reference, use `SaveStatePart<ItemDatas>` to give a consumer access to that child. After initialization, you can create a handle through any of these APIs.
+
+```csharp
+var saves = SavenManager.GetInitializedService();
+var state = saves.GetState<ProgressData>();
+var fromState = state.GetPart(progress => progress.Items);
+var fromService = saves.GetStatePart<ProgressData, ItemDatas>(progress => progress.Items);
+var fromManager = SavenManager.GetStatePart<ProgressData, ItemDatas>(progress => progress.Items);
+```
+
+For both VContainer and Reflex, register the handle explicitly with the extension in the container's Saven integration namespace.
+
+```csharp
+builder.RegisterSaveStatePart<ProgressData, ItemDatas>(saves, progress => progress.Items);
+```
+
+Register the consumer with the container as usual. It can take a `SaveStatePart<ItemDatas>` constructor argument.
+
+```csharp
+public sealed class InventoryService
+{
+    readonly SaveStatePart<ItemDatas> _items;
+
+    public InventoryService(SaveStatePart<ItemDatas> items) => _items = items;
+
+    public ItemDatas Items => _items.Model;
+}
+```
+
+- Each acquisition creates a new handle. `RegisterAllSaveStates` registers only whole save states. Keep `ProgressData` as the save model for `Items`.
+- If you register multiple parts with the same child type, the constructor argument type alone cannot distinguish them.
+- Keep the handle and read `.Model` when you need the current child. Each read invokes the selector with the current parent model. Previously obtained child references keep pointing to the original instances when the child or parent is replaced.
+- The selector should return the child reference held by the parent. Its result may be null, and exceptions from the selector propagate to the reader. Passing a null selector throws `ArgumentNullException` at acquisition or registration.
+- `LoadStatus`, `FilePath`, and `HasSaveFile()` reflect the parent. `BeforeSave`, `SaveCompleted`, `ResetCompleted`, and `Reloaded` follow the parent's save lifecycle. Directly replacing `Items` does not raise these events.
+
 ## Edit Mode tests
 
 In Edit Mode, use an independent `SavenService` for each test. With `SavenInitializer`, you can group registration and initialization with `SavenConfiguration`, just like `SavenManager` in Play Mode.

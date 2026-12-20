@@ -61,3 +61,41 @@ public static ContainerBuilder RegisterSaveState<T>(this ContainerBuilder builde
 
 `T`
 
+### <a id="Saven_Integrations_Reflex_SavenReflexContainerBuilderExtensions_RegisterSaveStatePart__2_Reflex_Core_ContainerBuilder_Saven_SavenService_System_Func___0___1__"></a> RegisterSaveStatePart<TParent, TPart\>\(ContainerBuilder, SavenService, Func<TParent, TPart\>\)
+
+Registers a handle to a child model of the registered parent state.
+
+```csharp
+public static ContainerBuilder RegisterSaveStatePart<TParent, TPart>(this ContainerBuilder builder, SavenService service, Func<TParent, TPart> selector) where TParent : class where TPart : class
+```
+
+#### Parameters
+
+`builder` ContainerBuilder
+
+`service` [SavenService](../../core/savenservice/)
+
+`selector` [Func](https://learn.microsoft.com/dotnet/api/system.func\-2)<TParent, TPart\>
+
+Selects a child reference from the current parent model on every read.
+
+#### Returns
+
+ ContainerBuilder
+
+#### Type Parameters
+
+`TParent`
+
+`TPart`
+
+#### Remarks
+
+Multiple registrations with the same child type cannot be distinguished by the injection type alone.
+
+#### Exceptions
+
+ [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception)
+
+<code class="paramref">service</code> or <code class="paramref">selector</code> is null.
+

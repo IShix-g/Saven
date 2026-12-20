@@ -235,6 +235,36 @@ public static SaveState<T> GetState<T>() where T : class
 
 Throws [`InvalidOperationException`](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) before initialization or when <code class="typeparamref">T</code> is not registered.
 
+### <a id="Saven_SavenManager_GetStatePart__2_System_Func___0___1__"></a> GetStatePart<TParent, TPart\>\(Func<TParent, TPart\>\)
+
+Creates a handle to a child model of the registered parent state.
+
+```csharp
+public static SaveStatePart<TPart> GetStatePart<TParent, TPart>(Func<TParent, TPart> selector) where TParent : class where TPart : class
+```
+
+#### Parameters
+
+`selector` [Func](https://learn.microsoft.com/dotnet/api/system.func\-2)<TParent, TPart\>
+
+Selects a child reference from the current parent model on every read.
+
+#### Returns
+
+ [SaveStatePart](../../core/savestatepart-1/)<TPart\>
+
+#### Type Parameters
+
+`TParent`
+
+`TPart`
+
+#### Exceptions
+
+ [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception)
+
+<code class="paramref">selector</code> is null.
+
 ### <a id="Saven_SavenManager_Initialize_Saven_SavenConfiguration_"></a> Initialize\(SavenConfiguration\)
 
 Applies the configuration and loads the registered saves.

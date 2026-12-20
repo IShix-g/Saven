@@ -309,6 +309,43 @@ public sealed class SaveInitializer : MonoBehaviour
 - 復旧とクラウド復元で差し替わったときは `state.Reloaded`、リセットでは `state.ResetCompleted` が呼ばれます。
 - `state.LoadStatus` が `RecoveryPending` の間は、初期データを使っていて、保存は止まっています。
 
+## 子モデルを注入する
+
+登録済みのセーブモデル `ProgressData` の `Items` が `ItemDatas` の参照を持つ場合は、`SaveStatePart<ItemDatas>` を使って子モデルを利用側に渡せます。初期化後、次のいずれかの API でハンドルを取得できます。
+
+```csharp
+var saves = SavenManager.GetInitializedService();
+var state = saves.GetState<ProgressData>();
+var fromState = state.GetPart(progress => progress.Items);
+var fromService = saves.GetStatePart<ProgressData, ItemDatas>(progress => progress.Items);
+var fromManager = SavenManager.GetStatePart<ProgressData, ItemDatas>(progress => progress.Items);
+```
+
+VContainer と Reflex のどちらでも、各コンテナ用の Saven 連携名前空間にある拡張メソッドを使い、ハンドルを明示的に登録します。
+
+```csharp
+builder.RegisterSaveStatePart<ProgressData, ItemDatas>(saves, progress => progress.Items);
+```
+
+利用側のクラスは通常どおりコンテナに登録し、コンストラクターで `SaveStatePart<ItemDatas>` を受け取ります。
+
+```csharp
+public sealed class InventoryService
+{
+    readonly SaveStatePart<ItemDatas> _items;
+
+    public InventoryService(SaveStatePart<ItemDatas> items) => _items = items;
+
+    public ItemDatas Items => _items.Model;
+}
+```
+
+- 取得するたびに新しいハンドルを作ります。`RegisterAllSaveStates` が登録するのはセーブモデル全体の状態です。`Items` は `ProgressData` の一部として保存します。
+- 同じ子型のパーツを複数登録すると、コンストラクター引数の型だけでは区別できません。
+- ハンドルを保持し、最新の子が必要になったときに `.Model` を読みます。読み取るたびに現在の親モデルでセレクターを実行します。子や親が差し替わっても、取得済みの子の参照は元のインスタンスを指し続けます。
+- セレクターは親が保持する子の参照を返すようにします。戻り値が null の場合はそのまま返し、セレクターの例外は読み取り元へ伝わります。セレクター自体が null の場合は、取得・登録時に `ArgumentNullException` が発生します。
+- `LoadStatus`、`FilePath`、`HasSaveFile()` は親の状態を返します。`BeforeSave`、`SaveCompleted`、`ResetCompleted`、`Reloaded` は親の保存などの操作に応じて発火します。`Items` を直接差し替えるだけでは発火しません。
+
 ## Edit Mode テスト
 
 Edit Mode では、テストごとに独立した `SavenService` を使います。`SavenInitializer` を使うと、Play Mode の `SavenManager` と同じように `SavenConfiguration` で登録と初期化をまとめられます。

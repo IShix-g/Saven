@@ -308,6 +308,19 @@ namespace Saven
         /// <remarks>Throws <see cref="InvalidOperationException"/> before initialization or when <typeparamref name="T"/> is not registered.</remarks>
         public SaveState<T> GetState<T>() where T : class => GetEntry<T>().State;
 
+        /// <summary>Creates a handle to a child model of the registered parent state.</summary>
+        /// <param name="selector">Selects a child reference from the current parent model on every read.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="selector"/> is null.</exception>
+        public SaveStatePart<TPart> GetStatePart<TParent, TPart>(Func<TParent, TPart> selector)
+            where TParent : class
+            where TPart : class
+        {
+            if (selector == null)
+                throw new ArgumentNullException(nameof(selector));
+
+            return GetState<TParent>().GetPart(selector);
+        }
+
         internal IEnumerable<object> GetStates()
         {
             EnsureInitialized();

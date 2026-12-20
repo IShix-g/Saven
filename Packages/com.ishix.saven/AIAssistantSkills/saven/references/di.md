@@ -98,6 +98,20 @@ public sealed class PlayerProgressService
 - While `LoadStatus == RecoveryPending`, the model holds defaults and saving is blocked.
 - With an `AppBootstrapper`, use `InitializeAsync(GameSaves.Configuration)` / `Initialize(GameSaves.Configuration)`, and keep its `DefaultExecutionOrder` smaller than the container's (VContainer `-5000`, Reflex `-1,000,000,000`).
 
+## Child models
+
+Use `SaveStatePart<ItemDatas>` when only the child held by a registered `ProgressData` model is needed. Acquire it via `saves.GetState<ProgressData>().GetPart(progress => progress.Items)`, `saves.GetStatePart<ProgressData, ItemDatas>(progress => progress.Items)`, or the same `GetStatePart` call on `SavenManager`.
+
+Register it explicitly on either container after initialization and inject `SaveStatePart<ItemDatas>` through the consumer's constructor.
+
+```csharp
+builder.RegisterSaveStatePart<ProgressData, ItemDatas>(saves, progress => progress.Items);
+```
+
+- The parent is the registered save model. `RegisterAllSaveStates` does not register parts. If several parts use the same child type, the constructor argument type alone cannot distinguish them.
+- Hold the handle and read `.Model` each time. The selector receives the current parent and returns its child reference, including null. Previously obtained references keep pointing to their original instances. Selector exceptions propagate and a null selector is rejected at acquisition or registration.
+- Load status, file information, and events follow the parent. Direct child replacement does not raise parent events.
+
 ## Edit Mode tests
 
 Use an independent `SavenService` per test, with a temporary folder you delete afterwards:
