@@ -80,12 +80,12 @@ public class PlayerData
 外から値を書き換えられないようにしたい場合は、保存するフィールドと、ゲーム側から値を読むプロパティを分けられます。
 
 ```csharp
-[SerializeField] private int level = 1;
-public int Level => level;
-public void LevelUp() => level++;
+[SerializeField] private int _level = 1;
+public int Level => _level;
+public void LevelUp() => _level++;
 ```
 
-この場合、JSON に出る名前は小文字の `level` です。公開済みのセーブに `Level` が入っている場合は、名前を変える前に[旧データの引き継ぎ](../schema-migration/)も確認してください。
+この場合、JSON に出る名前は `_level` です。公開済みのセーブに `Level` が入っている場合は、名前を変える前に[旧データの引き継ぎ](../schema-migration/)も確認してください。
 
 ## 2. Dictionary の中身が保存されない
 
@@ -157,22 +157,22 @@ public class Inventory : ISerializationCallbackReceiver
 {
     public int Capacity = 100;
     [System.NonSerialized] public Dictionary<string, int> Items = new();
-    [SerializeField] private List<ItemStack> stacks = new();
+    [SerializeField] private List<ItemStack> _stacks = new();
 
     public void OnBeforeSerialize()
     {
-        stacks ??= new List<ItemStack>();
-        stacks.Clear();
+        _stacks ??= new List<ItemStack>();
+        _stacks.Clear();
         foreach (var pair in Items)
-            stacks.Add(new ItemStack { Id = pair.Key, Count = pair.Value });
+            _stacks.Add(new ItemStack { Id = pair.Key, Count = pair.Value });
     }
 
     public void OnAfterDeserialize()
     {
         Items = new Dictionary<string, int>();
-        if (stacks == null) return;
+        if (_stacks == null) return;
 
-        foreach (var stack in stacks)
+        foreach (var stack in _stacks)
         {
             if (stack == null || string.IsNullOrEmpty(stack.Id)) continue;
             Items[stack.Id] = stack.Count;
@@ -279,8 +279,8 @@ public class Board
 | 宣言 | JSON に入るか |
 | --- | --- |
 | `public int Level;` | 入る |
-| `private int level;` | 入らない |
-| `[SerializeField] private int level;` | 入る |
+| `private int _level;` | 入らない |
+| `[SerializeField] private int _level;` | 入る |
 | `public int Level { get; set; }` | 入らない |
 | `public static int Level;` | 入らない |
 | `public readonly int Level;` | 入らない |

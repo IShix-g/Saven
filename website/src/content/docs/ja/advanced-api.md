@@ -52,41 +52,41 @@ using UnityEngine;
 
 public sealed class SessionExample : MonoBehaviour
 {
-    PlayerProgress progress;
-    SaveSession<PlayerProgress> session;
-    SaveOnPause<PlayerProgress> pauseSave;
+    PlayerProgress _progress;
+    SaveSession<PlayerProgress> _session;
+    SaveOnPause<PlayerProgress> _pauseSave;
 
     void Awake()
     {
         var settings = SavenSettings.LoadFromResources();
         var store = settings.CreateSaveStore("session-example.dat");
         var saves = new SaveSession<PlayerProgress>(
-            store, () => progress, settings.AutoSaveInterval);
+            store, () => _progress, settings.AutoSaveInterval);
 
         var (status, loaded) = saves.Initialize();
-        progress = loaded ?? new PlayerProgress();
-        Debug.Log($"{status} / Level {progress.Level}");
+        _progress = loaded ?? new PlayerProgress();
+        Debug.Log($"{status} / Level {_progress.Level}");
 
-        session = saves;
-        session.BeforeSave += OnBeforeSave;
-        session.SaveCompleted += OnSaveCompleted;
-        session.SaveFailed += OnSaveFailed;
-        pauseSave = new SaveOnPause<PlayerProgress>(session) { Enabled = settings.SaveOnPause };
+        _session = saves;
+        _session.BeforeSave += OnBeforeSave;
+        _session.SaveCompleted += OnSaveCompleted;
+        _session.SaveFailed += OnSaveFailed;
+        _pauseSave = new SaveOnPause<PlayerProgress>(_session) { Enabled = settings.SaveOnPause };
     }
 
     public void LevelUp()
     {
-        if (session == null) return;
-        progress.Level++;
-        session.MarkDirty();
+        if (_session == null) return;
+        _progress.Level++;
+        _session.MarkDirty();
     }
 
     void Update()
     {
-        session?.TickAutoSave(Time.unscaledDeltaTime);
+        _session?.TickAutoSave(Time.unscaledDeltaTime);
     }
 
-    void OnBeforeSave() => Debug.Log($"保存前 Level {progress.Level}");
+    void OnBeforeSave() => Debug.Log($"保存前 Level {_progress.Level}");
 
     void OnSaveCompleted(bool ok) => Debug.Log($"保存結果 {ok}");
 
@@ -98,17 +98,17 @@ public sealed class SessionExample : MonoBehaviour
 
     void OnDestroy()
     {
-        if (session == null) return;
-        session.BeforeSave -= OnBeforeSave;
-        session.SaveCompleted -= OnSaveCompleted;
-        session.SaveFailed -= OnSaveFailed;
+        if (_session == null) return;
+        _session.BeforeSave -= OnBeforeSave;
+        _session.SaveCompleted -= OnSaveCompleted;
+        _session.SaveFailed -= OnSaveFailed;
     }
 
     void OnApplicationPause(bool paused)
     {
         try
         {
-            pauseSave?.HandlePause(paused);
+            _pauseSave?.HandlePause(paused);
         }
         catch (System.Exception error)
         {
@@ -118,7 +118,7 @@ public sealed class SessionExample : MonoBehaviour
 }
 ```
 
-`() => progress` は保存時に現在のモデルを返す関数です。ボタンを押した直後に同期で書き込むには、`session.MarkDirty();` の代わりに `session.Save();` を呼びます。
+`() => _progress` は保存時に現在のモデルを返す関数です。ボタンを押した直後に同期で書き込むには、`_session.MarkDirty();` の代わりに `_session.Save();` を呼びます。
 
 - `Initialize()` は、データなし・通常の読み込み・バックアップから復旧・一時ファイルから復旧（`RecoveredFromTemporary`）のいずれかを返します。読み込みに失敗すると例外になり、初期化に成功するまで保存できません。`SavenManager` や `SavenService` と違い、`SaveSession<T>` は初期データでの自動完了を行いません。
 - `Save()` は `BeforeSave` の後にスナップショットを 1 回取得し、同期で書き込みます。`SaveCompleted` には書き込みが成功すると `true`、失敗すると `false` が渡ります。
@@ -139,23 +139,23 @@ var (status, loaded) = await saves.InitializeWithRecoveryAsync(
 ### 保存に失敗したとき
 
 - `SaveFailed` には各保存試行が失敗した原因の例外が渡ります。容量不足では `SavenStorageFullException` を受け取れます。一時停止と復帰はゲーム側で管理します。
-- `HasPendingStorageSave` が `true` のときに `await session.RetryPendingStorageSaveAsync()` を使うと、保持中のスナップショットで再試行できます。失敗した場合は `await` からも原因の例外を受け取れます。
+- `HasPendingStorageSave` が `true` のときに `await _session.RetryPendingStorageSaveAsync()` を使うと、保持中のスナップショットで再試行できます。失敗した場合は `await` からも原因の例外を受け取れます。
 
 ## 自動保存
 
 上の例では `settings.AutoSaveInterval` で間隔を渡しています。既定の **Off** では、変更を通知しても定期保存は実行されません。
 
-- ゲーム状態を変えたら、メインスレッドで `session.MarkDirty()` を呼びます。
-- 同期の `Update()` から毎フレーム `session.TickAutoSave(Time.unscaledDeltaTime)` を呼びます。
+- ゲーム状態を変えたら、メインスレッドで `_session.MarkDirty()` を呼びます。
+- 同期の `Update()` から毎フレーム `_session.TickAutoSave(Time.unscaledDeltaTime)` を呼びます。
 - 最初の変更から間隔が経つと保存します。書き込み中に発生した変更は次の保存対象になります。失敗した場合は、次の間隔で再試行します。
 - 定期保存の成否は `SaveCompleted`、失敗の原因は `SaveFailed` で受け取ります。上の例ではセッションを作成した後に購読し、コンポーネントの破棄時に解除します。
-- 画面遷移などで保存を要求し、その完了を待つときは `try` / `catch` 内で `await session.RequestSaveAsync()` を使います。書き込み中の手動保存要求は次の 1 回にまとめられ、失敗した場合は `await` から原因の例外を受け取れます。
+- 画面遷移などで保存を要求し、その完了を待つときは `try` / `catch` 内で `await _session.RequestSaveAsync()` を使います。書き込み中の手動保存要求は次の 1 回にまとめられ、失敗した場合は `await` から原因の例外を受け取れます。
 
 再生中は通常、シリアライズと暗号化をゲームスレッドで、ファイルの書き込みをワーカースレッドで行います。WebGL 向けのビルドなどでは同期書き込みになります。
 
 ## バックグラウンド移行時の保存
 
-上の例の `pauseSave` が休止と復帰を受け取ります。`OnApplicationPause(false)` も転送してください。復帰を通知すると、次にバックグラウンドに移ったときも保存できます。
+上の例の `_pauseSave` が休止と復帰を受け取ります。`OnApplicationPause(false)` も転送してください。復帰を通知すると、次にバックグラウンドに移ったときも保存できます。
 
 - バックグラウンドへの移行ごとに 1 回、同期で保存します。
 - 一時的に止めるには `Enabled` を `false` にします。

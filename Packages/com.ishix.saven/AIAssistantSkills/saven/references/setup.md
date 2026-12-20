@@ -73,7 +73,7 @@ public sealed class SaveStartup : MonoBehaviour
 // In a reader:
 async void Start()
 {
-    await startup.Ready;
+    await _startup.Ready;
     if (this == null) return; // destroyed while waiting
     var progress = SavenManager.Get<PlayerProgress>();
 }

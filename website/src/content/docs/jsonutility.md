@@ -80,12 +80,12 @@ Run the same code, and all three values are there:
 If you don't want other code changing the value, you can keep the saved field separate from a property the game reads:
 
 ```csharp
-[SerializeField] private int level = 1;
-public int Level => level;
-public void LevelUp() => level++;
+[SerializeField] private int _level = 1;
+public int Level => _level;
+public void LevelUp() => _level++;
 ```
 
-In this case, the name in the JSON is lowercase `level`. If released saves already contain `Level`, read about [carrying over old data](../schema-migration/) before renaming.
+In this case, the name in the JSON is `_level`. If released saves already contain `Level`, read about [carrying over old data](../schema-migration/) before renaming.
 
 ## Dictionary contents aren't saved
 
@@ -157,22 +157,22 @@ public class Inventory : ISerializationCallbackReceiver
 {
     public int Capacity = 100;
     [System.NonSerialized] public Dictionary<string, int> Items = new();
-    [SerializeField] private List<ItemStack> stacks = new();
+    [SerializeField] private List<ItemStack> _stacks = new();
 
     public void OnBeforeSerialize()
     {
-        stacks ??= new List<ItemStack>();
-        stacks.Clear();
+        _stacks ??= new List<ItemStack>();
+        _stacks.Clear();
         foreach (var pair in Items)
-            stacks.Add(new ItemStack { Id = pair.Key, Count = pair.Value });
+            _stacks.Add(new ItemStack { Id = pair.Key, Count = pair.Value });
     }
 
     public void OnAfterDeserialize()
     {
         Items = new Dictionary<string, int>();
-        if (stacks == null) return;
+        if (_stacks == null) return;
 
-        foreach (var stack in stacks)
+        foreach (var stack in _stacks)
         {
             if (stack == null || string.IsNullOrEmpty(stack.Id)) continue;
             Items[stack.Id] = stack.Count;
@@ -279,8 +279,8 @@ A quick reference for declarations in the same class. Each row is a separate exa
 | Declaration | In the JSON? |
 | --- | --- |
 | `public int Level;` | Yes |
-| `private int level;` | No |
-| `[SerializeField] private int level;` | Yes |
+| `private int _level;` | No |
+| `[SerializeField] private int _level;` | Yes |
 | `public int Level { get; set; }` | No |
 | `public static int Level;` | No |
 | `public readonly int Level;` | No |

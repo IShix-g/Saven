@@ -38,7 +38,10 @@ public sealed class CoinGame : MonoBehaviour
         SavenManager.Register<CoinProgress>("coin-tutorial.dat");
         SavenManager.Initialize();
         _progress = SavenManager.Get<CoinProgress>();
+    }
 
+    void Start()
+    {
         RefreshDisplay();
         _addButton.onClick.AddListener(AddCoins);
         _saveButton.onClick.AddListener(SaveCoins);
@@ -103,13 +106,13 @@ Canvas を右クリックして、次の 4 つをすべて Canvas の直下に�
 
 1. `CoinGame.cs` を Hierarchy の **Canvas** にドラッグします。
 2. Canvas の Inspector で、**Coin Game** の **Progress Text** に `ProgressText`、**Status Text** に `StatusText` をドラッグします。
-3. **Add Button** に `AddButton`、**Save Button** に `SaveButton` をドラッグします。ボタンを押したときの処理は `Awake()` で登録するので、Inspector の **On Click ()** は空のままで大丈夫です。
+3. **Add Button** に `AddButton`、**Save Button** に `SaveButton` をドラッグします。ボタンを押したときの処理は `Start()` で登録するので、Inspector の **On Click ()** は空のままで大丈夫です。
 4. **File → Save As** でシーンを `CoinGame` という名前で Assets に保存します。あとで [VContainer 編](../tutorial-vcontainer/) でもこのシーンを使えます。
 5. **Play** を押します。初回は Game ビューのボタンの上に **Level 1** と **Coins 0** が表示されます。
 
 以前の所持金が表示されたら、前回のセーブを読み込めています。0 枚から試すには、Play を止めて `CoinGame.cs` の `Register` に指定したファイル名を `coin-tutorial-2.dat` など未使用の名前に変え、保存してもう一度 Play を押します。手順 5 でも変更後のファイル名を選んでください。
 
-`Awake()` の最初の 3 行で、画面に表示するデータを用意しています。
+`Awake()` で画面に表示するデータを用意し、`Start()` で表示の更新とボタンの登録をしています。
 
 | 呼び出し | 役割 |
 | --- | --- |

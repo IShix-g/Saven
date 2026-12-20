@@ -419,11 +419,11 @@ using UnityEngine;
 
 public sealed class LevelDisplay : MonoBehaviour
 {
-    [SerializeField] SaveStartup startup = null;
+    [SerializeField] SaveStartup _startup = null;
 
     async void Start()
     {
-        await startup.Ready;
+        await _startup.Ready;
         if (this == null) return;
 
         var progress = SavenManager.Get<PlayerProgress>();

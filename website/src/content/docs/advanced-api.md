@@ -52,38 +52,38 @@ using UnityEngine;
 
 public sealed class SessionExample : MonoBehaviour
 {
-    PlayerProgress progress;
-    SaveSession<PlayerProgress> session;
-    SaveOnPause<PlayerProgress> pauseSave;
+    PlayerProgress _progress;
+    SaveSession<PlayerProgress> _session;
+    SaveOnPause<PlayerProgress> _pauseSave;
 
     void Awake()
     {
         var settings = SavenSettings.LoadFromResources();
         var store = settings.CreateSaveStore("session-example.dat");
         var saves = new SaveSession<PlayerProgress>(
-            store, () => progress, settings.AutoSaveInterval);
+            store, () => _progress, settings.AutoSaveInterval);
 
         var (status, loaded) = saves.Initialize();
-        progress = loaded ?? new PlayerProgress();
-        Debug.Log($"{status} / Level {progress.Level}");
+        _progress = loaded ?? new PlayerProgress();
+        Debug.Log($"{status} / Level {_progress.Level}");
 
-        session = saves;
-        session.BeforeSave += () => Debug.Log($"Before save Level {progress.Level}");
-        session.SaveCompleted += ok => Debug.Log($"Save result {ok}");
-        session.SaveFailed += OnSaveFailed;
-        pauseSave = new SaveOnPause<PlayerProgress>(session) { Enabled = settings.SaveOnPause };
+        _session = saves;
+        _session.BeforeSave += () => Debug.Log($"Before save Level {_progress.Level}");
+        _session.SaveCompleted += ok => Debug.Log($"Save result {ok}");
+        _session.SaveFailed += OnSaveFailed;
+        _pauseSave = new SaveOnPause<PlayerProgress>(_session) { Enabled = settings.SaveOnPause };
     }
 
     public void LevelUp()
     {
-        if (session == null) return;
-        progress.Level++;
-        session.MarkDirty();
+        if (_session == null) return;
+        _progress.Level++;
+        _session.MarkDirty();
     }
 
     void Update()
     {
-        session?.TickAutoSave(Time.unscaledDeltaTime);
+        _session?.TickAutoSave(Time.unscaledDeltaTime);
     }
 
     void OnSaveFailed(System.Exception error)
@@ -94,15 +94,15 @@ public sealed class SessionExample : MonoBehaviour
 
     void OnDestroy()
     {
-        if (session != null)
-            session.SaveFailed -= OnSaveFailed;
+        if (_session != null)
+            _session.SaveFailed -= OnSaveFailed;
     }
 
     void OnApplicationPause(bool paused)
     {
         try
         {
-            pauseSave?.HandlePause(paused);
+            _pauseSave?.HandlePause(paused);
         }
         catch (System.Exception error)
         {
@@ -112,7 +112,7 @@ public sealed class SessionExample : MonoBehaviour
 }
 ```
 
-`() => progress` is a function that returns the current model when saving. To write synchronously right after the button is pressed, call `session.Save();` instead of `session.MarkDirty();`.
+`() => _progress` is a function that returns the current model when saving. To write synchronously right after the button is pressed, call `_session.Save();` instead of `_session.MarkDirty();`.
 
 - `Initialize()` returns one of: no data, a normal load, recovered from a backup, or recovered from a temporary file (`RecoveredFromTemporary`). If loading fails, it throws an exception, and saving isn't possible until initialization succeeds. Unlike `SavenManager` and `SavenService`, `SaveSession<T>` doesn't automatically complete with initial data.
 - `Save()` takes one snapshot after `BeforeSave` and writes it synchronously. `SaveCompleted` receives `true` if the write succeeds and `false` if it fails.
@@ -133,23 +133,23 @@ var (status, loaded) = await saves.InitializeWithRecoveryAsync(
 ### When a save fails
 
 - `SaveFailed` receives the exception that caused each failed save attempt. For low storage, you receive `SavenStorageFullException`. Pausing and resuming are managed by your game.
-- When `HasPendingStorageSave` is `true`, `await session.RetryPendingStorageSaveAsync()` retries with the snapshot being held. If it fails, you also receive the causing exception from `await`.
+- When `HasPendingStorageSave` is `true`, `await _session.RetryPendingStorageSaveAsync()` retries with the snapshot being held. If it fails, you also receive the causing exception from `await`.
 
 ## Auto-save
 
 The example above passes the interval with `settings.AutoSaveInterval`. With the default **Off**, periodic saves don't run even if you report changes.
 
-- When you change the game state, call `session.MarkDirty()` on the main thread.
-- Call `session.TickAutoSave(Time.unscaledDeltaTime)` every frame from the synchronous `Update()`.
+- When you change the game state, call `_session.MarkDirty()` on the main thread.
+- Call `_session.TickAutoSave(Time.unscaledDeltaTime)` every frame from the synchronous `Update()`.
 - A save happens once the interval has passed since the first change. Changes made during a write are included in the next save. If it fails, it retries at the next interval.
 - Receive the success or failure of periodic saves through `SaveCompleted`, and the cause of failures through `SaveFailed`. In the example above, these are subscribed after creating the session and unsubscribed when the component is destroyed.
-- To request a save and wait for it to complete, for example on a screen transition, use `await session.RequestSaveAsync()` inside `try` / `catch`. Manual save requests during a write are merged into the next one, and if it fails, you receive the causing exception from `await`.
+- To request a save and wait for it to complete, for example on a screen transition, use `await _session.RequestSaveAsync()` inside `try` / `catch`. Manual save requests during a write are merged into the next one, and if it fails, you receive the causing exception from `await`.
 
 During play, serialization and encryption usually run on the game thread and file writes on a worker thread. In builds for WebGL and similar, writes are synchronous.
 
 ## Saving when moving to the background
 
-`pauseSave` in the example above receives pauses and resumes. Also forward `OnApplicationPause(false)`. Reporting the resume allows saving the next time the app moves to the background.
+`_pauseSave` in the example above receives pauses and resumes. Also forward `OnApplicationPause(false)`. Reporting the resume allows saving the next time the app moves to the background.
 
 - It saves synchronously once each time the app moves to the background.
 - To stop it temporarily, set `Enabled` to `false`.
