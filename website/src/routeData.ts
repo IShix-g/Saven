@@ -39,7 +39,7 @@ export const onRequest = defineRouteMiddleware((context) => {
 		route.sidebar[apiIndex] = { ...overview, label: apiGroup.label, isCurrent: false };
 		const ja = route.locale === 'ja';
 		const prefix = ja ? '/ja' : '';
-		const articles = [
+		const articles: { slug: string; ja: string; en?: string }[] = [
 			{ slug: 'save-data-loss', ja: 'セーブデータが消える・壊れる原因と対策', en: 'Why Save Data Gets Lost or Corrupted' },
 			{ slug: 'save-on-quit', ja: 'アプリ終了時にセーブするのは危険？', en: "Why You Shouldn't Save Only on Quit" },
 			{ slug: 'save-data-location', ja: 'セーブデータの保存場所はどこ？OS別に解説', en: 'Where Does Unity Store Save Data?' },
@@ -47,16 +47,24 @@ export const onRequest = defineRouteMiddleware((context) => {
 			{ slug: 'jsonutility', ja: 'JsonUtilityで保存できない？よくある原因と対策', en: 'JsonUtility Not Saving? Causes and Fixes' },
 			{ slug: 'save-encryption', ja: 'セーブデータを暗号化する方法と注意点', en: 'Encrypting Save Data' },
 			{ slug: 'save-migration', ja: 'アップデートでセーブデータが壊れる？', en: 'Will Your Update Break Old Saves?' },
+			{ slug: 'scene-data', ja: 'シーンを切り替えるとデータが消える？', en: 'Data Lost When Switching Scenes?' },
+			{ slug: 'scriptableobject-save', ja: 'ScriptableObjectにセーブできない？', en: 'Can You Save to a ScriptableObject?' },
 		];
+		// An article without `en` is Japanese only: it is left out of the English sidebar
+		// and its page drops the language links.
+		const jaOnly = articles.filter(({ en }) => !en).map(({ slug }) => `/ja/${slug}/`);
+		if (jaOnly.includes(context.url.pathname)) {
+			route.head = route.head.filter(({ attrs }) => !attrs?.hreflang);
+		}
 		route.sidebar.push({
 			type: 'group',
 			label: ja ? 'コラム' : 'Articles',
 			collapsed: false,
 			badge: undefined,
-			entries: articles.map(({ slug, ...labels }) => {
+			entries: articles.filter(({ en }) => ja || en).map(({ slug, ...labels }) => {
 				const href = `${prefix}/${slug}/`;
 				return {
-					type: 'link', href, label: ja ? labels.ja : labels.en,
+					type: 'link', href, label: ja ? labels.ja : labels.en!,
 					isCurrent: context.url.pathname === href, badge: undefined, attrs: {},
 				};
 			}),
