@@ -5,7 +5,7 @@ description: "Unity の Application.persistentDataPath を Windows、macOS、iOS
 
 Unity でファイルを保存するときによく使うフォルダーは `Application.persistentDataPath` で確認できます。[OS 別の保存場所一覧](#2-os-別の保存場所一覧)から、お使いの環境を探してみてください。
 
-Saven の既定の保存先は、その中の `Saven` フォルダーです。[ファイル名や Editor での確認方法](#8-saven-のセーブファイルはどこにある)も紹介します。
+このサイトで紹介しているセーブ管理ライブラリ Saven は、既定でその中の `Saven` フォルダーに保存します。[ファイル名や Editor での確認方法](#8-saven-のセーブファイルはどこにある)も紹介します。
 
 公開済みのゲームでは、保存先の設定を変えると以前のセーブが見つからなくなることがあります。まずは設定を変えずに、実際のパスを確認しましょう。
 
@@ -43,8 +43,7 @@ var path = System.IO.Path.Combine(
 | 実行環境 | 保存先の例 |
 | --- | --- |
 | Windows（Editor・通常の PC ビルド） | `%USERPROFILE%\AppData\LocalLow\<CompanyName>\<ProductName>` |
-| macOS（Editor） | `~/Library/Application Support/<CompanyName>/<ProductName>` |
-| macOS（ビルドしたアプリ） | `~/Library/Application Support/unity.<CompanyName>.<ProductName>` |
+| macOS | `~/Library/Application Support/unity.<CompanyName>.<ProductName>` |
 | iOS | `/var/mobile/Containers/Data/Application/<GUID>/Documents` |
 | Android（外部ストレージのアプリ専用領域） | `/storage/emulated/<ユーザーID>/Android/data/<パッケージ名>/files` |
 | Android（内部ストレージのアプリ専用領域） | `/data/user/0/<パッケージ名>/files` など |
@@ -55,19 +54,35 @@ var path = System.IO.Path.Combine(
 
 ### Windows
 
+**保存先の例**
+
+```text
+%USERPROFILE%\AppData\LocalLow\<CompanyName>\<ProductName>
+```
+
 エクスプローラーのアドレスバーに `%USERPROFILE%\AppData\LocalLow` を貼り付けて Enter を押します。Unity の **Edit → Project Settings → Player** にある **Company Name**、**Product Name** の順にフォルダーを開きます。
 
 `%APPDATA%` で開くのは通常 `Roaming` です。そこに会社名が見つからなければ、まず `LocalLow` を開いているか確認しましょう。
 
 ### macOS
 
-Finder で **Shift + Command + G** を押し、`~/Library/Application Support/` を入力します。Editor で保存した場合は、会社名、製品名の順にフォルダーを開きます。
+**保存先の例**
 
-ビルドしたアプリでは `unity.<会社名>.<製品名>` が候補になりますが、Editor 用のフォルダーがすでにあると、そちらが使われる場合があります。開発用 Mac だけで Editor とビルド版が同じ進行を読み込むときは、両方のログを比べてみてください。
+```text
+~/Library/Application Support/unity.<CompanyName>.<ProductName>
+```
+
+Finder で **Shift + Command + G** を押し、`~/Library/Application Support/` を入力します。その中の `unity.<会社名>.<製品名>` フォルダーを開きます。
 
 ## 4. iOS でセーブファイルを確認する
 
-iOS ではアプリごとにデータを置く領域が分かれています。先ほどの表にある `<GUID>` の部分を覚えておく必要はありません。アプリを起動するたびに現在のパスを取得し、セーブデータ側にはファイル名や相対パスを記録します。
+**保存先の例**
+
+```text
+/var/mobile/Containers/Data/Application/<GUID>/Documents
+```
+
+iOS ではアプリごとにデータを置く領域が分かれています。表にある `<GUID>` の部分は変わることがあるので、フルパスをセーブデータに記録せず、起動のたびに `Application.persistentDataPath` から組み立てます。
 
 開発用の実機を Mac に接続し、Xcode で対象アプリのデータコンテナを取得できる場合は、次の場所を確認します。
 
@@ -75,6 +90,20 @@ iOS ではアプリごとにデータを置く領域が分かれています。�
 - [Xcode 27 の Device Hub](https://developer.apple.com/documentation/xcode-release-notes/xcode-27-release-notes) でバンドル ID の名前のフォルダーを取得した場合は、その中の `Documents` を確認します。
 
 ## 5. Android の保存場所がわかりにくい理由
+
+**保存先の例（外部ストレージのアプリ専用領域）**
+
+```text
+/storage/emulated/0/Android/data/<パッケージ名>/files
+```
+
+**保存先の例（内部ストレージのアプリ専用領域）**
+
+```text
+/data/user/0/<パッケージ名>/files
+```
+
+SD カードがない端末でも、設定によってどちらかが使われます。
 
 ### SD カードがないのに、なぜ外部ストレージ？
 
@@ -101,7 +130,7 @@ Android 端末（ユーザー ID が 0 の例）
 
 ### ゲームでは読めるのにファイル管理アプリから見えない
 
-Android 4.4（API 19）以降、アプリが外部ストレージにある自分専用のディレクトリを読み書きするために、ストレージ権限を要求する必要はありません。一方、Android 11 以降では、システムのフォルダー選択画面を通じて `Android/data/` 以下へのアクセスを取得する操作に制限があります。[Android のファイル選択に関する制限](https://developer.android.com/training/data-storage/shared/documents-files?hl=ja)
+Android 4.4（API 19）以降、外部ストレージにあるアプリ専用のフォルダーは、ストレージ権限なしで読み書きできます。一方、Android 11 以降では、ファイル管理アプリなどから `Android/data/` 以下を開くことが制限されています。[Android のファイル選択に関する制限](https://developer.android.com/training/data-storage/shared/documents-files?hl=ja)
 
 つまり、ファイル管理アプリでフォルダーを選べなくても、ゲームは正常にセーブできている場合があります。権限を増やす前に、開発用ビルドで次の順に確認しましょう。
 

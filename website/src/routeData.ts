@@ -37,31 +37,30 @@ export const onRequest = defineRouteMiddleware((context) => {
 		if (next && !isApiHref(next.href)) route.pagination.next = undefined;
 	} else {
 		route.sidebar[apiIndex] = { ...overview, label: apiGroup.label, isCurrent: false };
-		if (route.locale === 'ja') {
-			const articles = [
-				{ href: '/ja/save-data-loss/', label: 'セーブデータが消える・壊れる原因と対策' },
-				{ href: '/ja/save-on-quit/', label: 'アプリ終了時にセーブするのは危険？' },
-				{ href: '/ja/save-data-location/', label: 'セーブデータの保存場所はどこ？OS別に解説' },
-				{ href: '/ja/save-methods/', label: 'セーブデータの保存方法を比較' },
-				{ href: '/ja/jsonutility/', label: 'JsonUtilityで保存できない？よくある原因と対策' },
-				{ href: '/ja/save-encryption/', label: 'セーブデータを暗号化する方法と注意点' },
-				{ href: '/ja/save-migration/', label: 'ゲームアップデート時にセーブデータを引き継ぐ方法' },
-			];
-			// These articles have no English counterparts yet.
-			if (articles.some(({ href }) => context.url.pathname === href)) {
-				route.head = route.head.filter(({ attrs }) => !attrs?.hreflang);
-			}
-			route.sidebar.push({
-				type: 'group',
-				label: 'コラム',
-				collapsed: false,
-				badge: undefined,
-				entries: articles.map(({ href, label }) => ({
-					type: 'link', href, label,
+		const ja = route.locale === 'ja';
+		const prefix = ja ? '/ja' : '';
+		const articles = [
+			{ slug: 'save-data-loss', ja: 'セーブデータが消える・壊れる原因と対策', en: 'Why Save Data Gets Lost or Corrupted' },
+			{ slug: 'save-on-quit', ja: 'アプリ終了時にセーブするのは危険？', en: "Why You Shouldn't Save Only on Quit" },
+			{ slug: 'save-data-location', ja: 'セーブデータの保存場所はどこ？OS別に解説', en: 'Where Does Unity Store Save Data?' },
+			{ slug: 'save-methods', ja: 'セーブデータの保存方法を比較', en: 'PlayerPrefs vs JSON vs Binary vs SQLite' },
+			{ slug: 'jsonutility', ja: 'JsonUtilityで保存できない？よくある原因と対策', en: 'JsonUtility Not Saving? Causes and Fixes' },
+			{ slug: 'save-encryption', ja: 'セーブデータを暗号化する方法と注意点', en: 'Encrypting Save Data' },
+			{ slug: 'save-migration', ja: 'アップデートでセーブデータが壊れる？', en: 'Will Your Update Break Old Saves?' },
+		];
+		route.sidebar.push({
+			type: 'group',
+			label: ja ? 'コラム' : 'Articles',
+			collapsed: false,
+			badge: undefined,
+			entries: articles.map(({ slug, ...labels }) => {
+				const href = `${prefix}/${slug}/`;
+				return {
+					type: 'link', href, label: ja ? labels.ja : labels.en,
 					isCurrent: context.url.pathname === href, badge: undefined, attrs: {},
-				})),
-			});
-		}
+				};
+			}),
+		});
 		const { prev, next } = route.pagination;
 		if (prev && isApiHref(prev.href)) route.pagination.prev = undefined;
 		if (next && isApiHref(next.href)) route.pagination.next = undefined;

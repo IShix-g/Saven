@@ -4,6 +4,8 @@ title: "Schema Migration"
 
 Schema migration lets you keep loading saves from older versions even when an update changes the shape of the save model.
 
+For problems caused by reordering enums or adding stages, and how to test updating from an older version, see [Will Your Update Break Old Saves? What to Check Before Release](../save-migration/).
+
 When moving to Saven for the first time from PlayerPrefs or similar, use an [Importer](../importer/).
 
 **Keep the file name and save format the same**, raise the schema number, and register a conversion. The converted data is written at the next save. If there are multiple old versions, [register a conversion for each source version](#migrating-from-several-versions-back).

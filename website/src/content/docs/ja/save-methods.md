@@ -20,7 +20,7 @@ description: "Unity の PlayerPrefs、JSON、バイナリ、SQLite をコード�
 | 所持品が増え、保存時のカクつきや容量が気になる | バイナリ（MemoryPack、MessagePack） | 対応するシリアライザで読み戻す |
 | 大量の記録から必要な行だけを検索・更新したい | SQLite | SQL で条件を指定して調べる |
 
-もう一つ、ファイルの書き込みや読み込み、失敗時の復旧をどこまで自分で実装するかも決めます。ここで候補になるのが Easy Save 3 や Saven です。例えば「Saven で保存を管理し、データは MemoryPack でバイナリに変換する」という組み合わせができます。
+もう一つ、ファイルの読み書きや失敗時の復旧を自分で実装するか、セーブ管理ライブラリに任せるかも決めます。この記事では、Asset Store の Easy Save 3 と、このサイトで紹介している Saven を取り上げます。ライブラリと保存形式は組み合わせられ、例えば「Saven で保存を管理し、データは MemoryPack でバイナリにする」こともできます。
 
 以下のコードは、各方式で同じ進行をどう表すかに絞った例です。保存前はステージ 12、コイン 400 枚。クリア後はステージ 13、コイン 500 枚とします。
 
@@ -58,7 +58,7 @@ public sealed class Progress
 }
 ```
 
-Unity 標準の [JsonUtility](https://docs.unity3d.com/jp/current/ScriptReference/JsonUtility.html) を使うと、モデルと JSON 文字列を相互に変換できます。
+Unity 標準の [JsonUtility](https://docs.unity3d.com/jp/current/ScriptReference/JsonUtility.html) を使うと、クラスのデータと JSON 文字列を相互に変換できます。
 
 ```csharp
 var progress = new Progress { NextStage = 13, Coins = 500 };
@@ -78,7 +78,7 @@ var loaded = JsonUtility.FromJson<Progress>(System.IO.File.ReadAllText(path));
 {"NextStage":13,"Coins":500}
 ```
 
-「ステージは進んだのに報酬が増えていない」とき、ファイルに 400 と書かれているのか、500 と書かれているのに画面では 400 と表示されるのかで、調べる場所を絞れます。
+「ステージは進んだのにコインが増えていない」と報告されたら、ファイルを開いて値を確かめます。ファイルが 400 なら保存処理を、500 なら読み込みや表示の処理を調べます。
 
 ### JsonUtility で保存されない値がある
 
@@ -99,7 +99,7 @@ MemoryPack と MessagePack は、どちらもデータをバイト列に変換�
 <details>
 <summary>MemoryPack でステージ番号とコインを変換する例</summary>
 
-[MemoryPack](https://github.com/Cysharp/MemoryPack) ではモデルに `[MemoryPackable]` を付け、`partial` を指定します。
+[MemoryPack](https://github.com/Cysharp/MemoryPack) では、保存するクラスに `[MemoryPackable]` を付け、`partial` を指定します。
 
 ```csharp
 using MemoryPack;
@@ -150,16 +150,30 @@ var loaded = MessagePackSerializer.Deserialize<KeyedProgress>(bytes);
 
 Saven の実機テストから、Pixel 3a（Android 12、IL2CPP）で所持品 10,000 件を扱った結果を抜き出しました。時間は中央値で、JSON は整形なしです。
 
-| 変換に使ったライブラリ | サイズ | 保存時にゲームが止まる時間 | バイト列をモデルに戻す時間 |
+| 変換に使ったライブラリ | サイズ | 保存時にゲームが止まる時間 | 読み込み時にデータを戻す時間 |
 | --- | ---: | ---: | ---: |
 | JsonUtility | 680 KB | 56 ms | 58 ms |
 | Newtonsoft.Json | 680 KB | 90 ms | 147 ms |
 | MemoryPack | 330 KB | 10 ms | 18 ms |
 | MessagePack v3 | 200 KB | 15 ms | 31 ms |
 
-保存時はファイルの書き込みを別スレッドで行い、ゲームの処理に戻るまでを測っています。モデルに戻す時間にはファイルの読み出しや復号を含みません。詳しい測定条件は[自動セーブの実機テスト](../autosave-performance/)と[デシリアライズの実機テスト](../deserialization-performance/)を参照してください。
+保存時はファイルの書き込みを別スレッドで行い、ゲームの処理に戻るまでを測っています。読み込み時の時間には、ファイルを読み出す時間を含みません。詳しい測定条件は[自動セーブの実機テスト](../autosave-performance/)と[デシリアライズの実機テスト](../deserialization-performance/)を参照してください。
 
 この条件では、ゲームが止まる時間は MemoryPack が最短で、ファイルは MessagePack が最小でした。ステージ番号とコインだけのデータで同じ差が出るとは限りません。自分のゲームで比較するときは、所持品が増えた終盤のセーブを使いましょう。
+
+### 4 つのシリアライザを比べる
+
+| シリアライザ | 手軽さ | 速度 | サイズ | プロパティ | 辞書 | 中身を読める |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| JsonUtility | ★★★ | ★★☆ | ★☆☆ | × | × | ○ |
+| Newtonsoft.Json | ★★☆ | ★☆☆ | ★☆☆ | ○ | ○ | ○ |
+| MemoryPack | ★☆☆ | ★★★ | ★★☆ | ○ | ○ | × |
+| MessagePack v3 | ★☆☆ | ★★★ | ★★★ | △ | ○ | × |
+
+- **手軽さ**：導入の手軽さです。★3 は Unity 標準。★2 はパッケージの追加が必要。★1 はパッケージに加えて、保存するクラスに属性などの指定が必要です。
+- **速度・サイズ**：処理速度とファイルサイズは、上の所持品 10,000 件の実測をもとにした目安です。データの中身や端末によって順位が変わることがあります。
+- **プロパティ・辞書**：プロパティと `Dictionary` をそのまま保存できるかです。△ はメンバーごとに属性で指定すると保存できます。
+- **中身を読める**：保存したファイルをテキストエディターで読めるかです。
 
 ## 5. SQLite で必要な記録だけを取り出す
 
@@ -200,15 +214,20 @@ var loaded = ES3.Load<Progress>("progress", new Progress());
 
 ### Saven でモデルを登録する
 
-Saven では、起動時に型とファイル名を登録します。次の例は `using Saven;` を追加し、[復旧ダイアログ](../dialogs/)を設定したうえで、起動処理の非同期メソッド内で実行します。
+Saven では、起動時に保存するクラスとファイル名を登録します。次のコードは、ゲーム起動時の非同期メソッド内で実行します。
 
 ```csharp
+using Saven;
+
+// 起動時に 1 回だけ
 SavenManager.Register<Progress>("progress.dat");
-await SavenManager.InitializeAsync();
-await SavenManager.RecoverPendingLoadsAsync();
+await SavenManager.InitializeAsync();        // 保存済みのデータを読み込む
+await SavenManager.RecoverPendingLoadsAsync(); // 読み込めなかったデータの復旧を試す
 ```
 
-初期化と復旧が終わると、ゲーム中は型を指定して現在のモデルを取得できます。ステージクリア時に、そのモデルを更新して保存します。
+復旧に失敗したときにプレイヤーへ選択肢を見せる画面は、[復旧ダイアログ](../dialogs/)で設定します。
+
+起動処理が終わったら、ゲーム中はクラスを指定して読み込み済みのデータを取得できます。ステージクリア時に、そのデータを更新して保存します。
 
 ```csharp
 var progress = SavenManager.Get<Progress>();
@@ -219,7 +238,7 @@ SavenManager.Save<Progress>();
 
 保存後にシーンを切り替えるなど、[書き込みの完了を待ちたい場合](../getting-started/#saveasync-で完了を待つ)は、非同期メソッド内で最後の行を `await SavenManager.SaveAsync<Progress>();` に置き換えます。`Save<Progress>()` は通常、書き込みの完了を待たずに戻ります。
 
-登録したモデルには、[定期保存や休止時の保存](../auto-save/)をまとめて設定できます。[バックアップからの復旧](../data-safety/)や、[Editor でのセーブ内容の確認](../save-file-viewer/)も同じモデルを対象に行えます。
+登録したクラスには、[定期保存や休止時の保存](../auto-save/)をまとめて設定できます。[バックアップからの復旧](../data-safety/)や [Editor でのセーブ内容の確認](../save-file-viewer/)にも対応しています。
 
 どちらを試すときも、正常に読み書きできることに加えて、ファイルが壊れたときに何が起きるかを確認しましょう。初めて遊ぶ人と、既存のセーブを読み込めなかった人では、ゲーム開始時に必要な案内が違います。
 

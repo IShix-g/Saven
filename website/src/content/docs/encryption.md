@@ -4,6 +4,8 @@ title: "Encryption"
 
 In apps built for iOS and Android (Player), you can use the device's keys just by changing a setting. To encrypt on PC or in the Editor as well, see [custom encryption](#custom-encryption). To carry data over between devices, see [using it with the cloud](#combining-with-the-cloud).
 
+If you expect players to switch phones or plan to update a released game, the article [Encrypting Save Data: How It Works and What Can Go Wrong](../save-encryption/) also walks through testing on real devices.
+
 ## Encrypting with device keys
 
 Turn on **Window → Saven → Settings → Encrypt Local Saves** to encrypt saves with AES-256-GCM (off by default). The key is stored in a secure area of the OS, so your app doesn't need to manage it.

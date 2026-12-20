@@ -24,7 +24,7 @@ Debug.Log(JsonUtility.ToJson(data, true));
 | [JSON には値があるのに画面に反映されない](#10-保存したかった値が戻るかテストする) | 読み戻した直後の値と、ゲーム側が参照しているオブジェクトを確認する |
 | [Play を止めると画像やプレハブの参照が戻らない](#8-sprite-やプレハブを再起動後も参照できる) | Unity オブジェクトの参照をそのまま保存していないか |
 
-Saven でも、既定の JsonUtility を使う場合は同じ制限があります。辞書やプロパティをそのまま保存したいときは、[保存形式を変更](../serializers/)できます。公開済みのゲームでは旧形式のセーブを引き継ぐ手順も必要です。
+このサイトで紹介しているセーブ管理ライブラリ Saven でも、既定の JsonUtility を使う場合は同じ制限があります。辞書やプロパティをそのまま保存したいときは、[保存形式を変更](../serializers/)できます。公開済みのゲームでは旧形式のセーブを引き継ぐ手順も必要です。
 
 以下の例では、必要に応じて `using UnityEngine;` と `using System.Collections.Generic;` を追加してください。修正前と修正後で同じ名前のクラスは、定義を置き換えて試します。
 
@@ -181,13 +181,13 @@ public class Inventory : ISerializationCallbackReceiver
 }
 ```
 
-この例では、同じ ID が 2 回出てきたら後の個数を採用します。コールバックはメインスレッド以外で呼ばれることがあるため、ここではモデル内のデータ変換だけを行い、所持品画面の更新はゲーム側で行います。
+この例では、同じ ID が 2 回出てきたら後の個数を採用します。コールバックはメインスレッド以外で呼ばれることがあるため、ここではデータの変換だけを行い、所持品画面の更新はゲーム側で行います。
 
 </details>
 
 ### 方法 C. 辞書に対応したシリアライザを使う
 
-辞書を使うモデルがいくつもあり、JSON を使い続けたい場合は、[Newtonsoft.Json](https://www.newtonsoft.com/json/help/html/SerializeDictionary.htm) も候補です。最初の辞書を使った `Inventory` と `bag` なら、パッケージを追加して次のように変換できます。
+辞書を使うクラスがいくつもあり、JSON を使い続けたい場合は、[Newtonsoft.Json](https://www.newtonsoft.com/json/help/html/SerializeDictionary.htm) も候補です。最初の辞書を使った `Inventory` と `bag` なら、パッケージを追加して次のように変換できます。
 
 ```csharp
 string json = Newtonsoft.Json.JsonConvert.SerializeObject(bag);
@@ -314,7 +314,7 @@ JsonUtility.FromJsonOverwrite(oldJson, existing);
 Debug.Log(existing.TitleIds.Length); // 1
 ```
 
-[Unity 6.0](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/JsonUtility.FromJson.html) と [Unity 6.3](https://docs.unity3d.com/6000.3/Documentation/ScriptReference/JsonUtility.FromJson.html) の公式リファレンスでは、`FromJson` は新しいインスタンスを作り、JSON にないフィールドには初期化子やコンストラクタで設定した値が残ると説明されています。この例では空配列です。
+[FromJson](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/JsonUtility.FromJson.html) は新しいインスタンスを作るので、JSON にないフィールドは宣言時の初期値のままです。この例では空配列です。
 
 一方、[FromJsonOverwrite](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/JsonUtility.FromJsonOverwrite.html) は、JSON にないフィールドを変更しません。別のプレイヤーのセーブを同じオブジェクトに上書きすると、前のプレイヤーの称号が残る可能性があります。データを丸ごと入れ替える場面では、新しいインスタンスに読み込む方が意図を表しやすくなります。
 
@@ -329,11 +329,11 @@ public void OnSavenInitialize()
 }
 ```
 
-`??=` は値が `null` のときだけ代入するので、獲得済みの称号は残ります。これは [Saven が登録モデルを用意するときの処理](../getting-started/#モデルに読み込み後の初期化を追加する)です。自分で `JsonUtility.FromJson` を直接呼ぶ場合は、読み込み後の処理も自分で呼び出します。
+`??=` は値が `null` のときだけ代入するので、獲得済みの称号は残ります。このメソッドは [Saven が読み込み後に呼び出します](../getting-started/#モデルに読み込み後の初期化を追加する)。`JsonUtility.FromJson` を自分で呼ぶ場合は、読み込み後に同じ処理を自分で行います。
 
 ## 8. Sprite やプレハブを再起動後も参照できる？
 
-装備品の見た目を保存するために、`public Sprite Icon;` をモデルに持たせたとします。保存直後に読み戻すテストでは、画像が表示されるかもしれません。
+装備品の見た目を保存するために、`public Sprite Icon;` を保存用のクラスに持たせたとします。保存直後に読み戻すテストでは、画像が表示されるかもしれません。
 
 [JsonUtility.ToJson](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/JsonUtility.ToJson.html) は、Unity オブジェクトへの参照をそのセッション内で使うインスタンス ID として記録します。ゲームを再起動しても同じ画像やプレハブが見つかる保証はありません。
 
@@ -347,14 +347,14 @@ public void OnSavenInitialize()
 
 ## 9. JsonUtility 以外を選ぶ目安
 
-| シリアライザ | 通常の public 読み書きプロパティ | Dictionary | 変換結果 |
+| シリアライザ | プロパティ | Dictionary | 変換結果 |
 | --- | --- | --- | --- |
 | JsonUtility | 対象外 | 対象外 | JSON |
 | Newtonsoft.Json | 対応 | 対応 | JSON |
 | MemoryPack | 対応 | 対応 | バイナリ |
 | MessagePack v3 | 属性で指定 | 対応 | バイナリ |
 
-JsonUtility は Unity 標準で使えます。ほかの 3 つは追加パッケージが必要です。Saven で MemoryPack を使う例ではモデルを `partial` にして `[MemoryPackable]` を付けます。MessagePack v3 では `[MessagePackObject]` と各メンバーの `[Key]` を使います。[導入手順とモデルの例](../serializers/)
+JsonUtility は Unity 標準で使えます。ほかの 3 つは追加パッケージが必要です。MemoryPack では保存するクラスを `partial` にして `[MemoryPackable]` を付け、MessagePack v3 では `[MessagePackObject]` と各メンバーの `[Key]` を付けます。[Saven での導入手順とクラスの例](../serializers/)
 
 フィールドが 1 つ抜けているだけなら、まず宣言を見直してみましょう。辞書の変換処理が増えてきたら Newtonsoft.Json、保存時のカクつきも気になるなら[実機での速度とサイズの比較](../save-methods/)も参考になります。公開済みのゲームで形式を変える場合は、旧形式からの移行が必要です。
 
