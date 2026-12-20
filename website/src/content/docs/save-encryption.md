@@ -73,9 +73,9 @@ If only the latest file is damaged, key A can still decrypt the level 34 backup.
 
 ### Switching phones and reinstalling
 
-Saven's device key doesn't move to a new phone. An OS backup may restore only the files. Even on the same phone, there's no guarantee the original key is still available after the app is deleted and reinstalled.
+A device key only works for that app on that phone. It doesn't move to a new phone, and it can be lost when the app is reinstalled. **Without any extra setup, the old save can't be read and the game starts over from default data.**
 
-When a player contacts you, first ask whether the game still opens on the old phone. If it does, they can try your game's transfer or cloud sync feature before deleting the app.
+To let players continue on a new phone, also save their progress to the cloud in a form any device can read. See [What should you store in the cloud for phone upgrades?](#what-should-you-store-in-the-cloud-for-phone-upgrades)
 
 ### When you change iOS signing settings
 
@@ -98,9 +98,9 @@ To test the migration, save 12,800 coins in the old version. Update to the new v
 
 ## What should you store in the cloud for phone upgrades?
 
-If you copy a file that only the old phone can decrypt to the cloud, the new phone can download it but still can't continue the game.
+A file encrypted with the old phone's device key can't be decrypted on a new phone, even if you copy it to the cloud. Store progress in the cloud **in a form any device can read**.
 
-Saven can create data for transferring progress to another device and restore progress from that data. **Uploading to and downloading from the cloud is up to your game, using your service's SDK or similar.**
+Saven can create transfer data for moving progress to another device, and restore progress from that data. The transfer data isn't encrypted, even when encryption is on. Uploading to and downloading from the cloud is up to your game, using your service's SDK or similar.
 
 ```text
 Load level 35 on the old phone
@@ -114,9 +114,12 @@ Restore level 35 from the transfer data
 Save it locally with the new phone's key
 ```
 
-:::caution[The transfer data needs its own protection]
-Even with encryption turned on in Saven, the transfer data Saven creates is not encrypted. Use HTTPS, and set up access control on the cloud side so players can only read and write their own data. If you also encrypt the transfer data itself, manage a key that works on all of the account's devices, separate from the device key.
-:::
+Protect the transfer data in the cloud in one of two ways:
+
+| Approach | What to do | When to use it |
+| --- | --- | --- |
+| Store it unencrypted | Use HTTPS, and set up access control so players can only read and write their own data | Enough for most games |
+| Encrypt it with a cloud key | Set up a key that works on all of the account's devices, separate from the device key | When the contents shouldn't be readable even in the cloud |
 
 If the connection fails on the new phone, you don't yet know whether progress exists in the cloud. Make sure the game can retry the download before it uploads fresh level 1 data. [Sending and restoring cloud saves](../cloud-save/)
 

@@ -129,12 +129,22 @@ Unity Editor で Play を停止すると、`OnApplicationQuit()` が呼ばれま
 
 旧バージョンのセーブには、まだ `TitleIds` がありません。フィールドの宣言時に空配列を指定していても、**古いデータを読み込んだときに初期値が残るかどうかは、シリアライザによって異なります。** 空配列なら `Length` は 0 ですが、`null` なら長さを取得できません。
 
-セーブ管理ライブラリ Saven では、保存用のクラスに [`ISavenInitialize` を実装](../getting-started/#モデルに読み込み後の初期化を追加する)すると、新規作成時と読み込み後に次のメソッドが呼ばれます。
+セーブ管理ライブラリ Saven では、保存用のクラスに [`ISavenInitialize` を実装](../getting-started/#モデルに読み込み後の初期化を追加する)すると、新規作成時と読み込み後に `OnSavenInitialize()` が呼ばれます。
 
 ```csharp
-public void OnSavenInitialize()
+using Saven;
+
+[System.Serializable]
+public class PlayerProgress : ISavenInitialize
 {
-    TitleIds ??= System.Array.Empty<string>();
+    public int Level;
+    public int Coins;
+    public string[] TitleIds = System.Array.Empty<string>();
+
+    public void OnSavenInitialize()
+    {
+        TitleIds ??= System.Array.Empty<string>();
+    }
 }
 ```
 
@@ -152,15 +162,11 @@ public void OnSavenInitialize()
 
 ## Saven で保存と復旧を実装するには
 
-Unity 向けのセーブ管理ライブラリ [Saven](../) では、通常の保存で一時ファイルを使い、前回のデータをバックアップに残します。次回の読み込みで本体が壊れていた場合は、バックアップからの復旧を自動で試します。[保存と復旧の仕組み](../data-safety/)
+Unity 向けのセーブ管理ライブラリ [Saven](../) は、一時ファイルを使った保存、バックアップ、バックアップからの自動復旧を備えています。使い方は次のページで説明しています。
 
-自動復旧できなかったときにプレイヤーに選んでもらうには、[復旧ダイアログを設定](../dialogs/)し、保存するクラスを登録したあとで次の順に呼び出します。
-
-```csharp
-await SavenManager.InitializeAsync();
-await SavenManager.RecoverPendingLoadsAsync();
-```
-
-復旧が終わるまで、そのデータは上書きされません。復旧が終わってからゲームを開始してください。具体的な実装例は [起動シーンで復旧を待つ](../getting-started/#起動シーンで復旧を待つ) にあります。
-
-ゲームの仕様に合わせて、[自動保存のタイミング](../auto-save/)、[旧バージョンからの移行](../schema-migration/)、[クラウドセーブとの連携](../cloud-save/)も確認してください。
+- [保存と復旧の仕組み](../data-safety/)
+- [起動時に復旧を待つ](../getting-started/#起動シーンで復旧を待つ)
+- [自動で復旧できなかったときのダイアログ](../dialogs/)
+- [自動保存のタイミング](../auto-save/)
+- [旧バージョンからの移行](../schema-migration/)
+- [クラウドセーブとの連携](../cloud-save/)

@@ -320,16 +320,56 @@ Debug.Log(existing.TitleIds.Length); // 1
 
 ### Filling in null after loading
 
-If an array could be `null`, for example because it has no initializer or another serializer loads it, fill it in before the game uses it. With Saven, have `Profile` implement `Saven.ISavenInitialize` and add this method:
+An array can end up `null`, for example when it has no initializer or another serializer loads it. Fill it in with an empty array before the game uses it.
+
+If you load with JsonUtility yourself, do it right after loading:
 
 ```csharp
-public void OnSavenInitialize()
+using System.IO;
+using UnityEngine;
+
+[System.Serializable]
+public class Profile
 {
-    TitleIds ??= System.Array.Empty<string>();
+    public int Level;
+    public string[] TitleIds = System.Array.Empty<string>();
+}
+
+public static class ProfileStorage
+{
+    static string FilePath => Path.Combine(Application.persistentDataPath, "profile.json");
+
+    public static Profile Load()
+    {
+        if (!File.Exists(FilePath))
+            return new Profile();
+
+        var profile = JsonUtility.FromJson<Profile>(File.ReadAllText(FilePath));
+        profile.TitleIds ??= System.Array.Empty<string>(); // only assigns when null
+        return profile;
+    }
 }
 ```
 
-`??=` only assigns when the value is `null`, so earned titles are kept. [Saven calls this method after loading](../getting-started/#adding-post-load-initialization-to-models). If you call `JsonUtility.FromJson` yourself, do the same step yourself after loading.
+`??=` only assigns when the value is `null`, so earned titles are kept.
+
+With Saven, have `Profile` implement `ISavenInitialize`. [Saven calls `OnSavenInitialize()` after loading](../getting-started/#adding-post-load-initialization-to-models), so you don't need to write something like `Load()` above.
+
+```csharp
+using Saven;
+
+[System.Serializable]
+public class Profile : ISavenInitialize
+{
+    public int Level;
+    public string[] TitleIds = System.Array.Empty<string>();
+
+    public void OnSavenInitialize()
+    {
+        TitleIds ??= System.Array.Empty<string>();
+    }
+}
+```
 
 ## Can Sprites and prefabs be referenced after a restart?
 

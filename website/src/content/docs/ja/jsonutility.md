@@ -320,16 +320,56 @@ Debug.Log(existing.TitleIds.Length); // 1
 
 ### 読み込み後に null を補いたい場合
 
-初期化子がない場合や、ほかのシリアライザで読み込む場合など、配列が `null` になる可能性があれば、ゲームで使う前に補います。Saven では `Profile` に `Saven.ISavenInitialize` を実装し、次のメソッドを追加できます。
+初期化子がない場合や、ほかのシリアライザで読み込む場合などは、配列が `null` になることがあります。ゲームで使う前に、空の配列で補っておきましょう。
+
+JsonUtility で自分で読み込む場合は、読み込んだ直後に補います。
 
 ```csharp
-public void OnSavenInitialize()
+using System.IO;
+using UnityEngine;
+
+[System.Serializable]
+public class Profile
 {
-    TitleIds ??= System.Array.Empty<string>();
+    public int Level;
+    public string[] TitleIds = System.Array.Empty<string>();
+}
+
+public static class ProfileStorage
+{
+    static string FilePath => Path.Combine(Application.persistentDataPath, "profile.json");
+
+    public static Profile Load()
+    {
+        if (!File.Exists(FilePath))
+            return new Profile();
+
+        var profile = JsonUtility.FromJson<Profile>(File.ReadAllText(FilePath));
+        profile.TitleIds ??= System.Array.Empty<string>(); // null のときだけ空配列を入れる
+        return profile;
+    }
 }
 ```
 
-`??=` は値が `null` のときだけ代入するので、獲得済みの称号は残ります。このメソッドは [Saven が読み込み後に呼び出します](../getting-started/#モデルに読み込み後の初期化を追加する)。`JsonUtility.FromJson` を自分で呼ぶ場合は、読み込み後に同じ処理を自分で行います。
+`??=` は値が `null` のときだけ代入するので、獲得済みの称号は残ります。
+
+Saven で保存する場合は、`Profile` に `ISavenInitialize` を実装します。`OnSavenInitialize()` は [Saven が読み込み後に呼び出す](../getting-started/#モデルに読み込み後の初期化を追加する)ので、上の `Load()` のような処理を自分で書く必要はありません。
+
+```csharp
+using Saven;
+
+[System.Serializable]
+public class Profile : ISavenInitialize
+{
+    public int Level;
+    public string[] TitleIds = System.Array.Empty<string>();
+
+    public void OnSavenInitialize()
+    {
+        TitleIds ??= System.Array.Empty<string>();
+    }
+}
+```
 
 ## 8. Sprite やプレハブを再起動後も参照できる？
 

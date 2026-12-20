@@ -129,12 +129,22 @@ An update adds titles, and the IDs of earned titles are saved in an array called
 
 Old saves don't have `TitleIds` yet. Even if the field is declared with an empty array, **whether that default survives loading old data depends on the serializer.** An empty array has a `Length` of 0, but `null` has no length at all.
 
-In Saven, a save management library, the class you save can [implement `ISavenInitialize`](../getting-started/#adding-post-load-initialization-to-models). This method is then called both when the data is first created and after it's loaded:
+In Saven, a save management library, the class you save can [implement `ISavenInitialize`](../getting-started/#adding-post-load-initialization-to-models). `OnSavenInitialize()` is then called both when the data is first created and after it's loaded:
 
 ```csharp
-public void OnSavenInitialize()
+using Saven;
+
+[System.Serializable]
+public class PlayerProgress : ISavenInitialize
 {
-    TitleIds ??= System.Array.Empty<string>();
+    public int Level;
+    public int Coins;
+    public string[] TitleIds = System.Array.Empty<string>();
+
+    public void OnSavenInitialize()
+    {
+        TitleIds ??= System.Array.Empty<string>();
+    }
 }
 ```
 
@@ -152,15 +162,11 @@ For example, suppose the connection drops right after the player signs in on a n
 
 ## Saving and recovery with Saven
 
-[Saven](../), a save management library for Unity, writes through a temporary file on every normal save and keeps the previous data as a backup. If the main save is corrupted on the next load, it automatically tries to recover from the backup. [How saving and recovery work](../data-safety/)
+[Saven](../), a save management library for Unity, writes through a temporary file, keeps backups, and automatically recovers from them. These pages show how to use it:
 
-To let players choose what to do when automatic recovery fails, [set up the recovery dialog](../dialogs/). Then, after registering the classes you save, call these in order:
-
-```csharp
-await SavenManager.InitializeAsync();
-await SavenManager.RecoverPendingLoadsAsync();
-```
-
-Until recovery finishes, that data isn't overwritten. Start the game after recovery is done. For a full example, see [Waiting for recovery in a startup scene](../getting-started/#waiting-for-recovery-in-a-startup-scene).
-
-Depending on your game, also look at [when auto-save runs](../auto-save/), [migrating from older versions](../schema-migration/), and [working with cloud saves](../cloud-save/).
+- [How saving and recovery work](../data-safety/)
+- [Waiting for recovery at startup](../getting-started/#waiting-for-recovery-in-a-startup-scene)
+- [Dialogs for when automatic recovery fails](../dialogs/)
+- [When auto-save runs](../auto-save/)
+- [Migrating from older versions](../schema-migration/)
+- [Working with cloud saves](../cloud-save/)
