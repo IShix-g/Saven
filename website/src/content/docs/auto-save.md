@@ -34,6 +34,34 @@ This example records only the first save result. The [Viewer preview](../save-fi
 
 You can check saving on pause with the [device steps in Save Test](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/SaveTest/README.md#バックグラウンド移行時の自動保存).
 
+## Showing a saving indicator
+
+Read `SavenManager.IsSaving` when the indicator is enabled and subscribe to `SavenManager.SavingStateChanged` for updates. For example, attach this component to an object that stays enabled while the indicator is hidden, and assign the separate indicator object in the Inspector.
+
+```csharp
+using Saven;
+using UnityEngine;
+
+public sealed class SavingIndicator : MonoBehaviour
+{
+    [SerializeField] GameObject indicator;
+
+    void OnEnable()
+    {
+        SavenManager.SavingStateChanged += Show;
+        Show(SavenManager.IsSaving);
+    }
+
+    void OnDisable() => SavenManager.SavingStateChanged -= Show;
+
+    void Show(bool saving) => indicator.SetActive(saving);
+}
+```
+
+The state covers accepted requests from queueing and preparation through completion. This includes manual saves for one or all models, interval saves, write retries, pause and quit saves, and named snapshots in the Editor. Initialization, resets, cloud restores, rejected requests, and retries with no pending writes leave the state alone. If you use a `SavenService` instance directly, its `IsSaving` and `SavingStateChanged` track that service alone.
+
+Saven sends both state notifications on the Unity main thread. Use the event argument to update the indicator. When a subscriber starts another save, `IsSaving` can already reflect a later transition. The state is still `true` inside each model's `SaveCompleted` handlers. The final `false` reports that all tracked work has settled, regardless of success, and may arrive before the caller resumes from `await SaveAllAsync()`. For synchronous saves, including pause and quit, both state notifications can arrive in the same call.
+
 ## Preparing before saving
 
 If you always use the models you get with `Get<T>()`, no extra code is needed. If you manage in-game values separately, copy them into the models right before saving everything.

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Threading;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -94,11 +96,222 @@ namespace Saven.Tests
             Assert.That(File.ReadAllBytes(pending.FilePath), Is.EqualTo(original));
 
             File.Delete(recovery);
+            var states = new List<(bool Saving, int Thread)>();
+            var mainThread = Thread.CurrentThread.ManagedThreadId;
+            service.SavingStateChanged += saving => states.Add((saving, Thread.CurrentThread.ManagedThreadId));
             await service.RetryPendingStorageSavesAsync();
+            Assert.That(states, Is.EqualTo(new[] { (true, mainThread), (false, mainThread) }));
             Assert.That(service.HasPendingStorageSave(), Is.False);
             Assert.That(pending.TryLoad<PendingModel>(out var saved, out _), Is.True);
             Assert.That(saved.Value, Is.EqualTo(2));
             Assert.That(File.ReadAllBytes(Path.Combine(_directory, "pending.dat")), Is.EqualTo(original));
+        }
+
+        [Test]
+        public void SavingStateQueuesReentrantTransitionsAndIsolatesHandlersAndServices()
+        {
+            var service = new SavenService();
+            var other = new SavenService();
+            service.Register<PendingModel>(CreateStore("first.dat"));
+            other.Register<PendingModel>(CreateStore("second.dat"));
+            service.Initialize();
+            other.Initialize();
+
+            var first = new List<bool>();
+            var second = new List<bool>();
+            var otherNotifications = 0;
+            var completionStates = new List<bool>();
+            var thread = Thread.CurrentThread.ManagedThreadId;
+            var threads = new List<int>();
+            Task reentrant = null;
+            other.SavingStateChanged += _ => otherNotifications++;
+            service.SaveCompleted += (_, _) => completionStates.Add(service.IsSaving);
+            service.GetState<PendingModel>().SaveCompleted += _ => completionStates.Add(service.IsSaving);
+            service.SavingStateChanged += saving =>
+            {
+                first.Add(saving);
+                if (!saving && first.Count == 2)
+                    reentrant = service.SaveAsync<PendingModel>();
+            };
+            service.SavingStateChanged += saving =>
+            {
+                if (saving && first.Count == 1)
+                    throw new InvalidOperationException();
+            };
+            service.SavingStateChanged += saving =>
+            {
+                threads.Add(Thread.CurrentThread.ManagedThreadId);
+                second.Add(saving);
+            };
+
+            LogAssert.Expect(LogType.Warning, "Saven: SavingStateChanged handler threw InvalidOperationException.");
+            Assert.That(service.SaveAsync<PendingModel>().IsCompletedSuccessfully, Is.True);
+            Assert.That(reentrant?.IsCompletedSuccessfully, Is.True);
+            Assert.That(first, Is.EqualTo(new[] { true, false, true, false }));
+            Assert.That(second, Is.EqualTo(first));
+            Assert.That(threads, Is.All.EqualTo(thread));
+            Assert.That(completionStates, Is.EqualTo(new[] { true, true, true, true }));
+            Assert.That(service.IsSaving || other.IsSaving, Is.False);
+            Assert.That(otherNotifications, Is.Zero);
+        }
+
+        [Test]
+        public async Task RejectedSavesAndNonSaveOperationsDoNotChangeSavingState()
+        {
+            var service = new SavenService();
+            service.Register<PendingModel>(CreateCorruptStore());
+            service.Register<FinalModel>(CreateStore("healthy.dat"));
+            var states = new List<bool>();
+            service.SavingStateChanged += states.Add;
+            Assert.That(service.IsSaving, Is.False);
+            Assert.Throws<InvalidOperationException>(() => service.SaveAsync<PendingModel>());
+            await service.InitializeAsync();
+            Assert.That(service.HasPendingLoadRecovery, Is.True);
+            Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync<PendingModel>());
+            Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAllAsync());
+            await service.RetryPendingStorageSavesAsync();
+            await service.ResetAsync<FinalModel>();
+            await service.RestoreFromCloudAsync(new FinalModel());
+            Assert.That(states, Is.Empty);
+            Assert.That(service.IsSaving, Is.False);
+        }
+
+        [Test]
+        public async Task DeferredRetryKeepsSavingStateUntilThePendingWriteCompletes()
+        {
+            var blockedDirectory = Path.Combine(_directory, "blocked");
+            var store = new SaveStore(blockedDirectory, new JsonSavenSerializer());
+            var service = new SavenService();
+            service.Register<PendingModel>(store);
+            service.Initialize();
+            File.WriteAllText(blockedDirectory, "blocks directory creation");
+            service.Get<PendingModel>().Value = 12;
+            Assert.CatchAsync<IOException>(() => service.SaveAsync<PendingModel>());
+            Assert.That(service.HasPendingStorageSave(), Is.True);
+            File.Delete(blockedDirectory);
+
+            var states = new List<bool>();
+            var completionStates = new List<(bool Succeeded, bool Saving)>();
+            var main = Thread.CurrentThread.ManagedThreadId;
+            var notificationThreads = new List<int>();
+            service.SavingStateChanged += saving =>
+            {
+                states.Add(saving);
+                notificationThreads.Add(Thread.CurrentThread.ManagedThreadId);
+            };
+            service.SaveCompleted += (_, succeeded) => completionStates.Add((succeeded, service.IsSaving));
+
+            Task retry = null;
+            var wasDeferred = false;
+            var batchFailure = new InvalidOperationException("Do not replace the pending snapshot.");
+            service.BeforeSaveAll += () =>
+            {
+                retry = service.RetryPendingStorageSavesAsync();
+                wasDeferred = !retry.IsCompleted;
+                throw batchFailure;
+            };
+            service.Get<PendingModel>().Value = 99;
+
+            Assert.That(Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAllAsync()), Is.SameAs(batchFailure));
+            Assert.That(wasDeferred, Is.True);
+            Assert.That(retry, Is.Not.Null);
+            await retry;
+            Assert.That(states, Is.EqualTo(new[] { true, false }));
+            Assert.That(notificationThreads, Is.EqualTo(new[] { main, main }));
+            Assert.That(completionStates, Is.EqualTo(new[] { (false, true), (true, true) }));
+            Assert.That(service.IsSaving || service.HasPendingStorageSave(), Is.False);
+            Assert.That(store.TryLoad<PendingModel>(out var saved, out _), Is.True);
+            Assert.That(saved.Value, Is.EqualTo(12));
+
+            states.Clear();
+            await service.RetryPendingStorageSavesAsync();
+            Assert.That(states, Is.Empty);
+        }
+
+        [Test]
+        public async Task NamedSnapshotSavingStateCoversDirectAndDeferredRequests()
+        {
+            var store = CreateStore("named.dat");
+            var service = new SavenService();
+            service.Register<PendingModel>(store);
+            service.Register<FinalModel>(CreateCorruptStore());
+            await service.InitializeAsync();
+            var archive = new NamedSaveSnapshots(store.FilePath);
+            var states = new List<bool>();
+            service.SavingStateChanged += states.Add;
+
+            Assert.Throws<ArgumentException>(() => service.SaveSnapshotAsync<PendingModel>(" "));
+            Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveSnapshotAsync<FinalModel>("Blocked"));
+            Assert.That(states, Is.Empty);
+
+            await service.SaveSnapshotAsync<PendingModel>("Direct");
+            Assert.That(states, Is.EqualTo(new[] { true, false }));
+            Assert.That(archive.List(), Has.Length.EqualTo(1));
+
+            Assert.That(await service.RecoverLoadAsync<FinalModel>(SavenLoadRecoveryAction.StartOver), Is.True);
+            states.Clear();
+            var completionStates = new List<bool>();
+            service.SaveCompleted += (_, _) => completionStates.Add(service.IsSaving);
+            Task snapshot = null, invalid = null;
+            var wasDeferred = false;
+            service.BeforeSaveAll += () =>
+            {
+                invalid = service.SaveSnapshotAsync<PendingModel>(" ");
+                snapshot = service.SaveSnapshotAsync<PendingModel>("Deferred");
+                wasDeferred = !snapshot.IsCompleted;
+            };
+
+            await service.SaveAllAsync();
+            Assert.ThrowsAsync<ArgumentException>(() => invalid);
+            Assert.That(wasDeferred, Is.True);
+            Assert.That(snapshot, Is.Not.Null);
+            await snapshot;
+            Assert.That(states, Is.EqualTo(new[] { true, false }));
+            Assert.That(completionStates, Is.EqualTo(new[] { true, true, true }));
+            Assert.That(archive.List(), Has.Length.EqualTo(2));
+            Assert.That(service.IsSaving, Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task DeferredSaveSettlesAfterFailureOrCancellationWithoutAnIdleTransition(bool cancel)
+        {
+            var service = new SavenService();
+            service.Register<PendingModel>(CreateStore("first.dat"));
+            service.Register<FinalModel>(CreateStore("second.dat"));
+            service.Initialize();
+            var states = new List<bool>();
+            var reentryRejected = false;
+            var fail = false;
+            Task deferred = null, duplicate = null;
+            service.SavingStateChanged += states.Add;
+            service.BeforeSaveAll += () =>
+            {
+                try
+                {
+                    _ = service.SaveAllAsync();
+                }
+                catch (InvalidOperationException)
+                {
+                    reentryRejected = true;
+                }
+                deferred = service.SaveAsync<PendingModel>();
+                duplicate = service.SaveAsync<PendingModel>();
+            };
+            service.GetState<PendingModel>().BeforeSave += () =>
+            {
+                if (fail)
+                    throw cancel ? new OperationCanceledException() : new InvalidOperationException();
+                fail = true;
+            };
+
+            await service.SaveAllAsync();
+            Assert.That(reentryRejected, Is.True);
+            Assert.That(deferred, Is.SameAs(duplicate));
+            Assert.That(deferred.IsCanceled, Is.EqualTo(cancel));
+            Assert.That(deferred.IsFaulted, Is.EqualTo(!cancel));
+            Assert.That(states, Is.EqualTo(new[] { true, false }));
+            Assert.That(service.IsSaving, Is.False);
         }
 
         static async Task AssertInitializationFailsAsync(SavenService service, InvalidOperationException expected)

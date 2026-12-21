@@ -46,7 +46,7 @@ public sealed class SaveExample : MonoBehaviour
 
 | Type | Role |
 | --- | --- |
-| `SavenManager` | Static entry point: `Register`, `Initialize` / `InitializeAsync`, `Get<T>`, `GetState<T>`, `GetStatePart<TParent, TPart>`, `Save<T>`, `SaveAll`, `SaveAsync<T>`, `SaveAllAsync`, `Reset<T>`, `ResetAsync<T>`, `RecoverPendingLoadsAsync`, `WhenInitializedAsync`, `IsInitialized`, `HasPendingLoadRecovery` |
+| `SavenManager` | Static entry point: `Register`, `Initialize` / `InitializeAsync`, `Get<T>`, `GetState<T>`, `GetStatePart<TParent, TPart>`, `Save<T>`, `SaveAll`, `SaveAsync<T>`, `SaveAllAsync`, `Reset<T>`, `ResetAsync<T>`, `RecoverPendingLoadsAsync`, `WhenInitializedAsync`, `IsInitialized`, `HasPendingLoadRecovery`, `IsSaving`, `SavingStateChanged` |
 | `SavenConfiguration` | Groups `Register<T>(...)` and `RegisterMigration<TOld, T>(...)` before initialization |
 | `SaveState<T>` | Per-type state: `Model`, `GetPart<TPart>`, `LoadStatus`, `PendingLoadError`, events `BeforeSave`, `SaveCompleted`, `Reloaded`, `ResetCompleted` |
 | `SaveStatePart<T>` | Keep this handle and read `.Model` for the current child after a reset or restore. The parent owns the save file and events. |
@@ -125,7 +125,7 @@ Services take `SaveState<T>` in the constructor and read `state.Model` each time
 | --- | --- |
 | Startup flows, recovery dialog, single-scene vs. startup scene | `references/setup.md` |
 | VContainer / Reflex details, Edit Mode tests | `references/di.md` |
-| Auto-save settings and before-save events | `references/auto-save.md` |
+| Auto-save settings, save events, and saving indicators | `references/auto-save.md` |
 | Changing saved fields after release | `references/schema-migration.md` |
 | Corrupted saves, recovery, dialogs, low storage | `references/recovery.md` |
 | Cloud save integration | `references/cloud-save.md` |

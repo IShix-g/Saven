@@ -44,6 +44,16 @@ namespace Saven
             set => s_saveOnQuitOverride = value;
         }
 
+        /// <inheritdoc cref="SavenService.IsSaving"/>
+        public static bool IsSaving => s_saves.IsSaving;
+
+        /// <inheritdoc cref="SavenService.SavingStateChanged"/>
+        public static event Action<bool> SavingStateChanged
+        {
+            add => s_saves.SavingStateChanged += value;
+            remove => s_saves.SavingStateChanged -= value;
+        }
+
         /// <inheritdoc cref="SavenService.SaveCompleted"/>
         public static event Action<Type, bool> SaveCompleted
         {
