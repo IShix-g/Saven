@@ -46,9 +46,10 @@ public sealed class SaveExample : MonoBehaviour
 
 | Type | Role |
 | --- | --- |
-| `SavenManager` | Static entry point: `Register`, `Initialize` / `InitializeAsync`, `Get<T>`, `GetState<T>`, `Save<T>`, `SaveAll`, `SaveAsync<T>`, `SaveAllAsync`, `Reset<T>`, `ResetAsync<T>`, `RecoverPendingLoadsAsync`, `WhenInitializedAsync`, `IsInitialized`, `HasPendingLoadRecovery` |
+| `SavenManager` | Static entry point: `Register`, `Initialize` / `InitializeAsync`, `Get<T>`, `GetState<T>`, `GetStatePart<TParent, TPart>`, `Save<T>`, `SaveAll`, `SaveAsync<T>`, `SaveAllAsync`, `Reset<T>`, `ResetAsync<T>`, `RecoverPendingLoadsAsync`, `WhenInitializedAsync`, `IsInitialized`, `HasPendingLoadRecovery` |
 | `SavenConfiguration` | Groups `Register<T>(...)` and `RegisterMigration<TOld, T>(...)` before initialization |
-| `SaveState<T>` | Per-type state: `Model`, `LoadStatus`, `PendingLoadError`, events `BeforeSave`, `SaveCompleted`, `Reloaded`, `ResetCompleted` |
+| `SaveState<T>` | Per-type state: `Model`, `GetPart<TPart>`, `LoadStatus`, `PendingLoadError`, events `BeforeSave`, `SaveCompleted`, `Reloaded`, `ResetCompleted` |
+| `SaveStatePart<T>` | Keep this handle and read `.Model` for the current child after a reset or restore. The parent owns the save file and events. |
 | `SavenLoadStatus` | `NoSave`, `Loaded`, `RecoveredFromBackup`, `RecoveredFromTemporary`, `Imported`, `RestoredFromCloud`, `RecoveryPending`, `DefaultedAfterInvalidData` |
 | `SavenService` | Instance version of the manager; `SavenManager.GetInitializedService()` returns it for DI |
 | `ISavenInitialize` | Implement on a model to run `OnSavenInitialize()` after it is loaded or created |
@@ -116,7 +117,7 @@ protected override void Configure(IContainerBuilder builder)
 }
 ```
 
-Services take `SaveState<T>` in the constructor and read `state.Model` each time. For Reflex and Edit Mode tests, see `references/di.md`.
+Services take `SaveState<T>` in the constructor and read `state.Model` each time. For child models (`RegisterSaveStatePart`), Reflex, and Edit Mode tests, see `references/di.md`.
 
 ## Where to read more
 
