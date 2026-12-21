@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -45,6 +46,51 @@ namespace Saven.Tests
             Assert.That(part.Model, Is.SameAs(state.Model.Items).And.Not.SameAs(original));
             Assert.That(fromService.Model, Is.SameAs(state.Model.Items));
             Assert.That(reads, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void KeepsChildrenOfTheSameTypeDistinct()
+        {
+            var state = Open(CreateStore()).GetState<ProgressData>();
+            var items = state.GetPart(model => model.Items);
+            var storedItems = state.GetPart(model => model.StoredItems);
+            var originalStoredItems = state.Model.StoredItems;
+
+            Assert.That(items.Model, Is.SameAs(state.Model.Items));
+            Assert.That(storedItems.Model, Is.SameAs(originalStoredItems).And.Not.SameAs(items.Model));
+
+            state.Model.Items = new ItemDatas();
+            Assert.That(items.Model, Is.SameAs(state.Model.Items));
+            Assert.That(storedItems.Model, Is.SameAs(originalStoredItems));
+        }
+
+        [Test]
+        public void CreatesDistinctHandlesForTheSameSelectorInstance()
+        {
+            var state = Open(CreateStore()).GetState<ProgressData>();
+            Func<ProgressData, ItemDatas> selector = model => model.Items;
+
+            var first = state.GetPart(selector);
+            var second = state.GetPart(selector);
+
+            Assert.That(second, Is.Not.SameAs(first));
+            Assert.That(first.Model, Is.SameAs(state.Model.Items));
+            Assert.That(second.Model, Is.SameAs(first.Model));
+        }
+
+        [Test]
+        public void ReportsFailedParentSaveExactlyOnce()
+        {
+            Directory.CreateDirectory(_directory);
+            var blockedDirectory = Path.Combine(_directory, "blocked");
+            File.WriteAllText(blockedDirectory, "blocks directory creation");
+            var service = Open(new SaveStore(blockedDirectory, new JsonSavenSerializer()));
+            var part = service.GetState<ProgressData>().GetPart(model => model.Items);
+            var completions = new List<bool>();
+            part.SaveCompleted += completions.Add;
+
+            Assert.CatchAsync<IOException>(async () => await service.SaveAsync<ProgressData>());
+            Assert.That(completions, Is.EqualTo(new[] { false }));
         }
 
         [Test]
@@ -192,6 +238,7 @@ namespace Saven.Tests
         public sealed class ProgressData
         {
             public ItemDatas Items = new ItemDatas();
+            public ItemDatas StoredItems = new ItemDatas();
         }
 
         [Serializable]
