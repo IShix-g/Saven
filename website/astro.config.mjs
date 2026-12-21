@@ -36,6 +36,7 @@ export default defineConfig({
 			],
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/IShix-g/Saven' }],
 			editLink: { baseUrl: 'https://github.com/IShix-g/Saven/edit/main/website/' },
+			lastUpdated: true,
 			defaultLocale: 'root',
 			locales: {
 				root: { label: 'English', lang: 'en' },

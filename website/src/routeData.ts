@@ -16,7 +16,10 @@ export const onRequest = defineRouteMiddleware((context) => {
 	const route = context.locals.starlightRoute;
 	const docsHome = route.locale ? `/${route.locale}/` : '/';
 	const onApiPage = API_PATH.test(context.url.pathname);
-	if (onApiPage || context.url.pathname === docsHome) route.editUrl = undefined;
+	if (onApiPage || context.url.pathname === docsHome) {
+		route.editUrl = undefined;
+		route.lastUpdated = undefined;
+	}
 
 	const apiIndex = route.sidebar.findIndex(hasApiLink);
 	if (apiIndex < 0) return;
