@@ -246,7 +246,7 @@ public sealed class GameInstaller : MonoBehaviour, IInstaller
     {
         var saves = SavenManager.GetInitializedService();
         builder.RegisterSaveState<PlayerProgress>(saves);
-        builder.RegisterType(typeof(PlayerProgressService), Lifetime.Singleton, Resolution.Lazy);
+        builder.RegisterType(typeof(PlayerProgressService), Lifetime.Singleton, Reflex.Enums.Resolution.Lazy);
 
         // コンテナができたら、サービスを画面に渡す
         builder.OnContainerBuilt += container =>
@@ -309,60 +309,34 @@ public sealed class SaveInitializer : MonoBehaviour
 - 復旧とクラウド復元で差し替わったときは `state.Reloaded`、リセットでは `state.ResetCompleted` が呼ばれます。
 - `state.LoadStatus` が `RecoveryPending` の間は、初期データを使っていて、保存は止まっています。
 
-## 子モデルを注入する
-
-登録済みのセーブモデル `ProgressData` の `Items` が `ItemDatas` の参照を持つ場合は、`SaveStatePart<ItemDatas>` を使って子モデルを利用側に渡せます。初期化後、次のいずれかの API でハンドルを取得できます。
-
-```csharp
-var saves = SavenManager.GetInitializedService();
-var state = saves.GetState<ProgressData>();
-var fromState = state.GetPart(progress => progress.Items);
-var fromService = saves.GetStatePart<ProgressData, ItemDatas>(progress => progress.Items);
-var fromManager = SavenManager.GetStatePart<ProgressData, ItemDatas>(progress => progress.Items);
-```
-
-VContainer と Reflex のどちらでも、各コンテナ用の Saven 連携名前空間にある拡張メソッドを使い、ハンドルを明示的に登録します。
-
-```csharp
-builder.RegisterSaveStatePart<ProgressData, ItemDatas>(saves, progress => progress.Items);
-```
-
-利用側のクラスは通常どおりコンテナに登録し、コンストラクターで `SaveStatePart<ItemDatas>` を受け取ります。
-
-```csharp
-public sealed class InventoryService
-{
-    readonly SaveStatePart<ItemDatas> _items;
-
-    public InventoryService(SaveStatePart<ItemDatas> items) => _items = items;
-
-    public ItemDatas Items => _items.Model;
-}
-```
-
-- 取得するたびに新しいハンドルを作ります。`RegisterAllSaveStates` が登録するのはセーブモデル全体の状態です。`Items` は `ProgressData` の一部として保存します。
-- 同じ子型のパーツを複数登録すると、コンストラクター引数の型だけでは区別できません。
-- ハンドルを保持し、最新の子が必要になったときに `.Model` を読みます。読み取るたびに現在の親モデルでセレクターを実行します。子や親が差し替わっても、取得済みの子の参照は元のインスタンスを指し続けます。
-- セレクターは親が保持する子の参照を返すようにします。戻り値が null の場合はそのまま返し、セレクターの例外は読み取り元へ伝わります。セレクター自体が null の場合は、取得・登録時に `ArgumentNullException` が発生します。
-- `LoadStatus`、`FilePath`、`HasSaveFile()` は親の状態を返します。`BeforeSave`、`SaveCompleted`、`ResetCompleted`、`Reloaded` は親の保存などの操作に応じて発火します。`Items` を直接差し替えるだけでは発火しません。
-
 ## Edit Mode テスト
 
-Edit Mode では、テストごとに独立した `SavenService` を使います。`SavenInitializer` を使うと、Play Mode の `SavenManager` と同じように `SavenConfiguration` で登録と初期化をまとめられます。
+ゲームでは DI コンテナが `SaveState<PlayerProgress>` を渡します。テストでは `saves.GetState<PlayerProgress>()` で同じ型の値を直接取得し、コンストラクターに渡せます。コンテナやシーンの準備は不要です。
+
+以下は NUnit のテストメソッド内の例です（`using Saven;` と `using NUnit.Framework;` が必要です）。テストごとに空の一時フォルダー `testDirectory` と専用の `SavenService` を使い、終了後にフォルダーを削除してください。保存先のサブフォルダー名とシリアライザーは Saven Settings で指定したものを使います。
+
+一時フォルダーのパスは、テストの先頭で `var testDirectory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.Guid.NewGuid().ToString("N"));` のように用意できます。
 
 ```csharp
 var configuration = new SavenConfiguration(saveDirectoryRoot: testDirectory);
 configuration.Register<PlayerProgress>("progress.dat");
 var saves = SavenInitializer.Initialize(configuration);
-builder.RegisterSaveState<PlayerProgress>(saves);
+
+var state = saves.GetState<PlayerProgress>();
+var progress = new PlayerProgressService(state);
+
+progress.SetLevel(5);
+
+Assert.That(progress.Level, Is.EqualTo(5));
+Assert.That(state.Model.Level, Is.EqualTo(5));
 ```
 
-`testDirectory` にはテスト用の一時フォルダーを指定し、テストの終了後に削除してください。上の例では、その配下のフォルダー名とシリアライザに Saven Settings の設定を使います。
+ここではメモリ上のレベルを確認しています。保存まで確かめるには、`using System.Threading.Tasks;` を追加し、テストメソッドを `async Task` にして、`SetLevel(5)` の後に `await saves.SaveAsync<PlayerProgress>()` を呼び、同じ保存先で新しい `SavenService` を初期化してレベルを確認します。
 
 <details>
 <summary>低レベル API で保存先や保存形式、初期値を指定する</summary>
 
-Saven Settings に依存せずにテストするには、上のコードを次のように置き換えます。[SaveStore](../advanced-api/#savestore) でファイルごとの設定を指定し、すべてのモデルを登録してから `Initialize()` で読み込みます。
+Saven Settings に依存せずにテストするには、上のテストの初期化部分（`configuration` の作成から `saves` の取得まで）を次のコードに置き換えます。[SaveStore](../advanced-api/#savestore) でファイルごとの設定を指定し、すべてのモデルを登録してから `Initialize()` で読み込みます。
 
 ```csharp
 var store = new SaveStore(
@@ -375,11 +349,100 @@ var store = new SaveStore(
 var saves = new SavenService();
 saves.Register<PlayerProgress>(store, () => new PlayerProgress { Level = 1 });
 saves.Initialize();
-
-builder.RegisterSaveState<PlayerProgress>(saves);
 ```
 
-この例では `testDirectory` 直下の `progress.dat` を読み込み、ファイルがなければレベル 1 で始めます。`PlayerProgressService` に注入するのは `SaveState<PlayerProgress>` だけです。保存まで確認する場合は、テスト側で `SetLevel(5)` の後に `await saves.SaveAsync<PlayerProgress>()` を呼び、同じ保存先で新しい `SavenService` を初期化してレベルを確認します。
+この場合は `testDirectory` 直下の `progress.dat` を読み込みます。ファイルがなければレベル 1 で始まります。
+
+</details>
+
+## 必要なデータだけを渡したい場合（任意）
+
+通常は `SaveState<PlayerProgress>` だけで十分です。ただし、所持アイテムを管理する `InventoryService` には、レベルなどの情報は必要ありません。そんなときはアイテムだけを渡せます。
+
+ここからは、[概要ページの `PlayerProgress`](../#クイックスタート) に `Items` を追加した例を使います。
+
+```csharp
+[System.Serializable]
+public sealed class PlayerProgress
+{
+    public int Level = 1;
+    public ItemDatas Items = new ItemDatas();
+}
+
+[System.Serializable]
+public sealed class ItemDatas
+{
+    public int Count;
+}
+```
+
+`SaveStatePart<ItemDatas>` は、現在の所持アイテムを参照するための窓口です。別のテストメソッドで、前の例と同じように `saves` を初期化してから試してください。ゲームでは初期化後に `SavenManager.GetInitializedService()` で取得できます。
+
+`GetState` で進行データの状態を取得し、`GetPart` で `Items` を選びます。
+
+```csharp
+var state = saves.GetState<PlayerProgress>();
+var items = state.GetPart(player => player.Items);
+var inventory = new InventoryService(items);
+```
+
+`InventoryService` は `PlayerProgress` の型を知る必要がありません。渡された `SaveStatePart<ItemDatas>` を保持し、アイテムが必要なときに `.Model` を読みます。
+
+```csharp
+public sealed class InventoryService
+{
+    readonly SaveStatePart<ItemDatas> _items;
+
+    public InventoryService(SaveStatePart<ItemDatas> items) => _items = items;
+
+    public ItemDatas Items => _items.Model;
+}
+```
+
+アイテムの値は変更できます。保存するときは、これまでどおり `PlayerProgress` 全体を保存します。アイテム専用のファイルは作られません。
+
+### VContainer / Reflex で登録する
+
+コンテナを使う場合は、上の例のように手動で `InventoryService` を作る代わりに、各コンテナの登録処理に次の行を追加します。両方のコンテナで同じ書き方です。
+
+```csharp
+builder.RegisterSaveStatePart<PlayerProgress, ItemDatas>(saves, player => player.Items);
+```
+
+`InventoryService` も、先ほどの `PlayerProgressService` と同じ方法で登録します。`RegisterAllSaveStates` は子モデルを自動登録しません。同じ子型を複数登録すると、コンストラクター引数の型だけでは区別できません。
+
+<details>
+<summary>ほかの取得方法と注意点</summary>
+
+初期化後は、`SavenService` または `SavenManager` から直接取得することもできます。どちらか一方を使います。
+
+```csharp
+var fromService = saves.GetStatePart<PlayerProgress, ItemDatas>(player => player.Items);
+var fromManager = SavenManager.GetStatePart<PlayerProgress, ItemDatas>(player => player.Items);
+```
+
+- 取得するたびに新しい `SaveStatePart` が作られます。`.Model` を読むたびに、現在の親モデルに対してセレクター（`player => player.Items`）を実行します。リセットや復元の後も、同じ `SaveStatePart<ItemDatas>` から最新のアイテムを取得できます。一方、`.Model` から取り出しておいた `ItemDatas` は元のインスタンスのままです。
+- セレクターは親が保持する子の参照を返すようにします。戻り値が null の場合はそのまま返し、セレクターの例外は読み取り元へ伝わります。セレクター自体が null の場合は、取得・登録時に `ArgumentNullException` が発生します。
+- `LoadStatus`、`FilePath`、`HasSaveFile()` は親の状態を返します。`BeforeSave`、`SaveCompleted`、`ResetCompleted`、`Reloaded` は親の保存などの操作に応じて発火します。`Items` を直接差し替えるだけでは発火しません。
+
+</details>
+
+<details>
+<summary>Edit Mode テストでアイテムの差し替えを確認する</summary>
+
+上の Edit Mode テストで、`var state` から末尾までを次のコードに置き換えます。同じ `InventoryService` から新しいアイテムを取得できることを確認します。
+
+```csharp
+var state = saves.GetState<PlayerProgress>();
+var inventory = new InventoryService(state.GetPart(player => player.Items));
+var original = inventory.Items;
+Assert.That(original, Is.SameAs(state.Model.Items));
+
+state.Model.Items = new ItemDatas();
+
+Assert.That(inventory.Items, Is.SameAs(state.Model.Items));
+Assert.That(inventory.Items, Is.Not.SameAs(original));
+```
 
 </details>
 
