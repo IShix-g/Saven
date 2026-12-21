@@ -14,15 +14,17 @@ const firstLink = (entry: Entry): Extract<Entry, { type: 'link' }> | undefined =
 // and elsewhere the API group collapses into a single link to the API overview.
 export const onRequest = defineRouteMiddleware((context) => {
 	const route = context.locals.starlightRoute;
+	const docsHome = route.locale ? `/${route.locale}/` : '/';
+	const onApiPage = API_PATH.test(context.url.pathname);
+	if (onApiPage || context.url.pathname === docsHome) route.editUrl = undefined;
+
 	const apiIndex = route.sidebar.findIndex(hasApiLink);
 	if (apiIndex < 0) return;
 
 	const apiGroup = route.sidebar[apiIndex]!;
 	const overview = firstLink(apiGroup)!;
-	const onApiPage = API_PATH.test(context.url.pathname);
 
 	if (onApiPage) {
-		const docsHome = route.locale ? `/${route.locale}/` : '/';
 		const back: Entry = {
 			type: 'link',
 			label: route.locale === 'ja' ? '← ドキュメントに戻る' : '← Back to docs',
