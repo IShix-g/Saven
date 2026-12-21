@@ -21,6 +21,42 @@ namespace Saven.Tests
                 .Invoke(null, null);
         }
 
+        [Test]
+        public void GetsPartOfRegisteredStateThroughManager()
+        {
+            var directory = Path.Combine(Application.temporaryCachePath, $"saven-part-{Guid.NewGuid():N}");
+            var configuration = new SavenConfiguration(directory);
+            configuration.Register("progress.dat", () => new PartParent());
+            try
+            {
+                Assert.That(Assert.Throws<ArgumentNullException>(() =>
+                    SavenManager.GetStatePart<PartParent, PartChild>(null)).ParamName, Is.EqualTo("selector"));
+
+                SavenManager.Initialize(configuration);
+                var part = SavenManager.GetStatePart<PartParent, PartChild>(model => model.Child);
+                var parent = SavenManager.GetState<PartParent>();
+                Assert.That(part.Model, Is.SameAs(parent.Model.Child));
+
+                parent.Model.Child = new PartChild();
+                Assert.That(part.Model, Is.SameAs(parent.Model.Child));
+            }
+            finally
+            {
+                ResetManager();
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Serializable]
+        public sealed class PartParent
+        {
+            public PartChild Child = new PartChild();
+        }
+
+        [Serializable]
+        public sealed class PartChild { }
+
         [UnityTest]
         public IEnumerator SynchronousInitializationRoundTripsWithCustomProtectionOnUnityMainThread()
             => RunCustomProtectionRoundTrip(useAsync: false);

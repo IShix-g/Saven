@@ -39,6 +39,37 @@ namespace Saven.Tests
         }
 
         [Test]
+        public void InjectsPartWithoutRegisteringChildAsSaveModel()
+        {
+            var service = SavenInitializer.Initialize(CreateConfiguration());
+            var builder = new ContainerBuilder();
+            builder.RegisterSaveStatePart<PlayerData, ItemDatas>(service, model => model.Items);
+            builder.Register<InventoryService>(Lifetime.Singleton);
+            using var container = builder.Build();
+
+            var part = container.Resolve<SaveStatePart<ItemDatas>>();
+            Assert.That(container.Resolve<InventoryService>().Items, Is.SameAs(part));
+            Assert.That(part.Model, Is.SameAs(service.Get<PlayerData>().Items));
+            Assert.That(container.TryResolve<ItemDatas>(out _), Is.False);
+            Assert.That(container.TryResolve<SaveState<ItemDatas>>(out _), Is.False);
+            Assert.Throws<InvalidOperationException>(() => service.GetState<ItemDatas>());
+
+            var allStates = new ContainerBuilder();
+            allStates.RegisterAllSaveStates(service);
+            using var all = allStates.Build();
+            Assert.That(all.TryResolve<SaveStatePart<ItemDatas>>(out _), Is.False);
+        }
+
+        [Test]
+        public void RejectsNullPartSelectorAtRegistration()
+        {
+            var builder = new ContainerBuilder();
+            Assert.That(Assert.Throws<ArgumentNullException>(() =>
+                builder.RegisterSaveStatePart<PlayerData, ItemDatas>(new SavenService(), null)).ParamName,
+                Is.EqualTo("selector"));
+        }
+
+        [Test]
         public void RegistersAllStatesByTheirClosedTypesAcrossContainers()
         {
             var service = SavenInitializer.Initialize(CreateConfiguration());
@@ -104,7 +135,18 @@ namespace Saven.Tests
         sealed class PlayerData
         {
             public int Level;
+            public ItemDatas Items = new ItemDatas();
         }
+
+        public sealed class InventoryService
+        {
+            public InventoryService(SaveStatePart<ItemDatas> items) => Items = items;
+
+            public SaveStatePart<ItemDatas> Items { get; }
+        }
+
+        [Serializable]
+        public sealed class ItemDatas { }
 
         [Serializable]
         sealed class SettingsData { }

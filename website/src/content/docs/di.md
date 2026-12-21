@@ -259,21 +259,32 @@ From `SaveState<T>`, you can get the loaded data from `Model` and the load resul
 
 ## Edit Mode tests
 
-In Edit Mode, use an independent `SavenService` for each test. With `SavenInitializer`, you can group registration and initialization with `SavenConfiguration`, just like `SavenManager` in Play Mode.
+In the game, the DI container supplies `SaveState<PlayerProgress>`. In a test, call `saves.GetState<PlayerProgress>()` and pass the result directly to the constructor. You can test the service without a container or a scene.
+
+Use this code inside an NUnit test method with `using Saven;` and `using NUnit.Framework;` at the top of the file. Give each test its own empty temporary directory (`testDirectory`) and `SavenService`. Delete the directory after the test. Saven Settings determines the subfolder name and serializer.
+
+For a unique directory path, start the test with `var testDirectory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.Guid.NewGuid().ToString("N"));`.
 
 ```csharp
 var configuration = new SavenConfiguration(saveDirectoryRoot: testDirectory);
 configuration.Register<PlayerProgress>("progress.dat");
 var saves = SavenInitializer.Initialize(configuration);
-builder.RegisterSaveState<PlayerProgress>(saves);
+
+var state = saves.GetState<PlayerProgress>();
+var progress = new PlayerProgressService(state);
+
+progress.SetLevel(5);
+
+Assert.That(progress.Level, Is.EqualTo(5));
+Assert.That(state.Model.Level, Is.EqualTo(5));
 ```
 
-Specify a temporary folder for testing as `testDirectory`, and delete it after the test. In the example above, the folder name under it and the serializer come from Saven Settings.
+This checks the level in memory. To test persistence, add `using System.Threading.Tasks;` and call `await saves.SaveAsync<PlayerProgress>()` after `SetLevel(5)` in an `async Task` test method. Initialize a new `SavenService` with the same save location and check the level again.
 
 <details>
 <summary>Specifying the save location, save format, and initial values with the low-level API</summary>
 
-To test without depending on Saven Settings, replace the code above with the following. Specify per-file settings with [SaveStore](../advanced-api/#savestore), register all models, and then load with `Initialize()`.
+To test without depending on Saven Settings, replace the three lines that create the configuration and initialize `saves` in the test above. Specify per-file settings with [SaveStore](../advanced-api/#savestore), register all models, and then load with `Initialize()`.
 
 ```csharp
 var store = new SaveStore(
@@ -286,11 +297,100 @@ var store = new SaveStore(
 var saves = new SavenService();
 saves.Register<PlayerProgress>(store, () => new PlayerProgress { Level = 1 });
 saves.Initialize();
-
-builder.RegisterSaveState<PlayerProgress>(saves);
 ```
 
-In this example, `progress.dat` directly under `testDirectory` is loaded, and if the file doesn't exist, the game starts at level 1. Only `SaveState<PlayerProgress>` is injected into `PlayerProgressService`. To also check saving, call `await saves.SaveAsync<PlayerProgress>()` after `SetLevel(5)` in the test, then initialize a new `SavenService` with the same save location and check the level.
+This loads `progress.dat` directly from `testDirectory`. If the file is missing, the player starts at level 1.
+
+</details>
+
+## Passing only the data a service needs (optional)
+
+For most services, `SaveState<PlayerProgress>` is enough. Suppose an `InventoryService` only needs the player's items. You can give it access to those items without making it depend on the player's level or the rest of `PlayerProgress`.
+
+For this example, extend the [`PlayerProgress` class from the overview](../#quick-start) with an `Items` field and define `ItemDatas`.
+
+```csharp
+[System.Serializable]
+public sealed class PlayerProgress
+{
+    public int Level = 1;
+    public ItemDatas Items = new ItemDatas();
+}
+
+[System.Serializable]
+public sealed class ItemDatas
+{
+    public int Count;
+}
+```
+
+`SaveStatePart<ItemDatas>` gives the service access to the current items. In a separate test method, initialize `saves` as in the previous example. In the game, get it from `SavenManager.GetInitializedService()` after initialization.
+
+Start with `GetState`, then use `GetPart` to select `Items`.
+
+```csharp
+var state = saves.GetState<PlayerProgress>();
+var items = state.GetPart(player => player.Items);
+var inventory = new InventoryService(items);
+```
+
+`InventoryService` does not need to know about `PlayerProgress`. Keep the `SaveStatePart<ItemDatas>` and read its `.Model` whenever you need the current items.
+
+```csharp
+public sealed class InventoryService
+{
+    readonly SaveStatePart<ItemDatas> _items;
+
+    public InventoryService(SaveStatePart<ItemDatas> items) => _items = items;
+
+    public ItemDatas Items => _items.Model;
+}
+```
+
+The service can still modify the items. Saving writes the entire `PlayerProgress` model, including the items. Saven creates no separate file for them.
+
+### Registering the part with VContainer or Reflex
+
+To let the container construct `InventoryService`, add this line to the registration code shown earlier for your container. Both integrations use the same call.
+
+```csharp
+builder.RegisterSaveStatePart<PlayerProgress, ItemDatas>(saves, player => player.Items);
+```
+
+Register `InventoryService` the same way you registered `PlayerProgressService`. `RegisterAllSaveStates` does not register parts. If you register multiple parts of the same child type, the constructor parameter type alone cannot distinguish them.
+
+<details>
+<summary>Other ways to get a part and how it behaves</summary>
+
+After initialization, you can also get the part directly from either `SavenService` or `SavenManager`. Choose one of these calls.
+
+```csharp
+var fromService = saves.GetStatePart<PlayerProgress, ItemDatas>(player => player.Items);
+var fromManager = SavenManager.GetStatePart<PlayerProgress, ItemDatas>(player => player.Items);
+```
+
+- Each call creates a new `SaveStatePart`. Each read of `.Model` runs the selector (`player => player.Items`) on the current parent. After a reset or restore, read `.Model` on the same `SaveStatePart<ItemDatas>` to get the current items. An `ItemDatas` reference saved earlier still points to the old instance.
+- The selector should return the child reference held by the parent. Its result may be null, and exceptions from the selector propagate to the reader. Passing a null selector throws `ArgumentNullException` at acquisition or registration.
+- `LoadStatus`, `FilePath`, and `HasSaveFile()` reflect the parent. `BeforeSave`, `SaveCompleted`, `ResetCompleted`, and `Reloaded` follow the parent's save lifecycle. Directly replacing `Items` does not raise these events.
+
+</details>
+
+<details>
+<summary>Testing item replacement in Edit Mode</summary>
+
+In the Edit Mode test above, replace everything from `var state` onward with the following code. It checks that the same `InventoryService` returns the new items.
+
+```csharp
+var state = saves.GetState<PlayerProgress>();
+var inventory = new InventoryService(state.GetPart(player => player.Items));
+var original = inventory.Items;
+Assert.That(original, Is.SameAs(state.Model.Items));
+
+state.Model.Items = new ItemDatas();
+
+Assert.That(inventory.Items, Is.SameAs(state.Model.Items));
+Assert.That(inventory.Items, Is.Not.SameAs(original));
+```
 
 </details>
 

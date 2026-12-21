@@ -389,6 +389,14 @@ namespace Saven
         /// <inheritdoc cref="SavenService.GetState{T}"/>
         public static SaveState<T> GetState<T>() where T : class => s_saves.GetState<T>();
 
+        /// <summary>Creates a handle to a child model of the registered parent state.</summary>
+        /// <param name="selector">Selects a child reference from the current parent model on every read.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="selector"/> is null.</exception>
+        public static SaveStatePart<TPart> GetStatePart<TParent, TPart>(Func<TParent, TPart> selector)
+            where TParent : class
+            where TPart : class
+            => s_saves.GetStatePart(selector);
+
         /// <summary>Gets the current save file path used to read and write the registered model.</summary>
         /// <remarks>
         /// After a save fails at the primary location, this can point to a file in the Recovery directory.
