@@ -41,5 +41,6 @@ Find the page to read from what you want to do or the problem you have.
 | Carry progress over to another device | [Compare, send, and restore with your cloud SDK](../cloud-save/) |
 | Encrypt files on the device | [Key management and phone upgrades](../save-encryption/) · [iOS / Android device keys and AES-256-GCM](../encryption/) · [Custom encryption](../encryption/#custom-encryption) |
 | Receive saves through DI | [VContainer](../di/#vcontainer) · [Reflex](../di/#reflex) |
+| Pass only part of the save data to a class | [Without DI](../save-state-part/#using-it-without-di) · [With VContainer or Reflex](../save-state-part/#registering-the-part-with-vcontainer-or-reflex) |
 | Manage file reads, writes, and recovery yourself | [Low-level API](../advanced-api/) |
 | Lock the save location and format before release | [Settings list](../settings/) · [Release mode](../settings/#release-mode) |

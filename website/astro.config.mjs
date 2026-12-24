@@ -74,7 +74,7 @@ export default defineConfig({
 				{
 					label: 'Integration & Migration',
 					translations: { ja: '連携と移行' },
-					items: ['serializers', 'importer', 'schema-migration', 'cloud-save', 'di'],
+					items: ['serializers', 'importer', 'schema-migration', 'cloud-save', 'di', 'save-state-part'],
 				},
 				{
 					label: 'Reference',
