@@ -11,6 +11,17 @@ namespace Saven
     {
         /// <summary>Raised after each save attempt for a registered model, with the model type and whether the write succeeded.</summary>
         public event Action<Type, bool> SaveCompleted;
+        /// <summary>Raised on the Unity main thread when <see cref="IsSaving"/> changes.</summary>
+        /// <remarks>
+        /// Receives <c>true</c> when the first save is accepted and <c>false</c> when the last save request settles,
+        /// after the per-model completion notifications. The end notification can arrive before awaiting
+        /// <see cref="SaveAllAsync()"/> resumes. Both notifications can occur in one synchronous call.
+        /// A save requested by a subscriber queues its state notifications behind the current notification.
+        /// Use the event argument to handle each transition. <see cref="IsSaving"/> may already reflect a later transition.
+        /// Subscribe and read <see cref="IsSaving"/> on the Unity main thread.
+        /// </remarks>
+        public event Action<bool> SavingStateChanged;
+
         internal event Action BeforeSaveAll;
         internal event Action StorageSavePending;
 
@@ -26,6 +37,18 @@ namespace Saven
         bool _capturingBatch;
         Task _queuedManualBatch;
         SavenConfiguration _configuration;
+        int _saveRequestCount;
+        readonly Queue<bool> _savingStateNotifications = new();
+        bool _notifyingSavingState;
+
+        /// <summary>Whether this service has accepted saves waiting to start or finish.</summary>
+        /// <remarks>
+        /// Includes individual and batch saves, auto-saves, write retries, pause and quit saves, and Editor named
+        /// snapshots. Initialization, resets, cloud restores, rejected requests, and retries with no pending
+        /// writes are excluded. An accepted batch with no registered models still counts while it is prepared.
+        /// Read on the Unity main thread.
+        /// </remarks>
+        public bool IsSaving => _saveRequestCount > 0;
 
         /// <summary>True after initialization completes.</summary>
         public bool IsInitialized { get; private set; }
@@ -67,7 +90,7 @@ namespace Saven
                     throw new InvalidOperationException($"A registered save already uses {path}.");
             }
 
-            _entries.Add(typeof(T), new Entry<T>(store, createDefault, asyncImporter, importer, NotifySaveCompleted));
+            _entries.Add(typeof(T), new Entry<T>(store, createDefault, asyncImporter, importer, NotifySaveCompleted, UpdateSavingState));
         }
 
         internal void ApplyConfiguration(SavenConfiguration configuration, Func<string, int, SaveStore> createStore,
@@ -344,17 +367,50 @@ namespace Saven
         /// <summary>Saves the model for <typeparamref name="T"/>. The task completes when the write finishes and reports a failed write.</summary>
         /// <remarks>Call on the game thread, which captures the model. In Play Mode, the file can be written on a worker thread.
         /// Requests made while a save is running share one queued write. The task fails while the save awaits load recovery.</remarks>
-        public Task SaveAsync<T>() where T : class => ShouldDefer
-            ? DeferUntilBatchPrepared(() => GetEntry<T>().SaveAsync(SavenSaveTrigger.Manual), typeof(T))
-            : GetEntry<T>().SaveAsync(SavenSaveTrigger.Manual);
+        public Task SaveAsync<T>() where T : class
+        {
+            if (!ShouldDefer)
+                return GetEntry<T>().SaveAsync(SavenSaveTrigger.Manual);
+
+            Entry<T> entry;
+            try
+            {
+                entry = GetEntry<T>();
+            }
+            catch (InvalidOperationException error)
+            {
+                return Task.FromException(error);
+            }
+
+            return entry.PendingLoadError == null
+                ? DeferUntilBatchPrepared(() => entry.SaveAsync(SavenSaveTrigger.Manual), typeof(T), trackSave: true)
+                : entry.SaveAsync(SavenSaveTrigger.Manual);
+        }
 
 #if UNITY_EDITOR
         internal SaveStore GetEditorSaveStore(Type modelType)
             => _entries.TryGetValue(modelType, out var entry) ? entry.Store : null;
 
-        internal Task SaveSnapshotAsync<T>(string title) where T : class => ShouldDefer
-            ? DeferUntilBatchPrepared(() => GetEntry<T>().SaveSnapshotAsync(title))
-            : GetEntry<T>().SaveSnapshotAsync(title);
+        internal Task SaveSnapshotAsync<T>(string title) where T : class
+        {
+            if (!ShouldDefer)
+                return GetEntry<T>().SaveSnapshotAsync(title);
+
+            Entry<T> entry;
+            try
+            {
+                entry = GetEntry<T>();
+                if (entry.PendingLoadError != null)
+                    return entry.SaveSnapshotAsync(title);
+                title = NamedSaveSnapshots.NormalizeTitle(title);
+            }
+            catch (Exception error) when (error is InvalidOperationException or ArgumentException)
+            {
+                return Task.FromException(error);
+            }
+
+            return DeferUntilBatchPrepared(() => entry.SaveSnapshotAsync(title), trackSave: true);
+        }
 #endif
 
         /// <summary>Requests deletion of the local save files and replacement of the model with a default instance without waiting for completion.</summary>
@@ -422,7 +478,7 @@ namespace Saven
 
             return ShouldDefer
                 ? DeferUntilBatchPrepared(() => SaveBatchWhenIdleAsync(trigger),
-                    trigger == SavenSaveTrigger.Manual ? typeof(void) : null)
+                    trigger == SavenSaveTrigger.Manual ? typeof(void) : null, trackSave: true)
                 : SaveBatchWhenIdleAsync(trigger);
         }
 
@@ -455,6 +511,7 @@ namespace Saven
             var result = completion.Task.Unwrap();
             if (trigger == SavenSaveTrigger.Manual)
                 _queuedManualBatch = result;
+            UpdateSavingState(true);
             if (remaining == 0 || trigger is SavenSaveTrigger.Pause or SavenSaveTrigger.Quit)
                 StartBatch();
             else
@@ -484,7 +541,14 @@ namespace Saven
                 {
                     _capturingBatch = false;
                     _preparingBatch = false;
-                    DrainDeferredOperations();
+                    try
+                    {
+                        DrainDeferredOperations();
+                    }
+                    finally
+                    {
+                        UpdateSavingState(false);
+                    }
                 }
 
                 completion.SetResult(batch);
@@ -579,16 +643,66 @@ namespace Saven
         }
 
         internal Task RetryPendingStorageSavesAsync() => ShouldDefer
-            ? DeferUntilBatchPrepared(RetryPendingEntriesAsync)
+            ? DeferUntilBatchPrepared(RetryPendingEntriesAsync, trackSave: HasPendingStorageSave())
             : RetryPendingEntriesAsync();
 
         Task RetryPendingEntriesAsync()
         {
-            var pending = new List<Task>();
-            foreach (var entry in _entries.Values)
-                if (entry.HasPendingStorageSave)
-                    pending.Add(entry.RetryPendingStorageSaveAsync());
-            return Task.WhenAll(pending);
+            if (!HasPendingStorageSave())
+                return Task.CompletedTask;
+
+            UpdateSavingState(true);
+            try
+            {
+                var pending = new List<Task>();
+                foreach (var entry in _entries.Values)
+                    if (entry.HasPendingStorageSave)
+                        pending.Add(entry.RetryPendingStorageSaveAsync());
+                return Task.WhenAll(pending);
+            }
+            finally
+            {
+                UpdateSavingState(false);
+            }
+        }
+
+        void UpdateSavingState(bool accepted)
+        {
+            var wasSaving = IsSaving;
+            _saveRequestCount += accepted ? 1 : -1;
+            if (wasSaving == IsSaving)
+                return;
+
+            _savingStateNotifications.Enqueue(IsSaving);
+            if (_notifyingSavingState)
+                return;
+
+            _notifyingSavingState = true;
+            try
+            {
+                while (_savingStateNotifications.Count > 0)
+                {
+                    var saving = _savingStateNotifications.Dequeue();
+                    var handlers = SavingStateChanged;
+                    if (handlers == null)
+                        continue;
+                    foreach (Action<bool> handler in handlers.GetInvocationList())
+                    {
+                        try
+                        {
+                            handler(saving);
+                        }
+                        catch (Exception error)
+                        {
+                            UnityEngine.Debug.LogWarning($"Saven: {nameof(SavingStateChanged)} handler threw {error.GetType().Name}.");
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _notifyingSavingState = false;
+            }
         }
 
         void NotifySaveCompleted(Type type, bool succeeded, bool pendingStorageSave)
@@ -613,7 +727,7 @@ namespace Saven
                 throw new InvalidOperationException("Initialize Saven before accessing or saving models.");
         }
 
-        Task DeferUntilBatchPrepared(Func<Task> operation, Type saveType = null)
+        Task DeferUntilBatchPrepared(Func<Task> operation, Type saveType = null, bool trackSave = false)
         {
             // A batch is keyed by typeof(void). Other operations split consecutive saves.
             if (saveType != null && _lastDeferredSave.ModelType == saveType)
@@ -623,13 +737,26 @@ namespace Saven
             var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             _lastDeferredSave = (saveType, completion.Task);
             _afterBatchPreparation.Enqueue(() => _ = RunAsync());
+            if (trackSave)
+                UpdateSavingState(true);
             return completion.Task;
 
             async Task RunAsync()
             {
                 try
                 {
-                    await operation().ConfigureAwait(false);
+                    Task issued;
+                    try
+                    {
+                        issued = operation();
+                    }
+                    finally
+                    {
+                        if (trackSave)
+                            UpdateSavingState(false);
+                    }
+
+                    await issued.ConfigureAwait(false);
                     completion.SetResult(true);
                 }
                 catch (OperationCanceledException error)
@@ -703,13 +830,13 @@ namespace Saven
             public override SaveStore Store { get; }
 
             public Entry(SaveStore store, Func<T> createDefault, ISavenAsyncImporter<T> asyncImporter,
-                ISavenImporter<T> importer, Action<Type, bool, bool> onCompleted)
+                ISavenImporter<T> importer, Action<Type, bool, bool> onCompleted, Action<bool> onSaveRequest)
             {
                 _createDefault = createDefault;
                 _asyncImporter = asyncImporter;
                 _importer = importer;
                 Store = store;
-                _session = new SaveSession<T>(store, CaptureModel);
+                _session = new SaveSession<T>(store, CaptureModel) { SaveRequestStateChanged = onSaveRequest };
                 _session.SaveCompleted += succeeded => onCompleted(typeof(T), succeeded, _session.HasPendingStorageSave);
                 State = new SaveState<T>(_session);
             }

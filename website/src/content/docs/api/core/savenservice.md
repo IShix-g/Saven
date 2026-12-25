@@ -55,6 +55,25 @@ public bool IsInitialized { get; }
 
  [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+### <a id="Saven_SavenService_IsSaving"></a> IsSaving
+
+Whether this service has accepted saves waiting to start or finish.
+
+```csharp
+public bool IsSaving { get; }
+```
+
+#### Property Value
+
+ [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+#### Remarks
+
+Includes individual and batch saves, auto-saves, write retries, pause and quit saves, and Editor named
+snapshots. Initialization, resets, cloud restores, rejected requests, and retries with no pending
+writes are excluded. An accepted batch with no registered models still counts while it is prepared.
+Read on the Unity main thread.
+
 ## Methods
 
 ### <a id="Saven_SavenService_Get__1"></a> Get<T\>\(\)
@@ -585,4 +604,25 @@ public event Action<Type, bool> SaveCompleted
 #### Event Type
 
  [Action](https://learn.microsoft.com/dotnet/api/system.action\-2)<[Type](https://learn.microsoft.com/dotnet/api/system.type), [bool](https://learn.microsoft.com/dotnet/api/system.boolean)\>
+
+### <a id="Saven_SavenService_SavingStateChanged"></a> SavingStateChanged
+
+Raised on the Unity main thread when [`SavenService.IsSaving`](../../core/savenservice/#Saven_SavenService_IsSaving) changes.
+
+```csharp
+public event Action<bool> SavingStateChanged
+```
+
+#### Event Type
+
+ [Action](https://learn.microsoft.com/dotnet/api/system.action\-1)<[bool](https://learn.microsoft.com/dotnet/api/system.boolean)\>
+
+#### Remarks
+
+Receives <code>true</code> when the first save is accepted and <code>false</code> when the last save request settles,
+after the per-model completion notifications. The end notification can arrive before awaiting
+[`SavenService.SaveAllAsync`](../../core/savenservice/#Saven_SavenService_SaveAllAsync) resumes. Both notifications can occur in one synchronous call.
+A save requested by a subscriber queues its state notifications behind the current notification.
+Use the event argument to handle each transition. [`SavenService.IsSaving`](../../core/savenservice/#Saven_SavenService_IsSaving) may already reflect a later transition.
+Subscribe and read [`SavenService.IsSaving`](../../core/savenservice/#Saven_SavenService_IsSaving) on the Unity main thread.
 

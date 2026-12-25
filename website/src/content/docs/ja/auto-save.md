@@ -42,6 +42,34 @@ void LogSave(System.Type type, bool succeeded)
 
 バックグラウンド移行時の保存は [Save Test の実機手順](https://github.com/IShix-g/Saven/blob/main/Packages/com.ishix.saven/Samples~/SaveTest/README.md#バックグラウンド移行時の自動保存) で確認できます。
 
+## 保存中アイコンを表示する
+
+アイコンの表示を始めるときに `SavenManager.IsSaving` を読み、その後の変化を `SavenManager.SavingStateChanged` で購読します。次のコンポーネントを、アイコンを隠している間も有効なオブジェクトに付け、Inspector で別のアイコン用オブジェクトを割り当てます。
+
+```csharp
+using Saven;
+using UnityEngine;
+
+public sealed class SavingIndicator : MonoBehaviour
+{
+    [SerializeField] GameObject indicator;
+
+    void OnEnable()
+    {
+        SavenManager.SavingStateChanged += Show;
+        Show(SavenManager.IsSaving);
+    }
+
+    void OnDisable() => SavenManager.SavingStateChanged -= Show;
+
+    void Show(bool saving) => indicator.SetActive(saving);
+}
+```
+
+受付からキュー待ち、準備、結果の確定までを保存中として扱います。個別・一括の手動保存、間隔指定の自動保存、書き込みの再試行、Pause・Quit 時の保存、Editor での名前付きスナップショットが対象です。初期化、Reset、クラウド復元、受付前に拒否された要求、対象のない再試行は状態を変えません。`SavenService` を直接使う場合、そのインスタンスの `IsSaving` と `SavingStateChanged` で自身の保存を追跡できます。
+
+通知は Unity メインスレッドで届きます。表示の更新にはイベントの引数を使います。購読者が別の保存を始めると、`IsSaving` がすでに次の状態に変わっている場合があります。各モデルの `SaveCompleted` ハンドラ内では `true` のままです。すべての要求の結果が確定すると、成功・失敗を問わず `false` になります。`await SaveAllAsync()` の呼び出し元が再開する前にこの終了通知が届く場合があります。Pause や Quit などの同期保存では、開始と終了の通知が同じ呼び出し内で届くことがあります。
+
 ## 保存の前に準備する
 
 普段から `Get<T>()` で取得したモデルを利用していれば、追加のコードは不要です。ゲーム内の値を別に管理している場合は、一括保存の直前にモデルへコピーします。

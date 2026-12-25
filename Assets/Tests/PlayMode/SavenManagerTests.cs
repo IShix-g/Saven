@@ -1791,9 +1791,74 @@ namespace Saven.Tests
         }
 
         [Test]
+        public void SavingStateResetsWhileAnOldServiceStillHasPendingWork()
+        {
+            RegisterTwoModels();
+            var oldService = SavenManager.GetInitializedService();
+            var oldNotifications = new List<bool>();
+            SavenManager.SavingStateChanged += oldNotifications.Add;
+            var first = SavenManager.SaveAsync<Model>();
+            Assert.That(SavenManager.IsSaving, Is.True);
+            ResetManager();
+            Assert.That(SavenManager.IsSaving, Is.False);
+
+            var currentNotifications = new List<bool>();
+            SavenManager.SavingStateChanged += currentNotifications.Add;
+            oldService.FlushBackgroundWrites();
+            Assert.That(first.IsCompletedSuccessfully, Is.True);
+            Assert.That(SavenManager.IsSaving, Is.False);
+            Assert.That(currentNotifications, Is.Empty);
+            var oldNotificationCount = oldNotifications.Count;
+            var fileName = Path.GetFileName(_store.FilePath);
+            SavenManager.Register<Model>(fileName);
+            SavenManager.Initialize();
+            var current = SavenManager.GetInitializedService();
+            current.SetSynchronousWrites(true);
+            Assert.That(SavenManager.SaveAsync<Model>().IsCompletedSuccessfully, Is.True);
+            Assert.That(currentNotifications, Is.EqualTo(new[] { true, false }));
+            Assert.That(oldNotifications, Has.Count.EqualTo(oldNotificationCount));
+        }
+
+        [Test]
+        public void SavingStateTracksABatchWaitingForAWorkerAndTheSynchronousPauseThatFollows()
+        {
+            RegisterTwoModels();
+            SavenManager.SaveOnPause = true;
+            var service = SavenManager.GetInitializedService();
+            var lifecycle = Object.FindFirstObjectByType<SavenLifecycle>();
+            lifecycle.SendMessage("OnApplicationPause", false);
+            var states = new List<(bool Saving, int Thread)>();
+            var completionStates = new List<bool>();
+            var main = Thread.CurrentThread.ManagedThreadId;
+            SavenManager.SavingStateChanged += saving => states.Add((saving, Thread.CurrentThread.ManagedThreadId));
+            SavenManager.SaveCompleted += (_, _) => completionStates.Add(SavenManager.IsSaving);
+            Task batch;
+            Task first;
+            lock (SaveFileStorage.SyncRoot)
+            {
+                first = SavenManager.SaveAsync<Model>();
+                batch = SavenManager.SaveAllAsync();
+                Assert.That(SavenManager.SaveAllAsync(), Is.SameAs(batch));
+                Assert.That(states, Is.EqualTo(new[] { (true, main) }));
+                Assert.That(SavenManager.IsSaving, Is.True);
+            }
+
+            lifecycle.SendMessage("OnApplicationPause", true);
+            Assert.That(SavenManager.IsSaving || service.IsSaving, Is.False);
+            Assert.That(first.IsCompletedSuccessfully, Is.True);
+            Assert.That(batch.IsCompletedSuccessfully, Is.True);
+            Assert.That(states, Is.EqualTo(new[] { (true, main), (false, main), (true, main), (false, main) }));
+            Assert.That(completionStates, Is.EqualTo(new[] { true, true, true, true, true }));
+        }
+
+        [Test]
         public async Task RequestsDuringWorkerWriteShareOneFollowUp()
         {
             RegisterTwoModels();
+            var main = Thread.CurrentThread.ManagedThreadId;
+            var savingStates = new List<(bool Saving, int Thread)>();
+            SavenManager.SavingStateChanged += saving =>
+                savingStates.Add((saving, Thread.CurrentThread.ManagedThreadId));
             var writes = 0;
             var path = _store.FilePath;
             SaveStoreEditor.EditorActivityObserved += Observe;
@@ -1810,6 +1875,8 @@ namespace Saven.Tests
                     Assert.That(first.IsCompleted || followUp.IsCompleted, Is.False);
                 }
                 await Task.WhenAll(first, followUp, duplicate);
+                Assert.That(savingStates, Is.EqualTo(new[] { (true, main), (false, main) }));
+                Assert.That(SavenManager.IsSaving, Is.False);
                 Assert.That(writes, Is.EqualTo(2));
                 Assert.That(_store.TryLoad<Model>(out var saved, out _), Is.True);
                 Assert.That(saved.Level, Is.EqualTo(7));
@@ -1985,6 +2052,8 @@ namespace Saven.Tests
             var main = Thread.CurrentThread.ManagedThreadId;
             var path = _store.FilePath;
             var writes = new ConcurrentQueue<(SavenSaveTrigger trigger, int thread)>();
+            var savingStates = new List<bool>();
+            SavenManager.SavingStateChanged += savingStates.Add;
             Task followUp = null;
             service.BeforeSaveAll += RequestFollowUp;
             SaveStoreEditor.EditorActivityObserved += Observe;
@@ -1998,6 +2067,8 @@ namespace Saven.Tests
                 Assert.That(followUp, Is.Not.Null);
                 await followUp;
 
+                Assert.That(savingStates, Is.EqualTo(new[] { true, false }));
+                Assert.That(SavenManager.IsSaving, Is.False);
                 Assert.That(writes.Select(write => write.trigger), Is.EqualTo(waitForPriorSave
                     ? new[] { SavenSaveTrigger.Manual, SavenSaveTrigger.AutoSave, SavenSaveTrigger.Manual }
                     : new[] { SavenSaveTrigger.AutoSave, SavenSaveTrigger.Manual }));
@@ -2037,6 +2108,8 @@ namespace Saven.Tests
             var writes = new ConcurrentQueue<(bool first, SavenSaveTrigger trigger, int thread)>();
             var singles = new List<Task>();
             var batches = new List<Task>();
+            var savingStates = new List<bool>();
+            SavenManager.SavingStateChanged += savingStates.Add;
             var notifications = 0;
             SavenManager.BeforeSaveAll += () => second.Level = model.Level += 10;
             service.GetState<Model>().BeforeSave += () => model.Level++;
@@ -2049,6 +2122,8 @@ namespace Saven.Tests
                 else
                     lifecycle.SendMessage("OnApplicationQuit");
 
+                Assert.That(savingStates, Is.EqualTo(new[] { true, false }));
+                Assert.That(SavenManager.IsSaving, Is.False);
                 Assert.That(singles, Has.Count.EqualTo(3));
                 Assert.That(batches, Has.Count.EqualTo(3));
                 Assert.That(singles[1], Is.SameAs(singles[0]));

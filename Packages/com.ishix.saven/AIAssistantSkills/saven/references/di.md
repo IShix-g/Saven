@@ -100,6 +100,8 @@ public sealed class PlayerProgressService
 
 ## Child models
 
+Docs: https://saven.ishix-jp.com/save-state-part/
+
 Use `SaveStatePart<ItemDatas>` when only the child held by a registered `PlayerProgress` model is needed. Acquire it via `saves.GetState<PlayerProgress>().GetPart(player => player.Items)`, `saves.GetStatePart<PlayerProgress, ItemDatas>(player => player.Items)`, or the same `GetStatePart` call on `SavenManager`.
 
 Register it explicitly on either container after initialization and inject `SaveStatePart<ItemDatas>` through the consumer's constructor.

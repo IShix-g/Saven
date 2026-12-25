@@ -404,6 +404,7 @@ namespace Saven
         }
 
         internal bool SynchronousWrites { get; set; }
+        internal Action<bool> SaveRequestStateChanged { get; set; }
 
         bool CanWriteInBackground()
         {
@@ -444,7 +445,7 @@ namespace Saven
 
                 if (!retryPending || HasPendingStorageSave)
                     WriteSnapshot(trigger, request, retryPending: retryPending);
-            }, request);
+            }, request, trackSave: true);
         }
 
         internal void RunWhenIdle(Action continuation)
@@ -491,7 +492,7 @@ namespace Saven
             var request = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             return EnqueueRequest(() =>
                 WriteSnapshot(trigger, request, batchSave: batchSave),
-                request);
+                request, trackSave: true);
         }
 
 #if UNITY_EDITOR
@@ -504,7 +505,7 @@ namespace Saven
             // Save requests on either side of a named snapshot must keep their queue order.
             _lastQueuedSave = null;
             var request = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            return EnqueueRequest(() => WriteSnapshot(SavenSaveTrigger.NamedSnapshot, title: title), request);
+            return EnqueueRequest(() => WriteSnapshot(SavenSaveTrigger.NamedSnapshot, title: title), request, trackSave: true);
         }
 #endif
 
@@ -529,7 +530,7 @@ namespace Saven
             }, request);
         }
 
-        Task EnqueueRequest(Action operation, TaskCompletionSource<bool> request)
+        Task EnqueueRequest(Action operation, TaskCompletionSource<bool> request, bool trackSave = false)
         {
             _requests.Enqueue(() =>
             {
@@ -543,9 +544,18 @@ namespace Saven
                 {
                     request.SetException(error);
                 }
+                finally
+                {
+                    if (trackSave && request.Task.IsCompleted)
+                        SaveRequestStateChanged?.Invoke(false);
+                }
             });
 
-            if (Interlocked.CompareExchange(ref _operationInProgress, 1, 0) == 0)
+            var start = Interlocked.CompareExchange(ref _operationInProgress, 1, 0) == 0;
+            // Reserve the queue position before notifying a handler that can request another save.
+            if (trackSave)
+                SaveRequestStateChanged?.Invoke(true);
+            if (start)
                 RunPendingRequests();
 
             return request.Task;
@@ -720,6 +730,9 @@ namespace Saven
                 }
                 finally
                 {
+                    // A null request is the standalone session's interval save.
+                    if (request != null)
+                        SaveRequestStateChanged?.Invoke(false);
                     RunPendingRequests();
                 }
             }

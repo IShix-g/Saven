@@ -45,6 +45,7 @@ public sealed class PlayTimeCounter : MonoBehaviour
 | `SavenManager.BeforeSaveAll` | Right before every save-all: manual `SaveAll`, interval, pause, quit |
 | `SavenManager.PauseSaveCompleted` | When the pause save finishes (`bool` success) |
 | `SavenManager.GetState<T>().BeforeSave` | Right before a single-model save such as `Save<T>()`. Subscribe after initialization |
+| `SavenManager.SavingStateChanged` | `bool` on each change in the overall saving state |
 | `SavenManager.SaveCompleted` | `(Type type, bool succeeded)` after each model's save |
 
 ## Notes
@@ -53,3 +54,9 @@ public sealed class PlayTimeCounter : MonoBehaviour
 - A force-quit may skip the pause save. Save important progress immediately with `Save<T>()`.
 - Interval saves serialize on the main thread and write on a worker thread. Pause saves write synchronously. Large JSON saves can drop frames; consider MemoryPack (see `serializers.md`).
 - Retries after a failed save reuse the captured data and do not run `BeforeSave` again.
+
+## Saving indicator
+
+Initialize the display from `SavenManager.IsSaving` and update it with `SavingStateChanged` on the Unity main thread. Use the event argument for each transition. Unsubscribe when the display is disabled. The state covers accepted saves including queue and preparation time, automatic saves, write retries, pause/quit, and Editor named snapshots. Each `SavenService` has its own state and event.
+
+`SaveCompleted` reports each model's result while the service is still saving. The final `SavingStateChanged(false)` can arrive before the caller resumes from `await SaveAllAsync()`, and a synchronous save can send both state changes within one call. Use the returned task when the caller needs the result.

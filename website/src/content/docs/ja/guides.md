@@ -41,6 +41,7 @@ description: やりたいことや困っていることから、読むページ�
 | 別の端末に進行を引き継ぐ | [クラウド SDK と連携して比較・送信・復元する](../cloud-save/) |
 | 端末のファイルを暗号化する | [鍵の管理と機種変更の注意点](../save-encryption/) · [iOS・Android の端末鍵と AES-256-GCM](../encryption/) · [独自の暗号化](../encryption/#独自の暗号化) |
 | DI でセーブを受け取る | [VContainer](../di/#vcontainer) · [Reflex](../di/#reflex) |
+| セーブデータの一部だけをクラスに渡す | [DI なしでの使い方](../save-state-part/#di-なしで使う) · [VContainer / Reflex での登録](../save-state-part/#vcontainer--reflex-で登録する) |
 | ファイルの読み書きと復旧を自分で管理する | [低レベル API](../advanced-api/) |
 | 公開前に保存先や形式を固定する | [設定一覧](../settings/) · [Release モード](../settings/#release-モード) |
 

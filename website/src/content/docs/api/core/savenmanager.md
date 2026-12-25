@@ -74,6 +74,25 @@ public static bool IsInitialized { get; }
 
 Does not wait for load recovery choices. Use [`SavenManager.WhenInitializedAsync`](../../core/savenmanager/#Saven_SavenManager_WhenInitializedAsync) to wait.
 
+### <a id="Saven_SavenManager_IsSaving"></a> IsSaving
+
+Whether this service has accepted saves waiting to start or finish.
+
+```csharp
+public static bool IsSaving { get; }
+```
+
+#### Property Value
+
+ [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+#### Remarks
+
+Includes individual and batch saves, auto-saves, write retries, pause and quit saves, and Editor named
+snapshots. Initialization, resets, cloud restores, rejected requests, and retries with no pending
+writes are excluded. An accepted batch with no registered models still counts while it is prepared.
+Read on the Unity main thread.
+
 ### <a id="Saven_SavenManager_IsStorageSaveBlocked"></a> IsStorageSaveBlocked
 
 True while save recovery is active after a storage write failure.
@@ -993,4 +1012,25 @@ public static event Action<Exception> SaveRecoveryDialogFailed
 
 Saven has restored any game time it paused. Pending progress and its write error remain available.
     Call [`SavenManager.RetryPendingStorageSavesAsync`](../../core/savenmanager/#Saven_SavenManager_RetryPendingStorageSavesAsync) to try writing the same data again.
+
+### <a id="Saven_SavenManager_SavingStateChanged"></a> SavingStateChanged
+
+Raised on the Unity main thread when [`SavenService.IsSaving`](../../core/savenservice/#Saven_SavenService_IsSaving) changes.
+
+```csharp
+public static event Action<bool> SavingStateChanged
+```
+
+#### Event Type
+
+ [Action](https://learn.microsoft.com/dotnet/api/system.action\-1)<[bool](https://learn.microsoft.com/dotnet/api/system.boolean)\>
+
+#### Remarks
+
+Receives <code>true</code> when the first save is accepted and <code>false</code> when the last save request settles,
+after the per-model completion notifications. The end notification can arrive before awaiting
+[`SavenService.SaveAllAsync`](../../core/savenservice/#Saven_SavenService_SaveAllAsync) resumes. Both notifications can occur in one synchronous call.
+A save requested by a subscriber queues its state notifications behind the current notification.
+Use the event argument to handle each transition. [`SavenService.IsSaving`](../../core/savenservice/#Saven_SavenService_IsSaving) may already reflect a later transition.
+Subscribe and read [`SavenService.IsSaving`](../../core/savenservice/#Saven_SavenService_IsSaving) on the Unity main thread.
 
